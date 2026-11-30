@@ -61,3 +61,10 @@ options:
         example: false
         required: false
         type: boolean
+      - order: 3
+        name: "secretManager"
+        description: "Secret manager to use for fetching secret values."
+        help: "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager."
+        example: "GoogleCloudSecretManager"
+        required: false
+        type: text

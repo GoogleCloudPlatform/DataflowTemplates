@@ -185,4 +185,14 @@ public interface IcebergToAlloyDBYaml {
       helpText = "If true, a dynamic number of shards will be used for writing.",
       example = "False")
   Boolean getAutoSharding();
+
+  @TemplateParameter.Text(
+      order = 16,
+      name = "secretManager",
+      optional = true,
+      description = "Secret manager to use for fetching secret values.",
+      helpText =
+          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
+      example = "GoogleCloudSecretManager")
+  String getSecretManager();
 }
