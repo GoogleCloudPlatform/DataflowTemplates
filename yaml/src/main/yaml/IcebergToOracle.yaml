@@ -49,7 +49,6 @@ pipeline:
         url: "{{ jdbcUrl }}"
         username: "{{ username }}"
         password: "{{ password }}"
-        secret_manager: {{ secretManager }}
         connection_properties: {{ connectionProperties }}
         query: {{ query }}
         table: {{ location }}

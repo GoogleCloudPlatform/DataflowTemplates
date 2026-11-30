@@ -103,16 +103,6 @@ public interface PostgreSQLToBigQueryYaml {
 
   @TemplateParameter.Text(
       order = 7,
-      name = "secretManager",
-      optional = true,
-      description = "Secret manager to use for fetching secret values.",
-      helpText =
-          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
-      example = "GoogleCloudSecretManager")
-  String getSecretManager();
-
-  @TemplateParameter.Text(
-      order = 8,
       name = "partitionColumn",
       optional = true,
       description = "The name of a numeric column to be used for partitioning.",
@@ -121,7 +111,7 @@ public interface PostgreSQLToBigQueryYaml {
   String getPartitionColumn();
 
   @TemplateParameter.Integer(
-      order = 9,
+      order = 8,
       name = "numPartitions",
       optional = true,
       description = "The number of partitions to divide the data into.",
@@ -130,7 +120,7 @@ public interface PostgreSQLToBigQueryYaml {
   Integer getNumPartitions();
 
   @TemplateParameter.Integer(
-      order = 10,
+      order = 9,
       name = "fetchSize",
       optional = true,
       description = "The number of rows to fetch from the database at a time.",
@@ -140,7 +130,7 @@ public interface PostgreSQLToBigQueryYaml {
   Integer getFetchSize();
 
   @TemplateParameter.Boolean(
-      order = 11,
+      order = 10,
       name = "disableAutoCommit",
       optional = true,
       description = "Whether to disable auto-commit on read.",
@@ -150,13 +140,23 @@ public interface PostgreSQLToBigQueryYaml {
   Boolean getDisableAutoCommit();
 
   @TemplateParameter.Boolean(
-      order = 12,
+      order = 11,
       name = "outputParallelization",
       optional = true,
       description = "Whether to reshuffle the PCollection to distribute results to all workers.",
       helpText = "If true, the resulting PCollection will be reshuffled.",
       example = "True")
   Boolean getOutputParallelization();
+
+  @TemplateParameter.Text(
+      order = 12,
+      name = "secretManager",
+      optional = true,
+      description = "Secret manager to use for fetching secret values.",
+      helpText =
+          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
+      example = "GoogleCloudSecretManager")
+  String getSecretManager();
 
   @TemplateParameter.Text(
       order = 13,
