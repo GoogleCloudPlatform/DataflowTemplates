@@ -32,13 +32,12 @@ import com.google.monitoring.v3.Point;
 import com.google.monitoring.v3.ProjectName;
 import com.google.monitoring.v3.TimeInterval;
 import com.google.monitoring.v3.TimeSeries;
-import com.google.protobuf.util.Durations;
+import com.google.protobuf.Duration;
 import com.google.protobuf.util.Timestamps;
 import dev.failsafe.Failsafe;
 import dev.failsafe.RetryPolicy;
 import java.io.IOException;
 import java.text.ParseException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -67,8 +66,8 @@ public final class MonitoringClient {
    * cap.
    */
   private static final int MAX_RETRIES = 6;
-  private static final Duration RETRY_DELAY = Duration.ofSeconds(1);
-  private static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(32);
+  private static final java.time.Duration RETRY_DELAY = java.time.Duration.ofSeconds(1);
+  private static final java.time.Duration MAX_RETRY_DELAY = java.time.Duration.ofSeconds(32);
   private static final double RETRY_JITTER_FACTOR = 0.25;
 
   /*
@@ -77,7 +76,7 @@ public final class MonitoringClient {
    * when each one runs to the client's own timeout. An attempt that is already running is not
    * interrupted.
    */
-  private static final Duration MAX_RETRY_DURATION = Duration.ofMinutes(5);
+  private static final java.time.Duration MAX_RETRY_DURATION = java.time.Duration.ofMinutes(5);
 
   private final MetricServiceClient metricServiceClient;
   private final RetryPolicy<Object> retryPolicy;
@@ -93,9 +92,9 @@ public final class MonitoringClient {
 
   private MonitoringClient(
       MetricServiceClient metricServiceClient,
-      Duration retryDelay,
-      Duration maxRetryDelay,
-      Duration maxRetryDuration) {
+      java.time.Duration retryDelay,
+      java.time.Duration maxRetryDelay,
+      java.time.Duration maxRetryDuration) {
     this.metricServiceClient = metricServiceClient;
     this.retryPolicy = buildRetryPolicy(retryDelay, maxRetryDelay, maxRetryDuration);
   }
@@ -108,14 +107,16 @@ public final class MonitoringClient {
   /** Lets unit tests use short retry delays and a short total retry duration. */
   static MonitoringClient withMonitoringClient(
       MetricServiceClient metricServiceClient,
-      Duration retryDelay,
-      Duration maxRetryDelay,
-      Duration maxRetryDuration) {
+      java.time.Duration retryDelay,
+      java.time.Duration maxRetryDelay,
+      java.time.Duration maxRetryDuration) {
     return new MonitoringClient(metricServiceClient, retryDelay, maxRetryDelay, maxRetryDuration);
   }
 
   private static RetryPolicy<Object> buildRetryPolicy(
-      Duration retryDelay, Duration maxRetryDelay, Duration maxRetryDuration) {
+      java.time.Duration retryDelay,
+      java.time.Duration maxRetryDelay,
+      java.time.Duration maxRetryDuration) {
     return RetryPolicy.builder()
         .handleIf(MonitoringClient::isTransient)
         .withMaxRetries(MAX_RETRIES)
@@ -189,7 +190,7 @@ public final class MonitoringClient {
             .build();
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_MAX)
             .build();
     ListTimeSeriesRequest request =
@@ -229,7 +230,7 @@ public final class MonitoringClient {
             project, jobId);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .setCrossSeriesReducer(Reducer.REDUCE_MEAN)
             .addGroupByFields("resource.instance_id")
@@ -267,7 +268,7 @@ public final class MonitoringClient {
             jobId);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .setCrossSeriesReducer(Reducer.REDUCE_MAX)
             .build();
@@ -304,7 +305,7 @@ public final class MonitoringClient {
             jobId);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .setCrossSeriesReducer(Reducer.REDUCE_MAX)
             .build();
@@ -348,7 +349,7 @@ public final class MonitoringClient {
             jobId, pcollection);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_RATE)
             .build();
     ListTimeSeriesRequest request =
@@ -391,7 +392,7 @@ public final class MonitoringClient {
             jobId, pcollection);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_RATE)
             .build();
     ListTimeSeriesRequest request =
@@ -428,7 +429,7 @@ public final class MonitoringClient {
     TimeInterval timeInterval = getTimeInterval(launchInfo.createTime());
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .build();
     ListTimeSeriesRequest request =
@@ -471,7 +472,7 @@ public final class MonitoringClient {
     TimeInterval timeInterval = getTimeInterval(launchInfo.createTime());
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(60))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .build();
     ListTimeSeriesRequest request =
@@ -511,7 +512,7 @@ public final class MonitoringClient {
 
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Durations.fromSeconds(intervalSeconds))
+            .setAlignmentPeriod(Duration.newBuilder().setSeconds(intervalSeconds).build())
             .setPerSeriesAligner(aggregationFunction)
             .build();
 
