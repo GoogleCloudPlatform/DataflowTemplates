@@ -18,9 +18,12 @@
 package org.apache.beam.it.gcp.monitoring;
 
 import com.google.api.gax.core.CredentialsProvider;
+import com.google.api.gax.rpc.ApiException;
+import com.google.api.gax.rpc.StatusCode.Code;
 import com.google.cloud.monitoring.v3.MetricServiceClient;
 import com.google.cloud.monitoring.v3.MetricServiceClient.ListTimeSeriesPagedResponse;
 import com.google.cloud.monitoring.v3.MetricServiceSettings;
+import com.google.common.collect.ImmutableSet;
 import com.google.monitoring.v3.Aggregation;
 import com.google.monitoring.v3.Aggregation.Aligner;
 import com.google.monitoring.v3.Aggregation.Reducer;
@@ -31,6 +34,8 @@ import com.google.monitoring.v3.TimeInterval;
 import com.google.monitoring.v3.TimeSeries;
 import com.google.protobuf.Duration;
 import com.google.protobuf.util.Timestamps;
+import dev.failsafe.Failsafe;
+import dev.failsafe.RetryPolicy;
 import java.io.IOException;
 import java.text.ParseException;
 import java.util.ArrayList;
@@ -44,7 +49,37 @@ import org.slf4j.LoggerFactory;
 /** Client for working with Google Cloud Monitoring. */
 public final class MonitoringClient {
   private static final Logger LOG = LoggerFactory.getLogger(MonitoringClient.class);
+
+  /**
+   * Server-side errors from Cloud Monitoring that are worth retrying. Metrics are read after a
+   * test's pipeline has already finished, so a transient error here should not fail the test.
+   */
+  private static final ImmutableSet<Code> TRANSIENT_CODES =
+      ImmutableSet.of(Code.INTERNAL, Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED);
+
+  /*
+   * Backoff follows the Cloud Monitoring troubleshooting guide, which recommends truncated
+   * exponential backoff with jitter from 1 second up to 32 seconds for these errors:
+   * https://cloud.google.com/monitoring/api/troubleshooting#server-errors
+   *
+   * Six retries wait about 1s, 2s, 4s, 8s, 16s and 32s, so the last retry reaches the 32 second
+   * cap.
+   */
+  private static final int MAX_RETRIES = 6;
+  private static final java.time.Duration RETRY_DELAY = java.time.Duration.ofSeconds(1);
+  private static final java.time.Duration MAX_RETRY_DELAY = java.time.Duration.ofSeconds(32);
+  private static final double RETRY_JITTER_FACTOR = 0.25;
+
+  /*
+   * No retry starts once a read has taken this long in total. The waits above add up to about a
+   * minute, so this only cuts retries short when the attempts themselves are slow, for example
+   * when each one runs to the client's own timeout. An attempt that is already running is not
+   * interrupted.
+   */
+  private static final java.time.Duration MAX_RETRY_DURATION = java.time.Duration.ofMinutes(5);
+
   private final MetricServiceClient metricServiceClient;
+  private final RetryPolicy<Object> retryPolicy;
 
   private MonitoringClient(Builder builder) throws IOException {
     MetricServiceSettings metricServiceSettings =
@@ -52,14 +87,56 @@ public final class MonitoringClient {
             .setCredentialsProvider(builder.getCredentialsProvider())
             .build();
     this.metricServiceClient = MetricServiceClient.create(metricServiceSettings);
+    this.retryPolicy = buildRetryPolicy(RETRY_DELAY, MAX_RETRY_DELAY, MAX_RETRY_DURATION);
   }
 
-  private MonitoringClient(MetricServiceClient metricServiceClient) {
+  private MonitoringClient(
+      MetricServiceClient metricServiceClient,
+      java.time.Duration retryDelay,
+      java.time.Duration maxRetryDelay,
+      java.time.Duration maxRetryDuration) {
     this.metricServiceClient = metricServiceClient;
+    this.retryPolicy = buildRetryPolicy(retryDelay, maxRetryDelay, maxRetryDuration);
   }
 
   public static MonitoringClient withMonitoringClient(MetricServiceClient metricServiceClient) {
-    return new MonitoringClient(metricServiceClient);
+    return new MonitoringClient(
+        metricServiceClient, RETRY_DELAY, MAX_RETRY_DELAY, MAX_RETRY_DURATION);
+  }
+
+  /** Lets unit tests use short retry delays and a short total retry duration. */
+  static MonitoringClient withMonitoringClient(
+      MetricServiceClient metricServiceClient,
+      java.time.Duration retryDelay,
+      java.time.Duration maxRetryDelay,
+      java.time.Duration maxRetryDuration) {
+    return new MonitoringClient(metricServiceClient, retryDelay, maxRetryDelay, maxRetryDuration);
+  }
+
+  private static RetryPolicy<Object> buildRetryPolicy(
+      java.time.Duration retryDelay,
+      java.time.Duration maxRetryDelay,
+      java.time.Duration maxRetryDuration) {
+    return RetryPolicy.builder()
+        .handleIf(MonitoringClient::isTransient)
+        .withMaxRetries(MAX_RETRIES)
+        .withBackoff(retryDelay, maxRetryDelay)
+        .withJitter(RETRY_JITTER_FACTOR)
+        .withMaxDuration(maxRetryDuration)
+        // Log the error as text, not as a Throwable, to keep the stack trace out of each retry. If
+        // the retries run out, the exception is rethrown with its full stack trace.
+        .onRetry(
+            event ->
+                LOG.warn(
+                    "Transient Cloud Monitoring error, retrying (attempt {}): {}",
+                    event.getAttemptCount(),
+                    String.valueOf(event.getLastException())))
+        .build();
+  }
+
+  private static boolean isTransient(Throwable throwable) {
+    return throwable instanceof ApiException
+        && TRANSIENT_CODES.contains(((ApiException) throwable).getStatusCode().getCode());
   }
 
   public static Builder builder(CredentialsProvider credentialsProvider) {
@@ -73,7 +150,10 @@ public final class MonitoringClient {
    * @return list of Double values of time series
    */
   public List<Double> listTimeSeriesAsDouble(ListTimeSeriesRequest request) {
-    return extractValuesFromTimeSeriesAsDouble(metricServiceClient.listTimeSeries(request));
+    // Reading later pages issues more RPCs, so the retry covers the whole read.
+    return Failsafe.with(retryPolicy)
+        .get(
+            () -> extractValuesFromTimeSeriesAsDouble(metricServiceClient.listTimeSeries(request)));
   }
 
   /**
@@ -83,7 +163,8 @@ public final class MonitoringClient {
    * @return list of Long values of time series
    */
   public List<Long> listTimeSeriesAsLong(ListTimeSeriesRequest request) {
-    return extractValuesFromTimeSeriesAsLong(metricServiceClient.listTimeSeries(request));
+    return Failsafe.with(retryPolicy)
+        .get(() -> extractValuesFromTimeSeriesAsLong(metricServiceClient.listTimeSeries(request)));
   }
 
   /**
