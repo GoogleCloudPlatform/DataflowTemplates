@@ -75,6 +75,20 @@ public final class SqlServerChangeEventSequenceTest {
   }
 
   @Test
+  public void lsnWinsOverTimestampForCdcEvents() {
+    // Datastream stamped the INSERT later than its own UPDATE/DELETE (seen in load test).
+    SqlServerChangeEventSequence insert =
+        new SqlServerChangeEventSequence(1795685652L, "00000055000049E8000C");
+    SqlServerChangeEventSequence update =
+        new SqlServerChangeEventSequence(1795685523L, "000000620000C1C80002");
+    SqlServerChangeEventSequence delete =
+        new SqlServerChangeEventSequence(1795685528L, "000000650000DA200002");
+    assertTrue(insert.compareTo(update) < 0);
+    assertTrue(update.compareTo(delete) < 0);
+    assertTrue(delete.compareTo(insert) > 0);
+  }
+
+  @Test
   public void equalTimestampAndLsn() {
     SqlServerChangeEventSequence event1 = new SqlServerChangeEventSequence(eventTimestamp, lsn1);
     SqlServerChangeEventSequence event2 = new SqlServerChangeEventSequence(eventTimestamp, lsn1);

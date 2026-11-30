@@ -132,8 +132,13 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
   }
 
   /*
-   * For SqlServer we compare strings for LSN. LSN format is like 00000021:0000010f:0001.
-   * String comparison is sufficient for Datastream's string representation.
+   * For SqlServer, LSN is the source of truth for ordering. Datastream's SQL Server change-table
+   * reader does not stamp each event with its own commit time (events in a read share one
+   * timestamp, which can be later than the commit and can move backwards between reads), so
+   * ordering by timestamp first can make a newer UPDATE/DELETE look older and get skipped.
+   * When both events carry an LSN, compare LSNs only. Datastream's LSN string is fixed-width hex,
+   * so string comparison follows LSN order. Fall back to timestamp, then LSN, when either LSN is
+   * empty (backfill events).
    */
   @Override
   public int compareTo(ChangeEventSequence o) {
@@ -142,6 +147,10 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
           "Expected: SqlServerChangeEventSequence; Received: " + o.getClass().getSimpleName());
     }
     SqlServerChangeEventSequence other = (SqlServerChangeEventSequence) o;
+
+    if (!this.lsn.isEmpty() && !other.getLSN().isEmpty()) {
+      return this.lsn.compareTo(other.getLSN());
+    }
 
     int timestampComparisonResult = this.timestamp.compareTo(other.getTimestamp());
 
