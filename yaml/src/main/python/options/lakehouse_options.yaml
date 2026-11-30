@@ -141,15 +141,8 @@ options:
         type: text
       - order: 6
         name: "lakehouseManifestFileSize"
-        description: "Target size in bytes for generated Iceberg manifest files."
-        help: "Target size in bytes for Iceberg manifest files written when committing data files."
-        example: 8388608
-        required: false
-        type: integer
-      - order: 7
-        name: "lakehouseTriggeringFrequencySeconds"
-        description: "Frequency in seconds at which snapshots are produced in streaming mode."
-        help: "The frequency in seconds for committing Iceberg snapshots when running in streaming mode."
-        example: 60
+        description: "The number of data files per manifest."
+        help: "The number of data files to include per generated Iceberg manifest file (default 10,000 files)."
+        example: 10000
         required: false
         type: integer

@@ -160,24 +160,14 @@ public interface ParquetToLakehouseYaml {
       order = 13,
       name = "lakehouseManifestFileSize",
       optional = true,
-      description = "Target size in bytes for generated Iceberg manifest files.",
+      description = "The number of data files per manifest.",
       helpText =
-          "Target size in bytes for Iceberg manifest files written when committing data files.",
-      example = "8388608")
+          "The number of data files to include per generated Iceberg manifest file (default 10,000 files).",
+      example = "10000")
   Integer getLakehouseManifestFileSize();
 
-  @TemplateParameter.Integer(
-      order = 14,
-      name = "lakehouseTriggeringFrequencySeconds",
-      optional = true,
-      description = "Frequency in seconds at which snapshots are produced in streaming mode.",
-      helpText =
-          "The frequency in seconds for committing Iceberg snapshots when running in streaming mode.",
-      example = "60")
-  Integer getLakehouseTriggeringFrequencySeconds();
-
   @TemplateParameter.Text(
-      order = 15,
+      order = 14,
       name = "lakehouseLocationPrefix",
       optional = true,
       description = "An optional location prefix for data files.",
@@ -187,7 +177,7 @@ public interface ParquetToLakehouseYaml {
   String getLakehouseLocationPrefix();
 
   @TemplateParameter.Text(
-      order = 16,
+      order = 15,
       name = "errorPath",
       optional = false,
       description = "Output path for error records.",

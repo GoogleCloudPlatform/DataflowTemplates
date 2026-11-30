@@ -126,9 +126,6 @@ pipeline:
         {% if lakehouseManifestFileSize %}
         manifest_file_size: {{ lakehouseManifestFileSize }}
         {% endif %}
-        {% if lakehouseTriggeringFrequencySeconds %}
-        triggering_frequency_seconds: {{ lakehouseTriggeringFrequencySeconds }}
-        {% endif %}
         error_handling:
           output: errors
 
