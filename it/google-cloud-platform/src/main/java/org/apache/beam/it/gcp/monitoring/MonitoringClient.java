@@ -57,9 +57,18 @@ public final class MonitoringClient {
   private static final ImmutableSet<Code> TRANSIENT_CODES =
       ImmutableSet.of(Code.INTERNAL, Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED);
 
-  private static final int MAX_RETRIES = 5;
-  private static final java.time.Duration RETRY_DELAY = java.time.Duration.ofSeconds(5);
-  private static final java.time.Duration MAX_RETRY_DELAY = java.time.Duration.ofSeconds(60);
+  /*
+   * Backoff follows the Cloud Monitoring troubleshooting guide, which recommends truncated
+   * exponential backoff with jitter from 1 second up to 32 seconds for these errors:
+   * https://cloud.google.com/monitoring/api/troubleshooting#server-errors
+   *
+   * Six retries wait about 1s, 2s, 4s, 8s, 16s and 32s, so the last retry reaches the 32 second
+   * cap. The guide does not give a retry count or a jitter amount; those two values are our choice.
+   */
+  private static final int MAX_RETRIES = 6;
+  private static final java.time.Duration RETRY_DELAY = java.time.Duration.ofSeconds(1);
+  private static final java.time.Duration MAX_RETRY_DELAY = java.time.Duration.ofSeconds(32);
+  private static final double RETRY_JITTER_FACTOR = 0.25;
 
   private final MetricServiceClient metricServiceClient;
   private final RetryPolicy<Object> retryPolicy;
@@ -99,6 +108,7 @@ public final class MonitoringClient {
         .handleIf(MonitoringClient::isTransient)
         .withMaxRetries(MAX_RETRIES)
         .withBackoff(retryDelay, maxRetryDelay)
+        .withJitter(RETRY_JITTER_FACTOR)
         .onRetry(
             event ->
                 LOG.warn(

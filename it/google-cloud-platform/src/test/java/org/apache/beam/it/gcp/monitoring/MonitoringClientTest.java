@@ -106,8 +106,8 @@ public final class MonitoringClientTest {
         assertThrows(ApiException.class, () -> monitoringClient.listTimeSeriesAsLong(REQUEST));
 
     assertThat(thrown.getStatusCode().getCode()).isEqualTo(StatusCode.Code.INTERNAL);
-    // One initial attempt plus five retries.
-    verify(metricServiceClient, times(6)).listTimeSeries(any(ListTimeSeriesRequest.class));
+    // One initial attempt plus six retries.
+    verify(metricServiceClient, times(7)).listTimeSeries(any(ListTimeSeriesRequest.class));
   }
 
   private static ListTimeSeriesPagedResponse responseWithDoubles(double... values) {
