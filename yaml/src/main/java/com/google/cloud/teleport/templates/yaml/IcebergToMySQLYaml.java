@@ -94,6 +94,16 @@ public interface IcebergToMySQLYaml {
 
   @TemplateParameter.Text(
       order = 6,
+      name = "secretManager",
+      optional = true,
+      description = "Secret manager to use for fetching secret values.",
+      helpText =
+          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
+      example = "GoogleCloudSecretManager")
+  String getSecretManager();
+
+  @TemplateParameter.Text(
+      order = 7,
       name = "location",
       optional = false,
       description = "The name of the table to write to.",
@@ -103,7 +113,7 @@ public interface IcebergToMySQLYaml {
   String getLocation();
 
   @TemplateParameter.Text(
-      order = 7,
+      order = 8,
       name = "writeStatement",
       optional = true,
       description = "The SQL statement to use for inserting records.",
@@ -112,7 +122,7 @@ public interface IcebergToMySQLYaml {
   String getWriteStatement();
 
   @TemplateParameter.Integer(
-      order = 8,
+      order = 9,
       name = "batchSize",
       optional = true,
       description = "The number of records to group for each write operation.",
@@ -122,23 +132,13 @@ public interface IcebergToMySQLYaml {
   Integer getBatchSize();
 
   @TemplateParameter.Boolean(
-      order = 9,
+      order = 10,
       name = "autoSharding",
       optional = true,
       description = "If true, enables using a dynamically determined number of shards to write.",
       helpText = "If true, a dynamic number of shards will be used for writing.",
       example = "False")
   Boolean getAutoSharding();
-
-  @TemplateParameter.Text(
-      order = 10,
-      name = "secretManager",
-      optional = true,
-      description = "Secret manager to use for fetching secret values.",
-      helpText =
-          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
-      example = "GoogleCloudSecretManager")
-  String getSecretManager();
 
   @TemplateParameter.Text(
       order = 11,
