@@ -63,7 +63,7 @@ public final class MonitoringClient {
    * https://cloud.google.com/monitoring/api/troubleshooting#server-errors
    *
    * Six retries wait about 1s, 2s, 4s, 8s, 16s and 32s, so the last retry reaches the 32 second
-   * cap. The guide does not give a retry count or a jitter amount; those two values are our choice.
+   * cap.
    */
   private static final int MAX_RETRIES = 6;
   private static final java.time.Duration RETRY_DELAY = java.time.Duration.ofSeconds(1);
