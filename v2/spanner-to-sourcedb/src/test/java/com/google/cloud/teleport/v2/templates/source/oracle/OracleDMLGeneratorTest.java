@@ -17,6 +17,8 @@ package com.google.cloud.teleport.v2.templates.source.oracle;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -37,6 +39,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.Base64;
 import java.util.HashMap;
@@ -437,7 +440,7 @@ public final class OracleDMLGeneratorTest {
     JSONObject keys = new JSONObject().put("GEN_PK", "ALICE_PK");
     JSONObject vals = new JSONObject().put("FIRST_NAME", "Alice");
     Map<String, Object> customMap = new HashMap<>();
-    // Custom transformation values are bound as returned, including SQL-like text.
+    // Custom transformation values are bound as returned (plain ?), including SQL-like text.
     customMap.put("LEGACY_SYS", "Website_v1");
     customMap.put("CUSTOM_CLOB", "O'Brien_clob");
     customMap.put("CUSTOM_BLOB", "Hello".getBytes(StandardCharsets.UTF_8));
@@ -458,8 +461,8 @@ public final class OracleDMLGeneratorTest {
     assertTrue(
         sql.contains(
             "USING (SELECT ? AS \"FIRST_NAME\", ? AS \"LEGACY_SYS\", ? AS \"CUSTOM_CLOB\", "
-                + "? AS \"CUSTOM_BLOB\", TO_NUMBER(?) AS \"CUSTOM_YEAR\", "
-                + "TO_DATE(?, 'YYYY-MM-DD') AS \"CUSTOM_DATE\", "
+                + "? AS \"CUSTOM_BLOB\", ? AS \"CUSTOM_YEAR\", "
+                + "? AS \"CUSTOM_DATE\", "
                 + "? AS \"CUSTOM_EXPR\", ? AS \"GEN_PK\" FROM DUAL) s"));
     assertTrue(sql.contains("ON (t.\"GEN_PK\" = s.\"GEN_PK\")"));
     assertTrue(
@@ -474,7 +477,7 @@ public final class OracleDMLGeneratorTest {
     OracleBindParameter customBlobBind = (OracleBindParameter) params.get(3);
     assertEquals(Types.BLOB, customBlobBind.sqlType());
     assertArrayEquals("Hello".getBytes(StandardCharsets.UTF_8), (byte[]) customBlobBind.value());
-    assertEquals(new BigDecimal("2026"), params.get(4));
+    assertEquals(2026, params.get(4));
     assertEquals("2026-11-23", params.get(5));
     assertEquals("'prefix_' || 'suffix'", params.get(6));
     assertEquals("ALICE_PK", params.get(7));
@@ -686,7 +689,7 @@ public final class OracleDMLGeneratorTest {
   }
 
   @Test
-  public void testCustomTransformationNullNumberAndBytesAreBoundAsReturned() {
+  public void testCustomTransformationValuesAreBoundAsReturned() {
     Ddl ddl =
         Ddl.builder()
             .createTable("CT")
@@ -705,6 +708,9 @@ public final class OracleDMLGeneratorTest {
             .bytes()
             .max()
             .endColumn()
+            .column("TS")
+            .timestamp()
+            .endColumn()
             .primaryKey()
             .asc("ID")
             .end()
@@ -718,43 +724,54 @@ public final class OracleDMLGeneratorTest {
                 oracleCol("NAME", "VARCHAR2(50)", false),
                 oracleCol("QTY", "NUMBER(10)", false),
                 oracleCol("RAW_COL", "RAW(16)", false),
+                oracleCol("TS", "TIMESTAMP(6)", false),
                 // Source-only columns (not in Spanner).
                 oracleCol("LEGACY_DT", "DATE", false),
-                oracleCol("LEGACY_BF", "BINARY_FLOAT", false)),
+                oracleCol("LEGACY_BF", "BINARY_FLOAT", false),
+                oracleCol("CODE", "CHAR(5)", false)),
             List.of("ID"));
+    Timestamp ts = Timestamp.valueOf("2026-11-23 07:00:00");
     Map<String, Object> customMap = new HashMap<>();
     customMap.put("NAME", null);
     customMap.put("QTY", 42L);
     customMap.put("RAW_COL", new byte[] {0x0A, 0x0B});
+    customMap.put("TS", ts);
     customMap.put("LEGACY_DT", "2026-11-23");
     customMap.put("LEGACY_BF", Float.POSITIVE_INFINITY);
+    customMap.put("CODE", "AB");
 
+    // Non-UTC source offset: it must not be applied to custom transformation values.
     DMLGeneratorResponse resp =
         generator.getDMLStatement(
             new DMLGeneratorRequest.Builder(
-                    "INSERT", "CT", new JSONObject(), new JSONObject().put("ID", "1"), "+00:00")
+                    "INSERT", "CT", new JSONObject(), new JSONObject().put("ID", "1"), "+05:30")
                 .setSchemaMapper(new IdentityMapper(ddl))
                 .setDdl(ddl)
                 .setSourceSchema(sourceSchema)
                 .setCustomTransformationResponse(customMap)
                 .build());
 
+    // Custom transformation values use a plain placeholder: no conversion or time zone shift.
+    String sql = resp.getDmlStatement();
     assertTrue(
-        resp.getDmlStatement()
-            .contains(
-                "USING (SELECT TO_NUMBER(?) AS \"ID\", ? AS \"NAME\", TO_NUMBER(?) AS \"QTY\", "
-                    + "? AS \"RAW_COL\", TO_DATE(?, 'YYYY-MM-DD') AS \"LEGACY_DT\", "
-                    + "TO_BINARY_FLOAT(?) AS \"LEGACY_BF\" FROM DUAL) s"));
+        sql.contains(
+            "USING (SELECT TO_NUMBER(?) AS \"ID\", ? AS \"NAME\", ? AS \"QTY\", ? AS \"RAW_COL\", "
+                + "? AS \"TS\", ? AS \"LEGACY_DT\", ? AS \"LEGACY_BF\", ? AS \"CODE\" FROM DUAL) s"));
+    assertFalse(sql.contains("AT TIME ZONE"));
+
+    // Values are bound as returned; only the bind method depends on the column type.
     List<Object> params = resp.getPreparedStatementParameters();
-    assertEquals(6, params.size());
+    assertEquals(8, params.size());
     assertEquals(new BigDecimal("1"), params.get(0));
     assertEquals(new OracleBindParameter(Types.VARCHAR, null), params.get(1));
-    assertEquals(new BigDecimal("42"), params.get(2));
+    assertEquals(42L, params.get(2));
     OracleBindParameter rawBind = (OracleBindParameter) params.get(3);
     assertEquals(Types.VARBINARY, rawBind.sqlType());
     assertArrayEquals(new byte[] {0x0A, 0x0B}, (byte[]) rawBind.value());
-    assertEquals("2026-11-23", params.get(4));
-    assertEquals("INF", params.get(5));
+    assertSame(ts, params.get(4));
+    assertEquals("2026-11-23", params.get(5));
+    assertEquals(Float.POSITIVE_INFINITY, params.get(6));
+    assertEquals(new OracleBindParameter(Types.CHAR, "AB"), params.get(7));
   }
 
   @Test

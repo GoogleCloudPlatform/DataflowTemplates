@@ -125,6 +125,9 @@ public class SpannerToSourceDBOracleRetryAllDLQIT extends SpannerToSourceDbITBas
             CustomTransformation.builder(
                     "input/customShard.jar", // Use relative path!
                     "com.custom.CustomTransformationForDLQIT")
+                // TODO: Remove rawValues once all sources bind custom transformation values with
+                // prepared statements. Oracle binds them, so it needs plain values
+                // (rawValues=true).
                 .setCustomParameters("mode=bad,rawValues=true")
                 .build();
 
@@ -277,10 +280,11 @@ public class SpannerToSourceDBOracleRetryAllDLQIT extends SpannerToSourceDbITBas
             null,
             CustomTransformation.builder(
                     "input/customShard.jar", "com.custom.CustomTransformationForDLQIT")
-                .setCustomParameters(
-                    "mode=semi-fixed,rawValues=true") // This fixes one of our severe errors
-                // simulated in the transformer. Oracle binds custom transformation values, so the
-                // transformer returns plain values (rawValues=true).
+                // TODO: Remove rawValues once all sources bind custom transformation values with
+                // prepared statements. Oracle binds them, so it needs plain values
+                // (rawValues=true).
+                // mode=semi-fixed fixes one of our severe errors simulated in the transformer.
+                .setCustomParameters("mode=semi-fixed,rawValues=true")
                 .build(),
             ORACLE_SOURCE_TYPE,
             retryParams);

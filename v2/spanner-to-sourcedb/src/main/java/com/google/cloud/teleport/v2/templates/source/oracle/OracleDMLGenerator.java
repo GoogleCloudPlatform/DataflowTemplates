@@ -54,21 +54,24 @@ import org.slf4j.LoggerFactory;
  * Oracle's implicit statement cache ({@link
  * OracleSpToSrcSourceConnector#IMPLICIT_STATEMENT_CACHE_PROP}) can reuse.
  *
- * <p>Custom transformation outputs are also bound as returned (not written to the SQL text), so a
- * custom transformation returns plain values (e.g. {@code abc}, {@code 42}, a {@code byte[]}), not
- * SQL literals or expressions. Values use the same format as the Spanner values of the mapped
- * column. For source-only columns, DATE values use {@code YYYY-MM-DD} and TIMESTAMP values use UTC
- * {@code YYYY-MM-DDTHH:MI:SS[.FFFFFFFFF]Z}.
+ * <p>Custom transformation outputs are bound exactly as returned: they are written as a plain
+ * {@code ?} without any conversion (no format functions or source time zone offset), and Oracle
+ * converts the bound Java object to the column type. A custom transformation therefore returns an
+ * object that Oracle accepts for the column, e.g. {@code java.sql.Timestamp} / {@code
+ * java.sql.Date} for DATE / TIMESTAMP, {@code Long} / {@code BigDecimal} for NUMBER, {@code byte[]}
+ * for RAW / BLOB, a {@code String} for character types and {@code null} for {@code NULL}, rather
+ * than SQL literals or expressions.
  */
 public class OracleDMLGenerator implements IDMLGenerator {
 
   private static final Logger LOG = LoggerFactory.getLogger(OracleDMLGenerator.class);
 
-  /**
-   * Spanner type passed to {@link #getColumnValueByType} for custom transformation values of
-   * columns without a (non BYTES) Spanner column.
-   */
-  private static final String CUSTOM_TRANSFORMATION_SPANNER_TYPE = "STRING";
+  /** Spanner type used for source columns without a Spanner column. */
+  private static final String UNMAPPED_COLUMN_SPANNER_TYPE = "STRING";
+
+  /** JDBC types for which custom transformation {@code String} values use a typed bind. */
+  private static final Set<Integer> TYPED_STRING_BIND_TYPES =
+      Set.of(Types.CLOB, Types.NCLOB, Types.NVARCHAR, Types.NCHAR, Types.CHAR);
 
   /**
    * Numeric types, bound as {@link BigDecimal} so that the value does not depend on the session
@@ -412,13 +415,11 @@ public class OracleDMLGenerator implements IDMLGenerator {
         return sqlValue;
       }
       if (customTransformationResponse.containsKey(colName)) {
+        // Custom transformation values are written as returned: plain placeholder, no conversion.
         bindParams.add(
             toCustomTransformationBindValue(
                 normalizeSourceType(sourceType), customTransformationResponse.get(colName)));
-        return getColumnValueByType(
-            sourceType,
-            sourceDbTimezoneOffset,
-            getCustomTransformationSpannerType(colName, sourceType));
+        return "?";
       }
       throw new IllegalStateException("No bind value was recorded for column " + colName);
     }
@@ -435,39 +436,19 @@ public class OracleDMLGenerator implements IDMLGenerator {
       return columns;
     }
 
-    /**
-     * Spanner type used to choose the SQL expression of a custom transformation value: the type of
-     * the mapped Spanner column, as for replicated values. Source-only DATE columns use the Spanner
-     * DATE format ({@code YYYY-MM-DD}). Custom transformation values are bound as returned, so they
-     * are never hex encoded BYTES values.
-     */
-    private String getCustomTransformationSpannerType(String sourceColName, String sourceType) {
-      if (getSpannerColumn(sourceColName) == null) {
-        return "date".equals(normalizeSourceType(sourceType))
-            ? "DATE"
-            : CUSTOM_TRANSFORMATION_SPANNER_TYPE;
-      }
-      String spannerType = getSpannerTypeCode(sourceColName);
-      return isBytesType(spannerType) ? CUSTOM_TRANSFORMATION_SPANNER_TYPE : spannerType;
-    }
-
     private String getSpannerTypeCode(String sourceColName) {
-      Column spannerColDef = getSpannerColumn(sourceColName);
-      return (spannerColDef == null)
-          ? CUSTOM_TRANSFORMATION_SPANNER_TYPE
-          : spannerColDef.type().getCode().toString();
-    }
-
-    /** Returns the Spanner column of a source column, or {@code null} for source-only columns. */
-    private Column getSpannerColumn(String sourceColName) {
       try {
         String spannerColName =
             schemaMapper.getSpannerColumnName("", sourceTable.name(), sourceColName);
-        return (spannerColName == null) ? null : spannerTable.column(spannerColName);
+        Column spannerColDef =
+            (spannerColName == null) ? null : spannerTable.column(spannerColName);
+        if (spannerColDef != null) {
+          return spannerColDef.type().getCode().toString();
+        }
       } catch (NoSuchElementException e) {
         // Column is not mapped to Spanner.
-        return null;
       }
+      return UNMAPPED_COLUMN_SPANNER_TYPE;
     }
   }
 
@@ -484,20 +465,22 @@ public class OracleDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Returns the bind value of a custom transformation output. Values are bound as returned: a
-   * {@code byte[]} (or the Base64 decoded bytes of any other value) for binary columns, and the
-   * string form of the value with the column's JDBC type for any other column.
+   * Returns the bind value of a custom transformation output, which is bound as returned (no
+   * conversion). Only the JDBC bind method is chosen by the column type, which does not change the
+   * value: a {@code String} is streamed for CLOB / NCLOB, bound with the national character set for
+   * NVARCHAR2 / NCHAR and with {@code setFixedCHAR} for CHAR / NCHAR; a {@code byte[]} is bound as
+   * RAW / BLOB; {@code null} is bound as a typed {@code NULL}. Any other value is bound with {@code
+   * setObject}.
    */
   private static Object toCustomTransformationBindValue(String sourceType, Object value) {
     int sqlType = getBindSqlType(sourceType);
     if (value == null) {
       return new OracleBindParameter(sqlType, null);
     }
-    if (sqlType == Types.BLOB || sqlType == Types.VARBINARY) {
-      byte[] bytes = (value instanceof byte[] b) ? b : decodeBase64(value.toString());
-      return toTypedBindValue(sqlType, bytes);
-    }
-    return toBindValueByType(sourceType, StringUtils.replace(value.toString(), "\u0000", ""));
+    boolean isTypedString = value instanceof String && TYPED_STRING_BIND_TYPES.contains(sqlType);
+    boolean isTypedBytes =
+        value instanceof byte[] && (sqlType == Types.BLOB || sqlType == Types.VARBINARY);
+    return (isTypedString || isTypedBytes) ? new OracleBindParameter(sqlType, value) : value;
   }
 
   /** Returns the bind value for a non-null column value. */

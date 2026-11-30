@@ -52,6 +52,9 @@ public class CustomTransformationForDLQIT implements ISpannerMigrationTransforme
    * When {@code true} (parameter {@code rawValues=true}), {@link #toSourceRow} returns plain values
    * for sources that bind custom transformation values (e.g. Oracle). Otherwise it returns SQL
    * literals, since the other sources write custom transformation values to the SQL as is.
+   *
+   * <p>TODO: Remove rawValues (and always return plain values) once all sources bind custom
+   * transformation values with prepared statements.
    */
   private boolean rawValues = false;
 
@@ -126,6 +129,8 @@ public class CustomTransformationForDLQIT implements ISpannerMigrationTransforme
       String source = (sourceObj != null) ? (String) sourceObj : "UNKNOWN_SYSTEM";
       // With rawValues the value is bound as is (e.g. Oracle). Otherwise enclose it in single
       // quotes since the DML generator injects custom responses directly as raw values.
+      // TODO: Remove rawValues once all sources bind custom transformation values with prepared
+      // statements.
       String legacySys = rawValues ? source + "_v1" : "'" + source + "_v1'";
       responseRow.put("LegacyOrderSystem", legacySys);
       return new MigrationTransformationResponse(responseRow, false);

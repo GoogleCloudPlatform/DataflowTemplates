@@ -99,7 +99,10 @@ public class SpannerToSourceDBSQLServerRetryAllDLQIT extends SpannerToSourceDbIT
         CustomTransformation customTransformation =
             CustomTransformation.builder(
                     "input/customShard.jar", "com.custom.CustomTransformationForDLQIT")
-                .setCustomParameters("mode=bad")
+                // TODO: Remove rawValues once all sources bind custom transformation values with
+                // prepared statements. SQL Server writes them into the SQL text, so it needs SQL
+                // literals (rawValues=false).
+                .setCustomParameters("mode=bad,rawValues=false")
                 .build();
 
         gcsResourceManager.uploadArtifact("input/customShard.jar", getCustomShardJarPath());
@@ -210,7 +213,10 @@ public class SpannerToSourceDBSQLServerRetryAllDLQIT extends SpannerToSourceDbIT
             null,
             CustomTransformation.builder(
                     "input/customShard.jar", "com.custom.CustomTransformationForDLQIT")
-                .setCustomParameters("mode=semi-fixed")
+                // TODO: Remove rawValues once all sources bind custom transformation values with
+                // prepared statements. SQL Server writes them into the SQL text, so it needs SQL
+                // literals (rawValues=false).
+                .setCustomParameters("mode=semi-fixed,rawValues=false")
                 .build(),
             SOURCE_SQLSERVER,
             retryParams);

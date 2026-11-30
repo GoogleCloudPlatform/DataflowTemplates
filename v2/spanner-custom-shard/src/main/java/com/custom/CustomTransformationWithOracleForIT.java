@@ -21,6 +21,7 @@ import com.google.cloud.teleport.v2.spanner.utils.MigrationTransformationRequest
 import com.google.cloud.teleport.v2.spanner.utils.MigrationTransformationResponse;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -49,8 +50,10 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
   }
 
   /**
-   * Oracle binds custom transformation values as returned, so {@code toSourceRow} returns plain
-   * values (no SQL quotes or functions) in the same format as the Spanner values of the column.
+   * Oracle binds custom transformation values exactly as returned (no conversion), so {@code
+   * toSourceRow} returns objects that Oracle accepts for the column (e.g. {@code Long}, {@code
+   * BigDecimal}, {@code byte[]}, {@code java.sql.Date}, {@code java.sql.Timestamp}) instead of SQL
+   * literals or expressions.
    */
   @Override
   public MigrationTransformationResponse toSourceRow(MigrationTransformationRequest request)
@@ -78,16 +81,16 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
       Long yearColumn = Long.parseLong((String) requestRow.get("year_column")) + 1;
       BigDecimal floatColumn = (BigDecimal) requestRow.get("float_column");
       BigDecimal doubleColumn = (BigDecimal) requestRow.get("double_column");
-      responseRow.put("source_only_pk", sourceOnlyPk.toString());
-      responseRow.put("tinyint_column", tinyIntColumn.toString());
+      responseRow.put("source_only_pk", sourceOnlyPk);
+      responseRow.put("tinyint_column", tinyIntColumn);
       responseRow.put("text_column", requestRow.get("text_column") + " append");
-      responseRow.put("int_column", intColumn.toString());
-      responseRow.put("bigint_column", bigIntColumn.toString());
-      responseRow.put("float_column", floatColumn.add(BigDecimal.ONE).toString());
-      responseRow.put("double_column", doubleColumn.add(BigDecimal.ONE).toString());
+      responseRow.put("int_column", intColumn);
+      responseRow.put("bigint_column", bigIntColumn);
+      responseRow.put("float_column", floatColumn.add(BigDecimal.ONE));
+      responseRow.put("double_column", doubleColumn.add(BigDecimal.ONE));
       Double value = Double.parseDouble((String) requestRow.get("decimal_column"));
-      responseRow.put("decimal_column", String.valueOf(value - 1));
-      responseRow.put("bool_column", "0"); // Oracle uses 1/0 usually, mapped from false
+      responseRow.put("decimal_column", BigDecimal.valueOf(value - 1));
+      responseRow.put("bool_column", 0); // Oracle uses 1/0 usually, mapped from false
       responseRow.put("enum_column", "3");
 
       // Binary values are returned as byte arrays.
@@ -95,7 +98,7 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
       responseRow.put("binary_column", "binary_column_appended".getBytes(StandardCharsets.UTF_8));
       responseRow.put("bit_column", "5".getBytes(StandardCharsets.UTF_8));
 
-      responseRow.put("year_column", yearColumn.toString());
+      responseRow.put("year_column", yearColumn);
       try {
         SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd");
         SimpleDateFormat dateTimeFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX");
@@ -104,18 +107,18 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
         Calendar calendar = Calendar.getInstance();
         calendar.setTime(date);
         calendar.add(Calendar.DAY_OF_MONTH, 1);
-        responseRow.put("date_column", dateFormat.format(calendar.getTime()));
+        responseRow.put("date_column", new java.sql.Date(calendar.getTimeInMillis()));
 
-        // Timestamps are returned in the Spanner format (UTC, e.g. 2024-01-01T00:00:00Z).
+        // Date / time values are returned as java.sql types, which are written as is.
         Date dateTime = dateTimeFormat.parse((String) requestRow.get("datetime_column"));
         calendar.setTime(dateTime);
         calendar.add(Calendar.SECOND, -1);
-        responseRow.put("datetime_column", dateTimeFormat.format(calendar.getTime()));
+        responseRow.put("datetime_column", new Timestamp(calendar.getTimeInMillis()));
 
         dateTime = dateTimeFormat.parse((String) requestRow.get("timestamp_column"));
         calendar.setTime(dateTime);
         calendar.add(Calendar.SECOND, -1);
-        responseRow.put("timestamp_column", dateTimeFormat.format(calendar.getTime()));
+        responseRow.put("timestamp_column", new Timestamp(calendar.getTimeInMillis()));
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("HH:mm:ss");
         LocalTime time = LocalTime.parse((String) requestRow.get("time_column"), formatter);

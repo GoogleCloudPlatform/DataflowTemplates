@@ -134,6 +134,8 @@ public class CustomTransformationForDLQITTest {
     assertNotNull(response);
   }
 
+  // TODO: Remove the rawValues tests once all sources bind custom transformation values with
+  // prepared statements.
   @Test
   public void testToSourceRow_Orders_ReturnsSqlLiteralByDefault() throws Exception {
     transformer.init("mode=bad");
@@ -143,6 +145,10 @@ public class CustomTransformationForDLQITTest {
         new MigrationTransformationRequest("Orders", requestRow, "shard1", "INSERT");
 
     MigrationTransformationResponse response = transformer.toSourceRow(request);
+    assertEquals("'WEB_v1'", response.getResponseRow().get("LegacyOrderSystem"));
+
+    transformer.init("mode=bad,rawValues=false");
+    response = transformer.toSourceRow(request);
     assertEquals("'WEB_v1'", response.getResponseRow().get("LegacyOrderSystem"));
   }
 
