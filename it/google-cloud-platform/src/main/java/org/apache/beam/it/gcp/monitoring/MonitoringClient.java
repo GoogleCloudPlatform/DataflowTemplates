@@ -109,12 +109,14 @@ public final class MonitoringClient {
         .withMaxRetries(MAX_RETRIES)
         .withBackoff(retryDelay, maxRetryDelay)
         .withJitter(RETRY_JITTER_FACTOR)
+        // Log the error as text, not as a Throwable, to keep the stack trace out of each retry. If
+        // the retries run out, the exception is rethrown with its full stack trace.
         .onRetry(
             event ->
                 LOG.warn(
-                    "Transient Cloud Monitoring error, retrying (attempt {}).",
+                    "Transient Cloud Monitoring error, retrying (attempt {}): {}",
                     event.getAttemptCount(),
-                    event.getLastException()))
+                    String.valueOf(event.getLastException())))
         .build();
   }
 
