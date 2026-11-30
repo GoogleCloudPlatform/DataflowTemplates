@@ -24,8 +24,6 @@ permissions:
 jobs:
   release:
     name: Create Release
-    permissions:
-      contents: write
     runs-on: [self-hosted, release]
     env:
       IT_REGION: us-west2
