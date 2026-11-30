@@ -93,6 +93,16 @@ public interface MySQLToIcebergYaml {
 
   @TemplateParameter.Text(
       order = 6,
+      name = "secretManager",
+      optional = true,
+      description = "Secret manager to use for fetching secret values.",
+      helpText =
+          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
+      example = "GoogleCloudSecretManager")
+  String getSecretManager();
+
+  @TemplateParameter.Text(
+      order = 7,
       name = "location",
       optional = true,
       description = "The name of the table to read from.",
@@ -101,7 +111,7 @@ public interface MySQLToIcebergYaml {
   String getLocation();
 
   @TemplateParameter.Text(
-      order = 7,
+      order = 8,
       name = "readQuery",
       optional = true,
       description = "The SQL query to execute for reading data.",
@@ -110,7 +120,7 @@ public interface MySQLToIcebergYaml {
   String getReadQuery();
 
   @TemplateParameter.Text(
-      order = 8,
+      order = 9,
       name = "partitionColumn",
       optional = true,
       description = "The name of a numeric column to be used for partitioning.",
@@ -119,7 +129,7 @@ public interface MySQLToIcebergYaml {
   String getPartitionColumn();
 
   @TemplateParameter.Integer(
-      order = 9,
+      order = 10,
       name = "numPartitions",
       optional = true,
       description = "The number of partitions to divide the data into.",
@@ -128,7 +138,7 @@ public interface MySQLToIcebergYaml {
   Integer getNumPartitions();
 
   @TemplateParameter.Integer(
-      order = 10,
+      order = 11,
       name = "fetchSize",
       optional = true,
       description = "The number of rows to fetch from the database at a time.",
@@ -138,7 +148,7 @@ public interface MySQLToIcebergYaml {
   Integer getFetchSize();
 
   @TemplateParameter.Boolean(
-      order = 11,
+      order = 12,
       name = "disableAutoCommit",
       optional = true,
       description = "Whether to disable auto-commit on read.",
@@ -148,23 +158,13 @@ public interface MySQLToIcebergYaml {
   Boolean getDisableAutoCommit();
 
   @TemplateParameter.Boolean(
-      order = 12,
+      order = 13,
       name = "outputParallelization",
       optional = true,
       description = "Whether to reshuffle the PCollection to distribute results to all workers.",
       helpText = "If true, the resulting PCollection will be reshuffled.",
       example = "True")
   Boolean getOutputParallelization();
-
-  @TemplateParameter.Text(
-      order = 13,
-      name = "secretManager",
-      optional = true,
-      description = "Secret manager to use for fetching secret values.",
-      helpText =
-          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
-      example = "GoogleCloudSecretManager")
-  String getSecretManager();
 
   @TemplateParameter.Text(
       order = 14,
