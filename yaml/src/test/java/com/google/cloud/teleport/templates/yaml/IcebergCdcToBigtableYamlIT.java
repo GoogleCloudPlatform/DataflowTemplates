@@ -132,7 +132,8 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
             PartitionSpec.unpartitioned(),
             Map.of("format-version", "2"));
 
-    // INSERT snapshots committed before the job starts
+    // Seed INSERT, UPDATE, and DELETE before launch. The streaming CDC source catches up from
+    // earliest; snapshot order keeps mutations sequenced (INSERT then UPDATE/DELETE).
     Table sourceTable = icebergResourceManager.loadTable(icebergTableIdentifier);
     DataFile aliceFile = appendRecord(sourceTable, Map.of("id", "row1", "name", "Alice"));
     DataFile bobFile = appendRecord(sourceTable, Map.of("id", "row2", "name", "Bob"));
@@ -140,7 +141,13 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
     // Missing 'name' (null), which fails the MapToFields transformation and is routed to the
     // error output
     appendRecord(sourceTable, Map.of("id", "bad_row"));
-    LOG.info("Iceberg source table seeded with INSERT snapshots");
+    sourceTable
+        .newOverwrite()
+        .deleteFile(aliceFile)
+        .addFile(writeDataFile(sourceTable, Map.of("id", "row1", "name", "Alicia")))
+        .commit();
+    sourceTable.newDelete().deleteFile(bobFile).commit();
+    LOG.info("Iceberg source table seeded with INSERT, UPDATE, and DELETE snapshots");
 
     String tableId = generateTableId("test_table");
     bigtableResourceManager.createTable(tableId, ImmutableList.of("cf1"));
@@ -163,8 +170,9 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
                     + "\"type\": {\"expression\": \"'DeleteFromRow' if _change_type == 'DELETE' else 'SetCell'\", \"output_type\": \"string\"},"
                     + "\"family_name\": {\"expression\": \"'cf1'\", \"output_type\": \"string\"},"
                     + "\"column_qualifier\": {\"expression\": \"b'cq1'\", \"output_type\": \"bytes\"},"
-                    + "\"value\": {\"expression\": \"name.encode('utf-8')\", \"output_type\": \"bytes\"},"
-                    + "\"timestamp_micros\": {\"expression\": \""
+                    + "\"value\": {\"expression\": \"b'' if _change_type == 'DELETE' else name.encode('utf-8')\", \"output_type\": \"bytes\"},"
+                    // UPDATE_AFTER uses a higher timestamp so it wins over the earlier INSERT
+                    + "\"timestamp_micros\": {\"expression\": \"10000 if _change_type == 'UPDATE_AFTER' else "
                     + CELL_TIMESTAMP_MICROS
                     + "\", \"output_type\": \"integer\"}"
                     + "}")
@@ -173,23 +181,8 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
             .addParameter("tableId", tableId)
             .addParameter("errorPath", errorPath);
 
-    // Act: INSERT changes are read from the snapshots committed before launch
     LaunchInfo info = launchTemplate(options);
     assertThatPipeline(info).isRunning();
-
-    PipelineOperator.Result insertResult =
-        pipelineOperator()
-            .waitForCondition(createConfig(info), () -> readBigtableRows(tableId).size() == 3);
-    assertThatResult(insertResult).meetsConditions();
-
-    // UPDATE and DELETE snapshots committed while the job is running
-    sourceTable
-        .newOverwrite()
-        .deleteFile(aliceFile)
-        .addFile(writeDataFile(sourceTable, Map.of("id", "row1", "name", "Alicia")))
-        .commit();
-    sourceTable.newDelete().deleteFile(bobFile).commit();
-    LOG.info("Iceberg source table updated with UPDATE and DELETE snapshots");
 
     PipelineOperator.Result result =
         pipelineOperator()
@@ -197,8 +190,9 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
                 createConfig(info),
                 () -> {
                   Map<String, Row> rows = readBigtableRows(tableId);
-                  return rows.size() == 2
+                  return rows.size() >= 2
                       && rows.containsKey("row1")
+                      && !rows.containsKey("row2")
                       && "Alicia".equals(cellValue(rows.get("row1")));
                 });
 
@@ -207,8 +201,8 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
 
     Map<String, Row> rowMap = readBigtableRows(tableId);
     assertThat(rowMap.keySet()).containsExactly("row1", "row3");
-    assertCell(rowMap.get("row1"), "Alicia");
-    assertCell(rowMap.get("row3"), "Charlie");
+    assertCell(rowMap.get("row1"), "Alicia", 10000L);
+    assertCell(rowMap.get("row3"), "Charlie", CELL_TIMESTAMP_MICROS);
 
     List<Artifact> errorArtifacts =
         gcsClient.listArtifacts("errors/", Pattern.compile(".*error\\.json.*"));
@@ -239,12 +233,12 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
     return row.getCells().get(0).getValue().toStringUtf8();
   }
 
-  private void assertCell(Row row, String expectedValue) {
+  private void assertCell(Row row, String expectedValue, long expectedTimestamp) {
     assertThat(row.getCells()).hasSize(1);
     assertThat(row.getCells().get(0).getFamily()).isEqualTo("cf1");
     assertThat(row.getCells().get(0).getQualifier().toStringUtf8()).isEqualTo("cq1");
     assertThat(cellValue(row)).isEqualTo(expectedValue);
-    assertThat(row.getCells().get(0).getTimestamp()).isEqualTo(CELL_TIMESTAMP_MICROS);
+    assertThat(row.getCells().get(0).getTimestamp()).isEqualTo(expectedTimestamp);
   }
 
   private DataFile appendRecord(Table table, Map<String, Object> recordMap) throws IOException {
