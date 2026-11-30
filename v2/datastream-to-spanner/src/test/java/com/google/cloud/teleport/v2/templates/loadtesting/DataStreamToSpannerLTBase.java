@@ -267,29 +267,48 @@ public class DataStreamToSpannerLTBase extends TemplateLoadTestBase {
     return Duration.ofHours(4);
   }
 
+  /** Number of tables short of their expected row count that are named in the progress log. */
+  private static final int MAX_UNMET_TABLES_LOGGED = 10;
+
   private boolean checkAllTablesRowCounts(HashMap<String, RowRange> tables) {
-    List<Callable<Boolean>> tasks = new ArrayList<>();
-    for (Map.Entry<String, RowRange> entry : tables.entrySet()) {
-      tasks.add(
-          () -> {
-            try {
-              long rowCount = spannerResourceManager.getRowCount(entry.getKey());
-              RowRange range = entry.getValue();
-              return rowCount >= range.min && rowCount <= range.max;
-            } catch (Exception e) {
-              LOG.warn("Error checking row count for table {}: {}", entry.getKey(), e.getMessage());
-              return false;
-            }
-          });
+    List<String> tableNames = new ArrayList<>(tables.keySet());
+    List<Callable<Long>> tasks = new ArrayList<>();
+    for (String tableName : tableNames) {
+      tasks.add(() -> spannerResourceManager.getRowCount(tableName));
     }
     try {
-      List<Future<Boolean>> futures = rowCountExecutor.invokeAll(tasks);
-      for (Future<Boolean> future : futures) {
-        if (!future.get()) {
-          return false;
+      List<Future<Long>> futures = rowCountExecutor.invokeAll(tasks);
+      // Tables that are not at their expected row count yet, with the count that was read.
+      List<String> unmet = new ArrayList<>();
+      for (int i = 0; i < tableNames.size(); i++) {
+        String tableName = tableNames.get(i);
+        RowRange range = tables.get(tableName);
+        try {
+          long rowCount = futures.get(i).get();
+          if (rowCount < range.min || rowCount > range.max) {
+            unmet.add(tableName + "=" + rowCount + "/" + range.min);
+          }
+        } catch (Exception e) {
+          LOG.warn("Error checking row count for table {}: {}", tableName, e.getMessage());
+          unmet.add(tableName + "=unknown/" + range.min);
         }
       }
-      return true;
+      // One line per poll, however many tables the test has, so that a timeout shows whether the
+      // pipeline was still making progress or had stalled short of the expected count.
+      if (unmet.isEmpty()) {
+        LOG.info("All {} tables have the expected row count in Spanner.", tableNames.size());
+      } else {
+        LOG.info(
+            "{} of {} tables have the expected row count in Spanner. Not yet met (rows/expected):"
+                + " {}{}",
+            tableNames.size() - unmet.size(),
+            tableNames.size(),
+            String.join(", ", unmet.subList(0, Math.min(unmet.size(), MAX_UNMET_TABLES_LOGGED))),
+            unmet.size() > MAX_UNMET_TABLES_LOGGED
+                ? " and " + (unmet.size() - MAX_UNMET_TABLES_LOGGED) + " more"
+                : "");
+      }
+      return unmet.isEmpty();
     } catch (Exception e) {
       LOG.warn("Error checking row count in Spanner", e);
       return false;
