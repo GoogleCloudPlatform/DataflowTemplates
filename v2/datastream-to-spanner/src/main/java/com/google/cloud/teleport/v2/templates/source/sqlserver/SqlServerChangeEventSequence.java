@@ -136,9 +136,9 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
    * reader does not stamp each event with its own commit time (events in a read share one
    * timestamp, which can be later than the commit and can move backwards between reads), so
    * ordering by timestamp first can make a newer UPDATE/DELETE look older and get skipped.
-   * When both events carry an LSN, compare LSNs only. Datastream's LSN string is fixed-width hex,
-   * so string comparison follows LSN order. Fall back to timestamp, then LSN, when either LSN is
-   * empty (backfill events).
+   * When both events carry different LSNs, the LSN decides. Datastream's LSN string is fixed-width
+   * hex, so string comparison follows LSN order. Otherwise (either LSN empty, e.g. backfill events,
+   * or equal LSNs) fall back to timestamp, then LSN.
    */
   @Override
   public int compareTo(ChangeEventSequence o) {
@@ -149,7 +149,10 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
     SqlServerChangeEventSequence other = (SqlServerChangeEventSequence) o;
 
     if (!this.lsn.isEmpty() && !other.getLSN().isEmpty()) {
-      return this.lsn.compareTo(other.getLSN());
+      int lsnComparisonResult = this.lsn.compareTo(other.getLSN());
+      if (lsnComparisonResult != 0) {
+        return lsnComparisonResult;
+      }
     }
 
     int timestampComparisonResult = this.timestamp.compareTo(other.getTimestamp());
