@@ -32,11 +32,6 @@ import org.junit.runners.JUnit4;
 @TemplateLoadTest(DataStreamToSpanner.class)
 @RunWith(JUnit4.class)
 public class DataStreamToSpannerTallTableLT extends DataStreamToSpannerLTBase {
-
-  /**
-   * Passing runs of this test have taken between about 5.5 and 6.5 hours end to end, so a 7 hour
-   * limit leaves too little room for run-to-run variance.
-   */
   @Override
   protected Duration getLoadTestTimeout() {
     return Duration.ofHours(9);
