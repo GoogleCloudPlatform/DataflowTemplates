@@ -17,7 +17,6 @@ package com.google.cloud.teleport.v2.mongodb.validator.dofn;
 
 import com.google.cloud.teleport.v2.mongodb.validator.util.BsonEncodingUtils;
 import com.google.cloud.teleport.v2.mongodb.validator.util.MongoClientManager;
-import com.mongodb.ReadConcern;
 import com.mongodb.ReadPreference;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoClient;
@@ -75,15 +74,16 @@ public interface SliceReaderFactory extends Serializable {
 
   /**
    * Fetches documents whose {@code _id} is in {@code ids}, keyed by canonical encoded {@code _id}
-   * bytes ({@link ByteBuffer}). When {@code strongPrimaryRead} is true, reads from primary with
-   * majority read concern.
+   * bytes ({@link ByteBuffer}).
    */
   Map<ByteBuffer, BsonDocument> fetchBatchByIds(
-      boolean isTarget,
-      String collection,
-      List<BsonValue> ids,
-      boolean strongPrimaryRead,
-      boolean idOnlyProjection);
+      boolean isTarget, String collection, List<BsonValue> ids, boolean idOnlyProjection);
+
+  /**
+   * Returns the exact total document count in {@code collection} (used by the collection-level
+   * reverse orphan gate to skip Pass 2 when every Target document is already accounted for).
+   */
+  long countCollectionDocuments(boolean isTarget, String collection);
 
   /** Production implementation backed by {@link MongoClientManager}. */
   final class LiveMongoSliceReaderFactory implements SliceReaderFactory {
@@ -109,8 +109,7 @@ public interface SliceReaderFactory extends Serializable {
       this.sourceReadPreferenceName = sourceReadPreferenceName;
     }
 
-    private MongoCollection<RawBsonDocument> getCollection(
-        boolean isTarget, String collection, boolean strongPrimaryRead) {
+    private MongoCollection<RawBsonDocument> getCollection(boolean isTarget, String collection) {
       if (isTarget) {
         MongoClient tgtClient = MongoClientManager.getOrCreate(targetUri, ReadPreference.primary());
         return tgtClient
@@ -118,20 +117,12 @@ public interface SliceReaderFactory extends Serializable {
             .getCollection(collection, RawBsonDocument.class)
             .withReadPreference(ReadPreference.primary());
       }
-      ReadPreference pref =
-          strongPrimaryRead
-              ? ReadPreference.primary()
-              : MongoClientManager.parseReadPreference(sourceReadPreferenceName);
+      ReadPreference pref = MongoClientManager.parseReadPreference(sourceReadPreferenceName);
       MongoClient srcClient = MongoClientManager.getOrCreate(sourceUri, pref);
-      MongoCollection<RawBsonDocument> col =
-          srcClient
-              .getDatabase(sourceDb)
-              .getCollection(collection, RawBsonDocument.class)
-              .withReadPreference(pref);
-      if (strongPrimaryRead) {
-        col = col.withReadConcern(ReadConcern.MAJORITY);
-      }
-      return col;
+      return srcClient
+          .getDatabase(sourceDb)
+          .getCollection(collection, RawBsonDocument.class)
+          .withReadPreference(pref);
     }
 
     @Override
@@ -144,7 +135,7 @@ public interface SliceReaderFactory extends Serializable {
         boolean idOnlyProjection) {
       BsonDocument effectiveFilter = buildEffectiveFilter(baseFilter, resumeAfterExclusiveId);
       FindIterable<RawBsonDocument> iterable =
-          getCollection(isTarget, collection, /* strongPrimaryRead= */ false)
+          getCollection(isTarget, collection)
               .find(effectiveFilter)
               .sort(new BsonDocument("_id", new BsonInt32(1)))
               .batchSize(Math.max(100, batchSize));
@@ -162,9 +153,7 @@ public interface SliceReaderFactory extends Serializable {
         int batchSize,
         boolean idOnlyProjection) {
       FindIterable<RawBsonDocument> iterable =
-          getCollection(isTarget, collection, /* strongPrimaryRead= */ false)
-              .find(filter)
-              .batchSize(Math.max(100, batchSize));
+          getCollection(isTarget, collection).find(filter).batchSize(Math.max(100, batchSize));
       if (idOnlyProjection) {
         iterable = iterable.projection(new BsonDocument("_id", new BsonInt32(1)));
       }
@@ -173,11 +162,7 @@ public interface SliceReaderFactory extends Serializable {
 
     @Override
     public Map<ByteBuffer, BsonDocument> fetchBatchByIds(
-        boolean isTarget,
-        String collection,
-        List<BsonValue> ids,
-        boolean strongPrimaryRead,
-        boolean idOnlyProjection) {
+        boolean isTarget, String collection, List<BsonValue> ids, boolean idOnlyProjection) {
       Map<ByteBuffer, BsonDocument> out = new HashMap<>(ids.size() * 2);
       if (ids.isEmpty()) {
         return out;
@@ -185,9 +170,7 @@ public interface SliceReaderFactory extends Serializable {
       BsonDocument filter =
           new BsonDocument("_id", new BsonDocument("$in", new BsonArray(new ArrayList<>(ids))));
       FindIterable<RawBsonDocument> iterable =
-          getCollection(isTarget, collection, strongPrimaryRead)
-              .find(filter)
-              .batchSize(Math.max(100, ids.size()));
+          getCollection(isTarget, collection).find(filter).batchSize(Math.max(100, ids.size()));
       if (idOnlyProjection) {
         iterable = iterable.projection(new BsonDocument("_id", new BsonInt32(1)));
       }
@@ -201,6 +184,11 @@ public interface SliceReaderFactory extends Serializable {
         }
       }
       return out;
+    }
+
+    @Override
+    public long countCollectionDocuments(boolean isTarget, String collection) {
+      return getCollection(isTarget, collection).countDocuments();
     }
 
     static BsonDocument buildEffectiveFilter(

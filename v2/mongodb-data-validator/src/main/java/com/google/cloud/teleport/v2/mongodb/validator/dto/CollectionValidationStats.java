@@ -35,7 +35,6 @@ public final class CollectionValidationStats implements Serializable {
   public static final String TARGET_DOC_COUNT_COLUMN = "target_doc_count";
   public static final String MATCHED_DOC_COUNT_COLUMN = "matched_doc_count";
   public static final String MISMATCH_DOC_COUNT_COLUMN = "mismatched_doc_count";
-  public static final String RESOLVED_ON_RECHECK_COLUMN = "resolved_on_recheck_count";
   public static final String INDEX_MISMATCH_COUNT_COLUMN = "index_mismatch_count";
   public static final String START_TIMESTAMP_COLUMN = "start_timestamp";
   public static final String END_TIMESTAMP_COLUMN = "end_timestamp";
@@ -53,7 +52,6 @@ public final class CollectionValidationStats implements Serializable {
   private final long targetDocCount;
   private final long matchedDocCount;
   private final long mismatchedDocCount;
-  private final long resolvedOnRecheckCount;
   private final long indexMismatchCount;
   private final String startTimestampIso;
   private final String endTimestampIso;
@@ -69,7 +67,6 @@ public final class CollectionValidationStats implements Serializable {
       long targetDocCount,
       long matchedDocCount,
       long mismatchedDocCount,
-      long resolvedOnRecheckCount,
       long indexMismatchCount,
       String startTimestampIso,
       String endTimestampIso) {
@@ -83,7 +80,6 @@ public final class CollectionValidationStats implements Serializable {
     this.targetDocCount = targetDocCount;
     this.matchedDocCount = matchedDocCount;
     this.mismatchedDocCount = mismatchedDocCount;
-    this.resolvedOnRecheckCount = resolvedOnRecheckCount;
     this.indexMismatchCount = indexMismatchCount;
     this.startTimestampIso = Objects.requireNonNull(startTimestampIso, "startTimestampIso");
     this.endTimestampIso = Objects.requireNonNull(endTimestampIso, "endTimestampIso");
@@ -129,10 +125,6 @@ public final class CollectionValidationStats implements Serializable {
     return mismatchedDocCount;
   }
 
-  public long getResolvedOnRecheckCount() {
-    return resolvedOnRecheckCount;
-  }
-
   public long getIndexMismatchCount() {
     return indexMismatchCount;
   }
@@ -157,7 +149,6 @@ public final class CollectionValidationStats implements Serializable {
     obj.addProperty(TARGET_DOC_COUNT_COLUMN, targetDocCount);
     obj.addProperty(MATCHED_DOC_COUNT_COLUMN, matchedDocCount);
     obj.addProperty(MISMATCH_DOC_COUNT_COLUMN, mismatchedDocCount);
-    obj.addProperty(RESOLVED_ON_RECHECK_COLUMN, resolvedOnRecheckCount);
     obj.addProperty(INDEX_MISMATCH_COUNT_COLUMN, indexMismatchCount);
     obj.addProperty(START_TIMESTAMP_COLUMN, startTimestampIso);
     obj.addProperty(END_TIMESTAMP_COLUMN, endTimestampIso);
@@ -176,7 +167,6 @@ public final class CollectionValidationStats implements Serializable {
         .set(TARGET_DOC_COUNT_COLUMN, targetDocCount)
         .set(MATCHED_DOC_COUNT_COLUMN, matchedDocCount)
         .set(MISMATCH_DOC_COUNT_COLUMN, mismatchedDocCount)
-        .set(RESOLVED_ON_RECHECK_COLUMN, resolvedOnRecheckCount)
         .set(INDEX_MISMATCH_COUNT_COLUMN, indexMismatchCount)
         .set(START_TIMESTAMP_COLUMN, startTimestampIso)
         .set(END_TIMESTAMP_COLUMN, endTimestampIso);

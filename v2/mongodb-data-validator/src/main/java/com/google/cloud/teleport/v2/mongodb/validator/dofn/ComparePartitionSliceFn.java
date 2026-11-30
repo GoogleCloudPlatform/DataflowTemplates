@@ -23,6 +23,7 @@ import com.google.cloud.teleport.v2.mongodb.validator.dto.MismatchedDocument;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.SliceStats;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlice;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlice.SliceMode;
+import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlotTask;
 import com.google.cloud.teleport.v2.mongodb.validator.util.BsonEncodingUtils;
 import java.nio.ByteBuffer;
 import java.time.Instant;
@@ -45,7 +46,7 @@ import org.slf4j.LoggerFactory;
  * heterogeneous {@code other} types) over a single {@link ValidationSlice}, counting matched
  * documents in-memory and emitting only candidate discrepancies.
  */
-public class ComparePartitionSliceFn extends DoFn<ValidationSlice, SliceStats> {
+public class ComparePartitionSliceFn extends DoFn<ValidationSlotTask, SliceStats> {
 
   private static final Logger LOG = LoggerFactory.getLogger(ComparePartitionSliceFn.class);
   private static final int MAX_CURSOR_RESUMES = 5;
@@ -106,7 +107,13 @@ public class ComparePartitionSliceFn extends DoFn<ValidationSlice, SliceStats> {
   }
 
   @ProcessElement
-  public void processElement(@Element ValidationSlice slice, MultiOutputReceiver out) {
+  public void processElement(@Element ValidationSlotTask slotTask, MultiOutputReceiver out) {
+    for (ValidationSlice slice : slotTask.getSlices()) {
+      processSlice(slice, out);
+    }
+  }
+
+  private void processSlice(ValidationSlice slice, MultiOutputReceiver out) {
     BsonDocument filter = BsonDocument.parse(slice.getFilterJson());
     try {
       SliceStats stats =
@@ -267,10 +274,12 @@ public class ComparePartitionSliceFn extends DoFn<ValidationSlice, SliceStats> {
   private SliceStats executeBatchLookup(
       ValidationSlice slice, BsonDocument filter, MultiOutputReceiver out) {
     long srcCount = 0L;
-    long tgtCount = 0L;
+    long foundInTarget = 0L;
     long matched = 0L;
 
-    // 1. Forward pass: Source -> Target (content & missing-in-target check, byte-bounded batches).
+    // Pass 1: Source -> Target (content & missing-in-target check, byte-bounded $in batches).
+    // Pass 2 (EXTRA_IN_TARGET detection) is handled at the collection level by
+    // ConditionalReverseOrphanFn and skipped whenever Target's exact count equals foundInTarget.
     List<BsonDocument> batchDocs = new ArrayList<>(batchSize);
     List<BsonValue> batchIds = new ArrayList<>(batchSize);
     int batchBytes = 0;
@@ -291,66 +300,44 @@ public class ComparePartitionSliceFn extends DoFn<ValidationSlice, SliceStats> {
         batchBytes += docBytes;
 
         if (batchDocs.size() >= batchSize || batchBytes >= maxBatchBytes) {
-          matched += flushForwardLookupBatch(slice, batchDocs, batchIds, out);
+          long[] res = flushForwardLookupBatch(slice, batchDocs, batchIds, out);
+          foundInTarget += res[0];
+          matched += res[1];
           batchDocs.clear();
           batchIds.clear();
           batchBytes = 0;
         }
       }
       if (!batchDocs.isEmpty()) {
-        matched += flushForwardLookupBatch(slice, batchDocs, batchIds, out);
+        long[] res = flushForwardLookupBatch(slice, batchDocs, batchIds, out);
+        foundInTarget += res[0];
+        matched += res[1];
         batchDocs.clear();
         batchIds.clear();
       }
     }
 
-    // 2. Reverse ID-only pass: Target -> Source (catches orphaned extra target docs).
-    List<BsonValue> tgtIds = new ArrayList<>(batchSize);
-    try (CloseableDocIterator tgtIter =
-        readerFactory.openUnorderedCursor(
-            true, slice.getTargetCollection(), filter, batchSize, /* idOnlyProjection= */ true)) {
-      while (tgtIter.hasNext()) {
-        BsonDocument tDoc = tgtIter.next();
-        BsonValue id = tDoc.get("_id");
-        if (id == null) {
-          continue;
-        }
-        tgtCount++;
-        tgtIds.add(id);
-        if (tgtIds.size() >= batchSize) {
-          flushReverseOrphanBatch(slice, tgtIds, out);
-          tgtIds.clear();
-        }
-      }
-      if (!tgtIds.isEmpty()) {
-        flushReverseOrphanBatch(slice, tgtIds, out);
-      }
-    }
-
     sourceDocsRead.inc(srcCount);
-    targetDocsRead.inc(tgtCount);
+    targetDocsRead.inc(foundInTarget);
     immediateMatched.inc(matched);
     return new SliceStats(
         slice.getSourceCollection(),
         slice.getTargetCollection(),
         slice.getSliceId(),
         srcCount,
-        tgtCount,
+        foundInTarget,
         matched);
   }
 
-  private long flushForwardLookupBatch(
+  private long[] flushForwardLookupBatch(
       ValidationSlice slice,
       List<BsonDocument> srcDocs,
       List<BsonValue> ids,
       MultiOutputReceiver out) {
     Map<ByteBuffer, BsonDocument> tgtMap =
         readerFactory.fetchBatchByIds(
-            true,
-            slice.getTargetCollection(),
-            ids,
-            /* strongPrimaryRead= */ false,
-            /* idOnlyProjection= */ false);
+            true, slice.getTargetCollection(), ids, /* idOnlyProjection= */ false);
+    long foundInTarget = 0L;
     long matched = 0L;
     for (BsonDocument sDoc : srcDocs) {
       BsonValue id = sDoc.get("_id");
@@ -365,6 +352,7 @@ public class ComparePartitionSliceFn extends DoFn<ValidationSlice, SliceStats> {
             "Document missing in target collection '" + slice.getTargetCollection() + "'",
             BsonEncodingUtils.estimateBytes(sDoc));
       } else {
+        foundInTarget++;
         List<String> diffs = comparator.compare(sDoc, tDoc);
         if (diffs.isEmpty()) {
           matched++;
@@ -380,32 +368,7 @@ public class ComparePartitionSliceFn extends DoFn<ValidationSlice, SliceStats> {
         }
       }
     }
-    return matched;
-  }
-
-  private void flushReverseOrphanBatch(
-      ValidationSlice slice, List<BsonValue> tgtIds, MultiOutputReceiver out) {
-    Map<ByteBuffer, BsonDocument> srcMap =
-        readerFactory.fetchBatchByIds(
-            false,
-            slice.getSourceCollection(),
-            tgtIds,
-            /* strongPrimaryRead= */ false,
-            /* idOnlyProjection= */ true);
-    for (BsonValue id : tgtIds) {
-      ByteBuffer key = ByteBuffer.wrap(BsonEncodingUtils.encodeIdBytes(id));
-      if (!srcMap.containsKey(key)) {
-        emitCandidateMismatch(
-            out,
-            slice,
-            id,
-            MismatchType.EXTRA_IN_TARGET,
-            "Extra document present in target collection '"
-                + slice.getTargetCollection()
-                + "' but absent in source",
-            128);
-      }
-    }
+    return new long[] {foundInTarget, matched};
   }
 
   private void emitCandidateMismatch(

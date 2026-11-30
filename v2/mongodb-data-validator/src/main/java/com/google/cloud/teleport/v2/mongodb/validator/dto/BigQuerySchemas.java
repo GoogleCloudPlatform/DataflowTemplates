@@ -55,7 +55,6 @@ public final class BigQuerySchemas {
                   requiredField(CollectionValidationStats.TARGET_DOC_COUNT_COLUMN, "INTEGER"),
                   requiredField(CollectionValidationStats.MATCHED_DOC_COUNT_COLUMN, "INTEGER"),
                   requiredField(CollectionValidationStats.MISMATCH_DOC_COUNT_COLUMN, "INTEGER"),
-                  requiredField(CollectionValidationStats.RESOLVED_ON_RECHECK_COLUMN, "INTEGER"),
                   requiredField(CollectionValidationStats.INDEX_MISMATCH_COUNT_COLUMN, "INTEGER"),
                   requiredField(CollectionValidationStats.START_TIMESTAMP_COLUMN, "TIMESTAMP"),
                   requiredField(CollectionValidationStats.END_TIMESTAMP_COLUMN, "TIMESTAMP")));
@@ -75,7 +74,6 @@ public final class BigQuerySchemas {
                   requiredField(ValidationSummary.TOTAL_TARGET_DOCS_COLUMN, "INTEGER"),
                   requiredField(ValidationSummary.TOTAL_MATCHED_DOCS_COLUMN, "INTEGER"),
                   requiredField(ValidationSummary.TOTAL_MISMATCHED_DOCS_COLUMN, "INTEGER"),
-                  requiredField(ValidationSummary.TOTAL_RESOLVED_RECHECK_COLUMN, "INTEGER"),
                   requiredField(ValidationSummary.TOTAL_INDEX_MISMATCHES_COLUMN, "INTEGER"),
                   requiredField(ValidationSummary.START_TIMESTAMP_COLUMN, "TIMESTAMP"),
                   requiredField(ValidationSummary.END_TIMESTAMP_COLUMN, "TIMESTAMP")));

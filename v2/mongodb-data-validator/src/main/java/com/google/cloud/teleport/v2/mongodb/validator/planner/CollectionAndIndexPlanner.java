@@ -39,6 +39,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
 import org.bson.BsonArray;
 import org.bson.BsonDocument;
@@ -74,9 +78,13 @@ public final class CollectionAndIndexPlanner {
               new BsonString("double"),
               new BsonString("decimal")));
 
+  private static final List<String> KNOWN_TYPE_NAMES =
+      Collections.unmodifiableList(
+          Arrays.asList("number", "string", "objectId", "binData", "object", "date"));
+
   private static final String OTHER_TYPES_FILTER_JSON =
       "{\"_id\": {\"$not\": {\"$type\": [\"int\", \"long\", \"double\", \"decimal\","
-          + " \"string\", \"objectId\"]}}}";
+          + " \"string\", \"objectId\", \"binData\", \"object\", \"date\"]}}}";
 
   /** Bounds for a probed scalar {@code _id} type bucket on one collection. */
   public static final class TypeBounds {
@@ -177,6 +185,15 @@ public final class CollectionAndIndexPlanner {
     TypeBounds probeTypeBounds(boolean isTarget, String collection, String typeName);
 
     boolean hasOtherTypeDocuments(boolean isTarget, String collection);
+
+    /**
+     * Samples up to {@code sampleSize} document {@code _id}s via {@code $sample} for empirical
+     * quantile split boundaries (matching {@code ReadSplitGenerator}). Returns an empty list if
+     * unsupported or unavailable.
+     */
+    default List<BsonValue> sampleDocumentIds(boolean isTarget, String collection, int sampleSize) {
+      return Collections.emptyList();
+    }
   }
 
   /** Complete output of pre-execution planning. */
@@ -223,6 +240,38 @@ public final class CollectionAndIndexPlanner {
       int maxSplitsPerCollection,
       String runId,
       Instant planInstant) {
+    return planLive(
+        sourceUri,
+        targetUri,
+        sourceDb,
+        targetDb,
+        collectionsCsv,
+        collectionMappingsCsv,
+        validateIndexes,
+        targetChunkSize,
+        maxSplitsPerCollection,
+        runId,
+        planInstant,
+        SliceMode.SORTED_MERGE);
+  }
+
+  /**
+   * Builds a live {@link PlanResult} against source MongoDB and target Firestore URIs using the
+   * specified {@link SliceMode} for standard slices.
+   */
+  public static PlanResult planLive(
+      String sourceUri,
+      String targetUri,
+      String sourceDb,
+      String targetDb,
+      String collectionsCsv,
+      String collectionMappingsCsv,
+      boolean validateIndexes,
+      int targetChunkSize,
+      int maxSplitsPerCollection,
+      String runId,
+      Instant planInstant,
+      SliceMode defaultSliceMode) {
     try (MongoClient srcClient = MongoClientManager.createDedicated(sourceUri);
         MongoClient tgtClient = MongoClientManager.createDedicated(targetUri)) {
       MongoDatabase sDb = srcClient.getDatabase(sourceDb);
@@ -238,7 +287,8 @@ public final class CollectionAndIndexPlanner {
           targetChunkSize,
           maxSplitsPerCollection,
           runId,
-          planInstant);
+          planInstant,
+          defaultSliceMode);
     }
   }
 
@@ -254,6 +304,37 @@ public final class CollectionAndIndexPlanner {
       int maxSplitsPerCollection,
       String runId,
       Instant planInstant) {
+    return buildPlan(
+        inspector,
+        sourceDb,
+        targetDb,
+        collectionsCsv,
+        collectionMappingsCsv,
+        validateIndexes,
+        targetChunkSize,
+        maxSplitsPerCollection,
+        runId,
+        planInstant,
+        SliceMode.SORTED_MERGE);
+  }
+
+  /**
+   * Builds a deterministic {@link PlanResult} using the supplied {@link MetadataInspector} and
+   * default {@link SliceMode}.
+   */
+  public static PlanResult buildPlan(
+      MetadataInspector inspector,
+      String sourceDb,
+      String targetDb,
+      String collectionsCsv,
+      String collectionMappingsCsv,
+      boolean validateIndexes,
+      int targetChunkSize,
+      int maxSplitsPerCollection,
+      String runId,
+      Instant planInstant,
+      SliceMode defaultSliceMode) {
+    SliceMode effectiveMode = defaultSliceMode == null ? SliceMode.SORTED_MERGE : defaultSliceMode;
     Map<String, String> forwardMap = parseCollectionMappings(collectionMappingsCsv);
     Map<String, String> reverseMap = new LinkedHashMap<>();
     for (Map.Entry<String, String> e : forwardMap.entrySet()) {
@@ -286,6 +367,7 @@ public final class CollectionAndIndexPlanner {
             validateIndexes,
             targetChunkSize,
             maxSplitsPerCollection,
+            effectiveMode,
             runId,
             nowIso,
             slices,
@@ -310,6 +392,7 @@ public final class CollectionAndIndexPlanner {
             validateIndexes,
             targetChunkSize,
             maxSplitsPerCollection,
+            effectiveMode,
             runId,
             nowIso,
             slices,
@@ -359,6 +442,7 @@ public final class CollectionAndIndexPlanner {
       boolean validateIndexes,
       int targetChunkSize,
       int maxSplitsPerCollection,
+      SliceMode defaultSliceMode,
       String runId,
       String nowIso,
       List<ValidationSlice> slices,
@@ -424,7 +508,8 @@ public final class CollectionAndIndexPlanner {
             srcCol,
             tgtCol,
             Math.max(1000, targetChunkSize),
-            Math.max(1, maxSplitsPerCollection)));
+            Math.max(1, maxSplitsPerCollection),
+            defaultSliceMode));
   }
 
   private static void diffSecondaryIndexes(
@@ -518,59 +603,72 @@ public final class CollectionAndIndexPlanner {
       String srcCol,
       String tgtCol,
       int targetChunkSize,
-      int maxSplits) {
+      int maxSplits,
+      SliceMode defaultSliceMode) {
     long totalEst =
         Math.max(
             inspector.estimatedDocumentCount(false, srcCol),
             inspector.estimatedDocumentCount(true, tgtCol));
-    int desiredSplits =
-        (int)
-            Math.max(
-                1L, Math.min((long) maxSplits, (totalEst + targetChunkSize - 1) / targetChunkSize));
 
-    List<TypeBounds> mergedScalarBounds = new ArrayList<>();
-    for (String typeName : Arrays.asList("objectId", "string", "number")) {
-      TypeBounds sB = inspector.probeTypeBounds(false, srcCol, typeName);
-      TypeBounds tB = inspector.probeTypeBounds(true, tgtCol, typeName);
-      if (sB != null || tB != null) {
-        BsonValue minId =
-            minBson(sB == null ? null : sB.getMinId(), tB == null ? null : tB.getMinId());
-        BsonValue maxId =
-            maxBson(sB == null ? null : sB.getMaxId(), tB == null ? null : tB.getMaxId());
-        long count =
-            Math.max(
-                sB == null ? 0L : sB.getEstimatedCount(), tB == null ? 0L : tB.getEstimatedCount());
-        mergedScalarBounds.add(new TypeBounds(typeName, minId, maxId, Math.max(1L, count)));
+    int desiredSplits;
+    if (totalEst > 0 && totalEst <= 5000) {
+      desiredSplits = 1;
+    } else if (totalEst > 0) {
+      desiredSplits =
+          (int)
+              Math.max(
+                  1L,
+                  Math.min((long) maxSplits, (totalEst + targetChunkSize - 1) / targetChunkSize));
+    } else {
+      desiredSplits = 1;
+    }
+
+    // Phase 1: Prefer unfiltered $sample for both BSON type discovery and empirical quantile split
+    // boundaries when splitting. This avoids $type index-seek timeouts on engines without $type
+    // range pushdown (e.g., Cloud Firestore Enterprise / Ignite).
+    List<BsonValue> sampledIds = Collections.emptyList();
+    if (desiredSplits > 1) {
+      int sampleSize = Math.min(2500, Math.max(500, desiredSplits * 5));
+      sampledIds = inspector.sampleDocumentIds(false, srcCol, sampleSize);
+      if (sampledIds.isEmpty()) {
+        sampledIds = inspector.sampleDocumentIds(true, tgtCol, sampleSize);
       }
     }
 
-    boolean hasOther =
-        inspector.hasOtherTypeDocuments(false, srcCol)
-            || inspector.hasOtherTypeDocuments(true, tgtCol);
+    List<TypeBounds> mergedScalarBounds;
+    boolean hasOther;
+    if (!sampledIds.isEmpty()) {
+      mergedScalarBounds = deriveTypeBoundsFromSample(sampledIds, totalEst);
+      hasOther = hasOtherTypeInSample(sampledIds);
+    } else {
+      // Fallback: parallel covered index type discovery across all 6 known BSON _id type buckets.
+      mergedScalarBounds = probeAllTypesInParallel(inspector, srcCol, tgtCol);
+      hasOther =
+          inspector.hasOtherTypeDocuments(false, srcCol)
+              || inspector.hasOtherTypeDocuments(true, tgtCol);
+    }
 
     List<ValidationSlice> out = new ArrayList<>();
     if (mergedScalarBounds.isEmpty() && !hasOther) {
-      // Empty collection on both sides: emit a single slice so stats still report 0/0 MATCH.
+      // Empty collection on both sides (or probes unavailable): emit a single unbounded slice.
+      System.err.printf(
+          "[Planner] '%s' -> '%s': totalEst=%d, sampled=%d, falling back to single slice%n",
+          srcCol, tgtCol, totalEst, sampledIds.size());
       out.add(
-          new ValidationSlice(srcCol, tgtCol, srcCol + "#empty-0", SliceMode.SORTED_MERGE, "{}"));
+          new ValidationSlice(srcCol, tgtCol, srcCol + "#empty-0", defaultSliceMode, "{}"));
       return out;
     }
 
-    long scalarWeightSum = 0L;
-    for (TypeBounds tb : mergedScalarBounds) {
-      scalarWeightSum += tb.getEstimatedCount();
-    }
+    int splitsPerType =
+        mergedScalarBounds.size() <= 1
+            ? desiredSplits
+            : Math.max(1, desiredSplits / mergedScalarBounds.size());
+    boolean includeTypePredicate = mergedScalarBounds.size() > 1 || hasOther;
 
     for (TypeBounds tb : mergedScalarBounds) {
-      int typeSplits =
-          scalarWeightSum > 0
-              ? (int)
-                  Math.max(
-                      1L,
-                      Math.round((double) desiredSplits * tb.getEstimatedCount() / scalarWeightSum))
-              : 1;
-      typeSplits = Math.min(maxSplits, typeSplits);
-      List<BsonDocument> filters = buildGapFreeTypeFilters(tb, typeSplits);
+      int typeSplits = Math.min(maxSplits, splitsPerType);
+      List<BsonDocument> filters =
+          buildTypeIsolatedFilters(tb, sampledIds, typeSplits, includeTypePredicate);
       for (int i = 0; i < filters.size(); i++) {
         String sliceId = String.format("%s#%s-%04d", srcCol, tb.getTypeName(), i);
         out.add(
@@ -578,7 +676,7 @@ public final class CollectionAndIndexPlanner {
                 srcCol,
                 tgtCol,
                 sliceId,
-                SliceMode.SORTED_MERGE,
+                defaultSliceMode,
                 filters.get(i).toJson(EXTENDED_JSON)));
       }
     }
@@ -593,33 +691,144 @@ public final class CollectionAndIndexPlanner {
               OTHER_TYPES_FILTER_JSON));
     }
 
+    System.err.printf(
+        "[Planner] '%s' -> '%s': totalEst=%d, sampled=%d, types=%d, slices=%d, mode=%s%n",
+        srcCol,
+        tgtCol,
+        totalEst,
+        sampledIds.size(),
+        mergedScalarBounds.size(),
+        out.size(),
+        defaultSliceMode);
     return out;
   }
 
+  private static List<TypeBounds> deriveTypeBoundsFromSample(
+      List<BsonValue> sampledIds, long totalEst) {
+    List<TypeBounds> bounds = new ArrayList<>();
+    for (String typeName : KNOWN_TYPE_NAMES) {
+      BsonValue minId = null;
+      BsonValue maxId = null;
+      long count = 0L;
+      for (BsonValue id : sampledIds) {
+        if (matchesType(id, typeName)) {
+          minId = minBson(minId, id);
+          maxId = maxBson(maxId, id);
+          count++;
+        }
+      }
+      if (count > 0 && minId != null && maxId != null) {
+        long est = totalEst > 0 ? Math.max(1L, (totalEst * count) / sampledIds.size()) : count;
+        bounds.add(new TypeBounds(typeName, minId, maxId, est));
+      }
+    }
+    return bounds;
+  }
+
+  private static boolean hasOtherTypeInSample(List<BsonValue> sampledIds) {
+    for (BsonValue id : sampledIds) {
+      boolean known = false;
+      for (String typeName : KNOWN_TYPE_NAMES) {
+        if (matchesType(id, typeName)) {
+          known = true;
+          break;
+        }
+      }
+      if (!known) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static List<TypeBounds> probeAllTypesInParallel(
+      MetadataInspector inspector, String srcCol, String tgtCol) {
+    List<TypeBounds> merged = new ArrayList<>();
+    ExecutorService executor =
+        Executors.newFixedThreadPool(
+            Math.min(KNOWN_TYPE_NAMES.size(), 6),
+            r -> {
+              Thread t = new Thread(r);
+              t.setDaemon(true);
+              return t;
+            });
+    try {
+      List<Future<TypeBounds>> futures = new ArrayList<>(KNOWN_TYPE_NAMES.size());
+      for (String typeName : KNOWN_TYPE_NAMES) {
+        futures.add(
+            executor.submit(
+                () -> {
+                  TypeBounds sB = inspector.probeTypeBounds(false, srcCol, typeName);
+                  TypeBounds tB = inspector.probeTypeBounds(true, tgtCol, typeName);
+                  if (sB == null && tB == null) {
+                    return null;
+                  }
+                  BsonValue minId =
+                      minBson(sB == null ? null : sB.getMinId(), tB == null ? null : tB.getMinId());
+                  BsonValue maxId =
+                      maxBson(sB == null ? null : sB.getMaxId(), tB == null ? null : tB.getMaxId());
+                  long count =
+                      Math.max(
+                          sB == null ? 0L : sB.getEstimatedCount(),
+                          tB == null ? 0L : tB.getEstimatedCount());
+                  return new TypeBounds(typeName, minId, maxId, Math.max(1L, count));
+                }));
+      }
+      for (Future<TypeBounds> f : futures) {
+        try {
+          TypeBounds tb = f.get(10, TimeUnit.SECONDS);
+          if (tb != null) {
+            merged.add(tb);
+          }
+        } catch (Exception e) {
+          LOG.warn(
+              "Parallel type-bound probe failed on '{}/{}': {}", srcCol, tgtCol, e.getMessage());
+        }
+      }
+    } finally {
+      executor.shutdown();
+    }
+    return merged;
+  }
+
   /**
-   * Builds disjoint, gap-free {@code (-inf, b1), [b1, b2), ..., [b_{k-1}, +inf)} filters within a
-   * single BSON {@code $type} so any document of that type is guaranteed to land in exactly one
-   * slice even if inserted outside probed min/max bounds during live replication.
+   * Builds disjoint, gap-free {@code (-inf, b0), [b0, b1), ..., [b_{k-1}, +inf)} filters within a
+   * BSON type bucket, preferring empirical {@code $sample} quantile boundaries and falling back to
+   * probed min/max interpolation when unavailable. Omits the {@code $type} predicate when only a
+   * single BSON {@code _id} type is present so engines without {@code $type} index range pushdown
+   * (such as Cloud Firestore Enterprise) use pure {@code _id} index range scans.
    */
-  private static List<BsonDocument> buildGapFreeTypeFilters(TypeBounds bounds, int numSplits) {
+  private static List<BsonDocument> buildTypeIsolatedFilters(
+      TypeBounds bounds, List<BsonValue> sampledIds, int numSplits, boolean includeTypePredicate) {
     BsonValue typeSelector =
         "number".equals(bounds.getTypeName()) ? NUMBER_TYPES : new BsonString(bounds.getTypeName());
 
+    BsonDocument singleSliceFilter =
+        includeTypePredicate
+            ? new BsonDocument("_id", new BsonDocument("$type", typeSelector))
+            : new BsonDocument();
+
     if (numSplits <= 1
         || BsonOrderComparator.INSTANCE.compare(bounds.getMinId(), bounds.getMaxId()) >= 0) {
-      return Collections.singletonList(
-          new BsonDocument("_id", new BsonDocument("$type", typeSelector)));
+      return Collections.singletonList(singleSliceFilter);
     }
 
-    List<BsonValue> splitPoints = interpolateSplitPoints(bounds, numSplits);
+    // Prefer $sample quantile boundaries (handles skewed ObjectId/String/Number distributions).
+    List<BsonValue> splitPoints =
+        extractSampledQuantiles(bounds.getTypeName(), sampledIds, numSplits);
     if (splitPoints.isEmpty()) {
-      return Collections.singletonList(
-          new BsonDocument("_id", new BsonDocument("$type", typeSelector)));
+      splitPoints = interpolateSplitPoints(bounds, numSplits);
+    }
+    if (splitPoints.isEmpty()) {
+      return Collections.singletonList(singleSliceFilter);
     }
 
     List<BsonDocument> filters = new ArrayList<>(splitPoints.size() + 1);
     for (int i = 0; i <= splitPoints.size(); i++) {
-      BsonDocument idPred = new BsonDocument("$type", typeSelector);
+      BsonDocument idPred = new BsonDocument();
+      if (includeTypePredicate) {
+        idPred.append("$type", typeSelector);
+      }
       if (i > 0) {
         idPred.append("$gte", splitPoints.get(i - 1));
       }
@@ -629,6 +838,58 @@ public final class CollectionAndIndexPlanner {
       filters.add(new BsonDocument("_id", idPred));
     }
     return filters;
+  }
+
+  private static List<BsonValue> extractSampledQuantiles(
+      String typeName, List<BsonValue> sampledIds, int numSplits) {
+    if (sampledIds == null || sampledIds.isEmpty() || numSplits <= 1) {
+      return Collections.emptyList();
+    }
+    List<BsonValue> typeKeys = new ArrayList<>();
+    for (BsonValue k : sampledIds) {
+      if (matchesType(k, typeName)) {
+        typeKeys.add(k);
+      }
+    }
+    if (typeKeys.size() < numSplits) {
+      return Collections.emptyList();
+    }
+    typeKeys.sort(BsonOrderComparator.INSTANCE);
+    List<BsonValue> boundaries = new ArrayList<>(numSplits - 1);
+    for (int i = 1; i < numSplits; i++) {
+      int idx = (int) Math.round(((double) i * typeKeys.size()) / numSplits);
+      if (idx >= typeKeys.size()) {
+        idx = typeKeys.size() - 1;
+      }
+      BsonValue b = typeKeys.get(idx);
+      if (boundaries.isEmpty()
+          || BsonOrderComparator.INSTANCE.compare(b, boundaries.get(boundaries.size() - 1)) > 0) {
+        boundaries.add(b);
+      }
+    }
+    return boundaries;
+  }
+
+  private static boolean matchesType(@Nullable BsonValue k, String typeName) {
+    if (k == null) {
+      return false;
+    }
+    switch (typeName) {
+      case "number":
+        return k.isInt32() || k.isInt64() || k.isDouble() || k.isDecimal128();
+      case "string":
+        return k.isString();
+      case "objectId":
+        return k.isObjectId();
+      case "binData":
+        return k.isBinary();
+      case "object":
+        return k.isDocument();
+      case "date":
+        return k.isDateTime();
+      default:
+        return false;
+    }
   }
 
   private static List<BsonValue> interpolateSplitPoints(TypeBounds bounds, int numSplits) {
@@ -910,18 +1171,32 @@ public final class CollectionAndIndexPlanner {
                 .projection(proj)
                 .sort(new BsonDocument("_id", new BsonInt32(1)))
                 .limit(1)
+                .maxTime(3, TimeUnit.SECONDS)
                 .first();
         if (minDoc == null || !minDoc.containsKey("_id")) {
           return null;
         }
-        BsonDocument maxDoc =
-            col.find(filter)
-                .projection(proj)
-                .sort(new BsonDocument("_id", new BsonInt32(-1)))
-                .limit(1)
-                .first();
         BsonValue minId = minDoc.get("_id");
-        BsonValue maxId = (maxDoc != null && maxDoc.containsKey("_id")) ? maxDoc.get("_id") : minId;
+        BsonValue maxId = minId;
+        try {
+          BsonDocument maxDoc =
+              col.find(filter)
+                  .projection(proj)
+                  .sort(new BsonDocument("_id", new BsonInt32(-1)))
+                  .limit(1)
+                  .maxTime(3, TimeUnit.SECONDS)
+                  .first();
+          if (maxDoc != null && maxDoc.containsKey("_id")) {
+            maxId = maxDoc.get("_id");
+          }
+        } catch (Exception e) {
+          LOG.warn(
+              "Max _id probe failed on {} '{}.{}': {}",
+              isTarget ? "target" : "source",
+              collection,
+              typeName,
+              e.getMessage());
+        }
         long est = Math.max(1L, estimatedDocumentCount(isTarget, collection));
         return new TypeBounds(typeName, minId, maxId, est);
       } catch (Exception e) {
@@ -944,11 +1219,40 @@ public final class CollectionAndIndexPlanner {
             col.find(BsonDocument.parse(OTHER_TYPES_FILTER_JSON))
                 .projection(new BsonDocument("_id", new BsonInt32(1)))
                 .limit(1)
+                .maxTime(3, TimeUnit.SECONDS)
                 .first();
         return doc != null;
       } catch (Exception e) {
         return false;
       }
+    }
+
+    @Override
+    public List<BsonValue> sampleDocumentIds(boolean isTarget, String collection, int sampleSize) {
+      List<BsonValue> sampled = new ArrayList<>();
+      try {
+        MongoCollection<BsonDocument> col =
+            db(isTarget).getCollection(collection, BsonDocument.class);
+        List<BsonDocument> pipeline =
+            Arrays.asList(
+                new BsonDocument("$sample", new BsonDocument("size", new BsonInt32(sampleSize))),
+                new BsonDocument("$project", new BsonDocument("_id", new BsonInt32(1))));
+        for (BsonDocument doc : col.aggregate(pipeline).maxTime(30, TimeUnit.SECONDS)) {
+          if (doc.containsKey("_id")) {
+            sampled.add(doc.get("_id"));
+          }
+        }
+      } catch (Exception e) {
+        LOG.warn(
+            "Unfiltered $sample failed on {} '{}': {}. Falling back to probed bounds.",
+            isTarget ? "target" : "source",
+            collection,
+            e.getMessage());
+        System.err.printf(
+            "[Planner] Unfiltered $sample failed on %s '%s': %s%n",
+            isTarget ? "target" : "source", collection, e.getMessage());
+      }
+      return sampled;
     }
   }
 }

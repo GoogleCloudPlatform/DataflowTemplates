@@ -19,7 +19,9 @@ import static com.google.common.truth.Truth.assertThat;
 
 import com.google.cloud.teleport.v2.mongodb.validator.dto.MismatchType;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.MismatchedDocument;
+import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlice;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlice.SliceMode;
+import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlotTask;
 import com.google.cloud.teleport.v2.mongodb.validator.planner.CollectionAndIndexPlanner.MetadataInspector;
 import com.google.cloud.teleport.v2.mongodb.validator.planner.CollectionAndIndexPlanner.NormalizedIndexSpec;
 import com.google.cloud.teleport.v2.mongodb.validator.planner.CollectionAndIndexPlanner.PlanResult;
@@ -27,12 +29,15 @@ import com.google.cloud.teleport.v2.mongodb.validator.planner.CollectionAndIndex
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import org.bson.BsonInt64;
+import org.bson.BsonString;
+import org.bson.BsonValue;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -127,5 +132,151 @@ public class CollectionAndIndexPlannerTest {
     assertThat(plan.getSlices().get(0).getFilterJson()).contains("$lt");
     assertThat(plan.getSlices().get(3).getFilterJson()).contains("$gte");
     assertThat(plan.getSlices().get(3).getFilterJson()).doesNotContain("$lt");
+  }
+
+  @Test
+  public void buildPlan_usesSampledQuantilesWhenAvailable_andDistributesSlotsRoundRobin() {
+    List<BsonValue> skewedSample = new ArrayList<>();
+    for (int i = 0; i < 80; i++) {
+      skewedSample.add(new BsonString(String.format("a_%04d", i)));
+    }
+    for (int i = 0; i < 20; i++) {
+      skewedSample.add(new BsonString(String.format("z_%04d", i)));
+    }
+
+    MetadataInspector sampleInspector =
+        new MetadataInspector() {
+          @Override
+          public Set<String> listUserCollections(boolean isTarget) {
+            return ImmutableSet.of("orders");
+          }
+
+          @Override
+          public List<NormalizedIndexSpec> listSecondaryIndexes(
+              boolean isTarget, String collection) {
+            return Collections.emptyList();
+          }
+
+          @Override
+          public long estimatedDocumentCount(boolean isTarget, String collection) {
+            return 10_000_000L;
+          }
+
+          @Override
+          @Nullable
+          public TypeBounds probeTypeBounds(boolean isTarget, String collection, String typeName) {
+            if ("string".equals(typeName)) {
+              return new TypeBounds(
+                  "string", new BsonString("a_0000"), new BsonString("z_0019"), 10_000_000L);
+            }
+            return null;
+          }
+
+          @Override
+          public boolean hasOtherTypeDocuments(boolean isTarget, String collection) {
+            return false;
+          }
+
+          @Override
+          public List<BsonValue> sampleDocumentIds(
+              boolean isTarget, String collection, int sampleSize) {
+            return isTarget ? Collections.emptyList() : skewedSample;
+          }
+        };
+
+    PlanResult plan =
+        CollectionAndIndexPlanner.buildPlan(
+            sampleInspector,
+            "src_db",
+            "tgt_db",
+            "",
+            "",
+            /* validateIndexes= */ false,
+            /* targetChunkSize= */ 2_500_000,
+            /* maxSplitsPerCollection= */ 64,
+            "run_quantiles",
+            Instant.parse("2026-11-22T00:00:00Z"));
+
+    List<ValidationSlice> slices = plan.getSlices();
+    assertThat(slices).hasSize(4);
+    // Quantile boundaries must reflect the skewed "a_" density rather than naive midpoint "m".
+    assertThat(slices.get(0).getFilterJson()).contains("a_0025");
+    assertThat(slices.get(1).getFilterJson()).contains("a_0050");
+    assertThat(slices.get(2).getFilterJson()).contains("a_0075");
+    assertThat(slices.get(3).getFilterJson()).doesNotContain("$lt");
+
+    List<ValidationSlotTask> slots = ValidationSlotTask.distribute(slices, 2);
+    assertThat(slots).hasSize(2);
+    assertThat(slots.get(0).getSlices()).hasSize(2);
+    assertThat(slots.get(1).getSlices()).hasSize(2);
+  }
+
+  @Test
+  public void buildPlan_sampleFirstSplitsEvenWhenTypeProbesFail_andOmitsTypeForSingleType() {
+    List<BsonValue> sample = new ArrayList<>();
+    for (int i = 0; i < 400; i++) {
+      sample.add(new BsonString(String.format("doc_%010d", i * 25_000 + 1)));
+    }
+
+    MetadataInspector sampleOnlyInspector =
+        new MetadataInspector() {
+          @Override
+          public Set<String> listUserCollections(boolean isTarget) {
+            return ImmutableSet.of("orders_1kb");
+          }
+
+          @Override
+          public List<NormalizedIndexSpec> listSecondaryIndexes(
+              boolean isTarget, String collection) {
+            return Collections.emptyList();
+          }
+
+          @Override
+          public long estimatedDocumentCount(boolean isTarget, String collection) {
+            return 10_000_000L;
+          }
+
+          @Override
+          @Nullable
+          public TypeBounds probeTypeBounds(boolean isTarget, String collection, String typeName) {
+            // Simulate Firestore Enterprise $type probe timeout returning null for all types.
+            return null;
+          }
+
+          @Override
+          public boolean hasOtherTypeDocuments(boolean isTarget, String collection) {
+            return false;
+          }
+
+          @Override
+          public List<BsonValue> sampleDocumentIds(
+              boolean isTarget, String collection, int sampleSize) {
+            return isTarget ? Collections.emptyList() : sample;
+          }
+        };
+
+    PlanResult plan =
+        CollectionAndIndexPlanner.buildPlan(
+            sampleOnlyInspector,
+            "src_db",
+            "tgt_db",
+            "orders_1kb",
+            "",
+            /* validateIndexes= */ false,
+            /* targetChunkSize= */ 25_000,
+            /* maxSplitsPerCollection= */ 512,
+            "run_sample_first",
+            Instant.parse("2026-11-23T00:00:00Z"));
+
+    List<ValidationSlice> slices = plan.getSlices();
+    assertThat(slices).hasSize(400);
+    // Single-type collection should omit $type so Firestore uses pure _id index range scans.
+    for (ValidationSlice slice : slices) {
+      assertThat(slice.getFilterJson()).doesNotContain("$type");
+    }
+    assertThat(slices.get(0).getFilterJson()).doesNotContain("$gte");
+    assertThat(slices.get(0).getFilterJson()).contains("$lt");
+    assertThat(slices.get(399).getFilterJson()).contains("$gte");
+    assertThat(slices.get(399).getFilterJson()).doesNotContain("$lt");
   }
 }

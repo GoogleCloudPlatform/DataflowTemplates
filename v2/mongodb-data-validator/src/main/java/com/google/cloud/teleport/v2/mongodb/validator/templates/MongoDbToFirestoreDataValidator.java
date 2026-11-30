@@ -19,12 +19,14 @@ import com.google.cloud.teleport.metadata.Template;
 import com.google.cloud.teleport.metadata.TemplateCategory;
 import com.google.cloud.teleport.v2.mongodb.validator.comparison.BsonDocumentComparator;
 import com.google.cloud.teleport.v2.mongodb.validator.dofn.ComparePartitionSliceFn;
-import com.google.cloud.teleport.v2.mongodb.validator.dofn.RecheckMismatchesFn;
+import com.google.cloud.teleport.v2.mongodb.validator.dofn.ConditionalReverseOrphanFn;
 import com.google.cloud.teleport.v2.mongodb.validator.dofn.SliceReaderFactory;
 import com.google.cloud.teleport.v2.mongodb.validator.dofn.SliceReaderFactory.LiveMongoSliceReaderFactory;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.MismatchedDocument;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.SliceStats;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlice;
+import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlice.SliceMode;
+import com.google.cloud.teleport.v2.mongodb.validator.dto.ValidationSlotTask;
 import com.google.cloud.teleport.v2.mongodb.validator.options.MongoDbDataValidatorOptions;
 import com.google.cloud.teleport.v2.mongodb.validator.planner.CollectionAndIndexPlanner;
 import com.google.cloud.teleport.v2.mongodb.validator.planner.CollectionAndIndexPlanner.PlanResult;
@@ -35,6 +37,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.apache.beam.sdk.Pipeline;
 import org.apache.beam.sdk.PipelineResult;
 import org.apache.beam.sdk.coders.KvCoder;
@@ -43,9 +48,11 @@ import org.apache.beam.sdk.coders.StringUtf8Coder;
 import org.apache.beam.sdk.coders.VarLongCoder;
 import org.apache.beam.sdk.options.PipelineOptionsFactory;
 import org.apache.beam.sdk.transforms.Create;
+import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.transforms.Flatten;
 import org.apache.beam.sdk.transforms.ParDo;
 import org.apache.beam.sdk.transforms.Reshuffle;
+import org.apache.beam.sdk.transforms.Sum;
 import org.apache.beam.sdk.values.KV;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PCollectionList;
@@ -57,8 +64,9 @@ import org.slf4j.LoggerFactory;
 /**
  * Batch Dataflow Flex Template that validates collection, secondary index, count, and deep BSON
  * document parity between a source MongoDB database and a target Cloud Firestore (MongoDB
- * compatibility) database using zero-shuffle co-partitioned {@code _id} merge-joins and delayed
- * primary mismatch rechecks.
+ * compatibility) database using zero-shuffle co-partitioned {@code _id} merge-joins with the same
+ * type-isolated {@code $sample} quantile partitioning and bounded concurrency slots as {@code
+ * MongoDbToMongoDb}.
  */
 @Template(
     name = "Mongodb_To_Firestore_Data_Validator",
@@ -89,8 +97,11 @@ public class MongoDbToFirestoreDataValidator {
 
   public static void main(String[] args) {
     Thread.setDefaultUncaughtExceptionHandler(
-        (thread, throwable) ->
-            LOG.error("Uncaught exception in thread {}", thread.getName(), throwable));
+        (thread, throwable) -> {
+          LOG.error("Uncaught exception in thread {}", thread.getName(), throwable);
+          System.err.println("Uncaught exception in thread " + thread.getName());
+          throwable.printStackTrace(System.err);
+        });
     MongoDbDataValidatorOptions options =
         PipelineOptionsFactory.fromArgs(args)
             .withValidation()
@@ -115,6 +126,7 @@ public class MongoDbToFirestoreDataValidator {
     LOG.info("  Target Database: {}", targetDb);
     LOG.info("  GCS Output Path: {}", options.getGcsOutputPath());
 
+    SliceMode comparisonMode = parseSliceMode(options.getComparisonStrategy());
     PlanResult plan =
         CollectionAndIndexPlanner.planLive(
             options.getSourceUri(),
@@ -127,7 +139,8 @@ public class MongoDbToFirestoreDataValidator {
             options.getTargetChunkSize(),
             options.getMaxSplitsPerCollection(),
             runId,
-            startInstant);
+            startInstant,
+            comparisonMode);
 
     SliceReaderFactory readerFactory =
         new LiveMongoSliceReaderFactory(
@@ -161,22 +174,34 @@ public class MongoDbToFirestoreDataValidator {
             10);
 
     PCollection<SliceStats> sliceStats;
-    PCollection<MismatchedDocument> sliceCandidateMismatches;
+    PCollection<MismatchedDocument> docMismatches;
 
     if (plan.getSlices().isEmpty()) {
       sliceStats =
           pipeline.apply("EmptySliceStats", Create.empty(SerializableCoder.of(SliceStats.class)));
-      sliceCandidateMismatches =
+      docMismatches =
           pipeline.apply(
               "EmptySliceMismatches", Create.empty(SerializableCoder.of(MismatchedDocument.class)));
     } else {
+      int maxConcurrentReads =
+          options.getMaxConcurrentReads() == null ? 128 : options.getMaxConcurrentReads();
+      List<ValidationSlotTask> slotTasks =
+          ValidationSlotTask.distribute(plan.getSlices(), maxConcurrentReads);
+      LOG.info(
+          "Distributed {} validation slice(s) across {} concurrency slot(s) (maxConcurrentReads={})",
+          plan.getSlices().size(),
+          slotTasks.size(),
+          maxConcurrentReads);
+      System.err.printf(
+          "[Validator] Distributed %d validation slice(s) across %d concurrency slot(s) (maxConcurrentReads=%d)%n",
+          plan.getSlices().size(), slotTasks.size(), maxConcurrentReads);
+
       PCollectionTuple sliceOutputs =
           pipeline
               .apply(
-                  "CreateValidationSlices",
-                  Create.of(plan.getSlices())
-                      .withCoder(SerializableCoder.of(ValidationSlice.class)))
-              .apply("DistributeSlices", Reshuffle.viaRandomKey())
+                  "CreateValidationSlotTasks",
+                  Create.of(slotTasks).withCoder(SerializableCoder.of(ValidationSlotTask.class)))
+              .apply("DistributeSlotTasks", Reshuffle.viaRandomKey())
               .apply(
                   "CompareSlices",
                   ParDo.of(
@@ -196,51 +221,82 @@ public class MongoDbToFirestoreDataValidator {
           sliceOutputs
               .get(ComparePartitionSliceFn.SLICE_STATS_TAG)
               .setCoder(SerializableCoder.of(SliceStats.class));
-      sliceCandidateMismatches =
+      docMismatches =
           sliceOutputs
               .get(ComparePartitionSliceFn.CANDIDATE_MISMATCH_TAG)
               .setCoder(SerializableCoder.of(MismatchedDocument.class));
+
+      Set<String> batchLookupPairKeys = new HashSet<>();
+      for (ValidationSlice slice : plan.getSlices()) {
+        if (slice.getSliceMode() == SliceMode.BATCH_LOOKUP) {
+          batchLookupPairKeys.add(
+              slice.getSourceCollection() + "\u0000" + slice.getTargetCollection());
+        }
+      }
+      if (!batchLookupPairKeys.isEmpty()) {
+        final Set<String> targetPairs = Collections.unmodifiableSet(batchLookupPairKeys);
+        PCollectionTuple reverseOutputs =
+            sliceStats
+                .apply(
+                    "ExtractAccountedTargetCounts",
+                    ParDo.of(
+                        new DoFn<SliceStats, KV<String, Long>>() {
+                          @ProcessElement
+                          public void processElement(
+                              @Element SliceStats stats, OutputReceiver<KV<String, Long>> out) {
+                            if (targetPairs.contains(stats.getCollectionPairKey())) {
+                              out.output(
+                                  KV.of(stats.getCollectionPairKey(), stats.getTargetDocsScanned()));
+                            }
+                          }
+                        }))
+                .setCoder(KvCoder.of(StringUtf8Coder.of(), VarLongCoder.of()))
+                .apply("SumAccountedTargetCounts", Sum.longsPerKey())
+                .apply(
+                    "ConditionalReverseOrphanCheck",
+                    ParDo.of(
+                            new ConditionalReverseOrphanFn(
+                                runId,
+                                sourceDb,
+                                targetDb,
+                                options.getBatchSize(),
+                                readerFactory))
+                        .withOutputTags(
+                            ConditionalReverseOrphanFn.EXTRA_STATS_TAG,
+                            TupleTagList.of(ConditionalReverseOrphanFn.EXTRA_MISMATCH_TAG)));
+
+        PCollection<SliceStats> extraStats =
+            reverseOutputs
+                .get(ConditionalReverseOrphanFn.EXTRA_STATS_TAG)
+                .setCoder(SerializableCoder.of(SliceStats.class));
+        PCollection<MismatchedDocument> extraMismatches =
+            reverseOutputs
+                .get(ConditionalReverseOrphanFn.EXTRA_MISMATCH_TAG)
+                .setCoder(SerializableCoder.of(MismatchedDocument.class));
+
+        sliceStats =
+            PCollectionList.of(sliceStats)
+                .and(extraStats)
+                .apply("MergeAllSliceStats", Flatten.pCollections());
+        docMismatches =
+            PCollectionList.of(docMismatches)
+                .and(extraMismatches)
+                .apply("MergePass2Mismatches", Flatten.pCollections());
+      }
     }
 
-    PCollectionTuple recheckOutputs =
-        sliceCandidateMismatches
-            .apply("DistributeCandidateMismatches", Reshuffle.viaRandomKey())
-            .apply(
-                "RecheckCandidateMismatches",
-                ParDo.of(
-                        new RecheckMismatchesFn(
-                            options.getMismatchRecheckRetries(),
-                            options.getMismatchRecheckDelayMs(),
-                            options.getBatchSize(),
-                            options.getMaxBatchBytes(),
-                            comparatorConfig,
-                            readerFactory))
-                    .withOutputTags(
-                        RecheckMismatchesFn.CONFIRMED_MISMATCH_TAG,
-                        TupleTagList.of(RecheckMismatchesFn.RESOLVED_MATCH_COUNT_TAG)));
-
-    PCollection<MismatchedDocument> confirmedDocMismatches =
-        recheckOutputs
-            .get(RecheckMismatchesFn.CONFIRMED_MISMATCH_TAG)
-            .setCoder(SerializableCoder.of(MismatchedDocument.class));
-
-    PCollection<KV<String, Long>> resolvedCounts =
-        recheckOutputs
-            .get(RecheckMismatchesFn.RESOLVED_MATCH_COUNT_TAG)
-            .setCoder(KvCoder.of(StringUtf8Coder.of(), VarLongCoder.of()));
-
-    PCollection<MismatchedDocument> allConfirmedMismatches;
+    PCollection<MismatchedDocument> allMismatches;
     if (plan.getCatalogAndIndexMismatches().isEmpty()) {
-      allConfirmedMismatches = confirmedDocMismatches;
+      allMismatches = docMismatches;
     } else {
       PCollection<MismatchedDocument> catalogMismatches =
           pipeline.apply(
               "CreateCatalogAndIndexMismatches",
               Create.of(plan.getCatalogAndIndexMismatches())
                   .withCoder(SerializableCoder.of(MismatchedDocument.class)));
-      allConfirmedMismatches =
+      allMismatches =
           PCollectionList.of(catalogMismatches)
-              .and(confirmedDocMismatches)
+              .and(docMismatches)
               .apply("MergeAllMismatches", Flatten.pCollections());
     }
 
@@ -256,8 +312,22 @@ public class MongoDbToFirestoreDataValidator {
             plan.getAllCollectionPairs().isEmpty()
                 ? Collections.emptyMap()
                 : plan.getAllCollectionPairs(),
-            resolvedCounts,
-            allConfirmedMismatches));
+            allMismatches));
+  }
+
+  static SliceMode parseSliceMode(String strategy) {
+    if (strategy == null || strategy.isBlank()) {
+      return SliceMode.BATCH_LOOKUP;
+    }
+    try {
+      return SliceMode.valueOf(strategy.trim().toUpperCase(java.util.Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(
+          "Unsupported comparisonStrategy '"
+              + strategy
+              + "'; expected SORTED_MERGE or BATCH_LOOKUP",
+          e);
+    }
   }
 
   static String resolveRunId(MongoDbDataValidatorOptions options, Instant startInstant) {

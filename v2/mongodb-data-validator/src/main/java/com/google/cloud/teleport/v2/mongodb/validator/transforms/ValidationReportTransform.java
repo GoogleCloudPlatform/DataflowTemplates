@@ -15,7 +15,6 @@
  */
 package com.google.cloud.teleport.v2.mongodb.validator.transforms;
 
-import com.google.cloud.teleport.v2.mongodb.validator.dofn.RecheckMismatchesFn;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.BigQuerySchemas;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.CollectionValidationStats;
 import com.google.cloud.teleport.v2.mongodb.validator.dto.MismatchedDocument;
@@ -30,7 +29,6 @@ import java.util.Objects;
 import org.apache.beam.sdk.coders.KvCoder;
 import org.apache.beam.sdk.coders.SerializableCoder;
 import org.apache.beam.sdk.coders.StringUtf8Coder;
-import org.apache.beam.sdk.coders.VarLongCoder;
 import org.apache.beam.sdk.io.TextIO;
 import org.apache.beam.sdk.io.gcp.bigquery.BigQueryIO;
 import org.apache.beam.sdk.io.gcp.bigquery.BigQueryIO.Write.CreateDisposition;
@@ -54,14 +52,12 @@ import org.apache.beam.sdk.values.TupleTag;
 import org.apache.beam.sdk.values.TypeDescriptors;
 
 /**
- * Aggregates slice counters, recheck resolutions, and confirmed discrepancies into per-collection
- * and run-wide summaries, writing JSONL/JSON artifacts to GCS and optionally appending to BigQuery
- * tables.
+ * Aggregates slice counters and confirmed discrepancies into per-collection and run-wide summaries,
+ * writing JSONL/JSON artifacts to GCS and optionally appending to BigQuery tables.
  */
 public class ValidationReportTransform extends PTransform<PCollection<SliceStats>, PDone> {
 
   private static final TupleTag<SliceStats> STATS_TAG = new TupleTag<SliceStats>() {};
-  private static final TupleTag<Long> RESOLVED_TAG = new TupleTag<Long>() {};
   private static final TupleTag<MismatchedDocument> MISMATCH_TAG =
       new TupleTag<MismatchedDocument>() {};
 
@@ -72,7 +68,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
   private final String bigQueryDataset;
   private final String startTimestampIso;
   private final Map<String, String> allCollectionPairs;
-  private final PCollection<KV<String, Long>> resolvedMatchCounts;
   private final PCollection<MismatchedDocument> confirmedMismatches;
 
   public ValidationReportTransform(
@@ -83,7 +78,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
       String bigQueryDataset,
       String startTimestampIso,
       Map<String, String> allCollectionPairs,
-      PCollection<KV<String, Long>> resolvedMatchCounts,
       PCollection<MismatchedDocument> confirmedMismatches) {
     this.runId = Objects.requireNonNull(runId, "runId");
     this.sourceDb = Objects.requireNonNull(sourceDb, "sourceDb");
@@ -92,8 +86,11 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
     this.bigQueryDataset = bigQueryDataset == null ? "" : bigQueryDataset.trim();
     this.startTimestampIso = Objects.requireNonNull(startTimestampIso, "startTimestampIso");
     this.allCollectionPairs = Objects.requireNonNull(allCollectionPairs, "allCollectionPairs");
-    this.resolvedMatchCounts = Objects.requireNonNull(resolvedMatchCounts, "resolvedMatchCounts");
     this.confirmedMismatches = Objects.requireNonNull(confirmedMismatches, "confirmedMismatches");
+  }
+
+  public static String pairKey(String srcCol, String tgtCol) {
+    return srcCol + "\u0000" + tgtCol;
   }
 
   @Override
@@ -136,31 +133,20 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
                 "KeyMismatches",
                 WithKeys.of(
                         (MismatchedDocument m) ->
-                            RecheckMismatchesFn.pairKey(
-                                m.getSourceCollection(), m.getTargetCollection()))
+                            pairKey(m.getSourceCollection(), m.getTargetCollection()))
                     .withKeyType(TypeDescriptors.strings()))
             .setCoder(
                 KvCoder.of(StringUtf8Coder.of(), SerializableCoder.of(MismatchedDocument.class)));
 
-    PCollection<KV<String, Long>> typedResolved =
-        resolvedMatchCounts.setCoder(KvCoder.of(StringUtf8Coder.of(), VarLongCoder.of()));
-
     PCollection<CollectionValidationStats> collectionStats =
         KeyedPCollectionTuple.of(STATS_TAG, keyedStats)
-            .and(RESOLVED_TAG, typedResolved)
             .and(MISMATCH_TAG, keyedMismatches)
             .apply("JoinCollectionMetrics", CoGroupByKey.create())
             .apply(
                 "BuildCollectionStats",
                 ParDo.of(
                     new BuildCollectionStatsFn(
-                        runId,
-                        sourceDb,
-                        targetDb,
-                        startTimestampIso,
-                        STATS_TAG,
-                        RESOLVED_TAG,
-                        MISMATCH_TAG)))
+                        runId, sourceDb, targetDb, startTimestampIso, STATS_TAG, MISMATCH_TAG)))
             .setCoder(SerializableCoder.of(CollectionValidationStats.class));
 
     PCollection<ValidationSummary> summary =
@@ -254,7 +240,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
     private final String targetDb;
     private final String startTimestampIso;
     private final TupleTag<SliceStats> statsTag;
-    private final TupleTag<Long> resolvedTag;
     private final TupleTag<MismatchedDocument> mismatchTag;
 
     BuildCollectionStatsFn(
@@ -263,14 +248,12 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
         String targetDb,
         String startTimestampIso,
         TupleTag<SliceStats> statsTag,
-        TupleTag<Long> resolvedTag,
         TupleTag<MismatchedDocument> mismatchTag) {
       this.runId = runId;
       this.sourceDb = sourceDb;
       this.targetDb = targetDb;
       this.startTimestampIso = startTimestampIso;
       this.statsTag = statsTag;
-      this.resolvedTag = resolvedTag;
       this.mismatchTag = mismatchTag;
     }
 
@@ -283,18 +266,11 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
 
       long srcDocs = 0L;
       long tgtDocs = 0L;
-      long immediateMatched = 0L;
+      long totalMatched = 0L;
       for (SliceStats s : kv.getValue().getAll(statsTag)) {
         srcDocs += s.getSourceDocsScanned();
         tgtDocs += s.getTargetDocsScanned();
-        immediateMatched += s.getImmediateMatchedDocs();
-      }
-
-      long resolvedRecheck = 0L;
-      for (Long r : kv.getValue().getAll(resolvedTag)) {
-        if (r != null) {
-          resolvedRecheck += r;
-        }
+        totalMatched += s.getImmediateMatchedDocs();
       }
 
       long docMismatches = 0L;
@@ -307,7 +283,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
         }
       }
 
-      long totalMatched = immediateMatched + resolvedRecheck;
       String status =
           (docMismatches == 0L && indexMismatches == 0L)
               ? CollectionValidationStats.STATUS_MATCH
@@ -325,7 +300,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
               tgtDocs,
               totalMatched,
               docMismatches,
-              resolvedRecheck,
               indexMismatches,
               startTimestampIso,
               Instant.now().toString()));
@@ -380,7 +354,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
       long totalTgt = 0L;
       long totalMatched = 0L;
       long totalMismatched = 0L;
-      long totalResolved = 0L;
       long totalIndexMismatches = 0L;
 
       for (CollectionValidationStats c : all) {
@@ -393,7 +366,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
         totalTgt += c.getTargetDocCount();
         totalMatched += c.getMatchedDocCount();
         totalMismatched += c.getMismatchedDocCount();
-        totalResolved += c.getResolvedOnRecheckCount();
         totalIndexMismatches += c.getIndexMismatchCount();
       }
 
@@ -414,7 +386,6 @@ public class ValidationReportTransform extends PTransform<PCollection<SliceStats
           totalTgt,
           totalMatched,
           totalMismatched,
-          totalResolved,
           totalIndexMismatches,
           startTimestampIso,
           Instant.now().toString());

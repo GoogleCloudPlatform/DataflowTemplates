@@ -42,7 +42,9 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
@@ -58,8 +60,8 @@ import org.junit.runners.JUnit4;
 
 /**
  * End-to-end {@link TestPipeline} tests covering sorted merge-join, simulated {@code
- * CURSOR_NOT_FOUND} cursor resume, mixed-type {@code BATCH_LOOKUP}, live-CDC primary recheck
- * convergence, and GCS JSONL/JSON output generation.
+ * CURSOR_NOT_FOUND} cursor resume, bounded concurrency slots, mixed-type {@code BATCH_LOOKUP}, and
+ * GCS JSONL/JSON output generation.
  */
 @RunWith(JUnit4.class)
 public class MongoDbToFirestoreDataValidatorPipelineTest {
@@ -76,18 +78,17 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
   }
 
   @Test
-  public void pipeline_resumesDroppedCursor_resolvesLiveCdcLag_andReportsTrueDiscrepancies()
-      throws Exception {
+  public void pipeline_resumesDroppedCursor_andReportsTrueDiscrepancies() throws Exception {
     File outDir = tempFolder.newFolder("dv_out");
     String runId = "test_run_e2e";
 
-    // Source initial scan docs for "orders" (sorted by _id: 1..5):
-    // - _id=1: matches immediately
-    // - _id=2: matches immediately (after simulated CURSOR_NOT_FOUND drop on target!)
-    // - _id=3: initially stale on target ("pending" vs "paid"), converges to "paid" on recheck!
-    // - _id=4: genuine persistent content mismatch ("alice" vs "mallory")
-    // - _id=5: missing in target even after recheck -> MISSING_IN_TARGET
-    // Target also has _id=6 initially, which was deleted on both sides by recheck time -> resolved!
+    // Source scan docs for "orders" (sorted by _id: 1..5):
+    // - _id=1: matches
+    // - _id=2: matches (after simulated CURSOR_NOT_FOUND drop on target!)
+    // - _id=3: matches
+    // - _id=4: content mismatch ("alice" vs "mallory") -> CONTENT_MISMATCH
+    // - _id=5: missing in target -> MISSING_IN_TARGET
+    // Target also has _id=6 -> EXTRA_IN_TARGET
     List<BsonDocument> srcScanOrders =
         ImmutableList.of(
             BsonDocument.parse("{\"_id\": 1, \"status\": \"ok\"}"),
@@ -100,19 +101,9 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
         ImmutableList.of(
             BsonDocument.parse("{\"_id\": 1, \"status\": \"ok\"}"),
             BsonDocument.parse("{\"_id\": 2, \"status\": \"ok\"}"),
-            BsonDocument.parse("{\"_id\": 3, \"status\": \"pending\"}"),
-            BsonDocument.parse("{\"_id\": 4, \"owner\": \"mallory\"}"),
-            BsonDocument.parse("{\"_id\": 6, \"status\": \"transient_orphan\"}"));
-
-    // Primary state at recheck time: _id=3 caught up ("paid"), _id=6 deleted on both, _id=4 & 5
-    // remain genuinely mismatched.
-    List<BsonDocument> srcPrimaryOrders = srcScanOrders;
-    List<BsonDocument> tgtPrimaryOrders =
-        ImmutableList.of(
-            BsonDocument.parse("{\"_id\": 1, \"status\": \"ok\"}"),
-            BsonDocument.parse("{\"_id\": 2, \"status\": \"ok\"}"),
             BsonDocument.parse("{\"_id\": 3, \"status\": \"paid\"}"),
-            BsonDocument.parse("{\"_id\": 4, \"owner\": \"mallory\"}"));
+            BsonDocument.parse("{\"_id\": 4, \"owner\": \"mallory\"}"),
+            BsonDocument.parse("{\"_id\": 6, \"status\": \"extra_tgt\"}"));
 
     // Mixed-type _id collection ("mixed") tested via BATCH_LOOKUP:
     // Verifies string "42" and int32 42 do NOT collide in lookup maps!
@@ -125,8 +116,6 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
         new InMemoryFakeReaderFactory(
             ImmutableMap.of("orders", srcScanOrders, "mixed", mixedDocs),
             ImmutableMap.of("orders", tgtScanOrders, "mixed", mixedDocs),
-            ImmutableMap.of("orders", srcPrimaryOrders, "mixed", mixedDocs),
-            ImmutableMap.of("orders", tgtPrimaryOrders, "mixed", mixedDocs),
             /* simulateTargetCursorDropOnce= */ true);
 
     List<ValidationSlice> slices =
@@ -165,12 +154,11 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
     options.setGcsOutputPath(outDir.getAbsolutePath());
     options.setRunId(runId);
     options.setBatchSize(2);
+    options.setMaxConcurrentReads(2);
     options.setMaxBatchBytes(65536);
     options.setStrictTypeChecking(true);
     options.setIgnoreSubdocumentFieldOrder(false);
     options.setValidateIndexes(true);
-    options.setMismatchRecheckRetries(2);
-    options.setMismatchRecheckDelayMs(1);
 
     MongoDbToFirestoreDataValidator.buildPipelineGraph(
         pipeline,
@@ -193,11 +181,10 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
     assertThat(summary.get("total_collections").getAsLong()).isEqualTo(2L);
     assertThat(summary.get("matched_collections").getAsLong()).isEqualTo(1L); // "mixed" matched!
     assertThat(summary.get("mismatched_collections").getAsLong()).isEqualTo(1L); // "orders"
-    // Matched docs: orders (_id=1, _id=2 immediate + _id=3 resolved on recheck = 3) + mixed (2) = 5
+    // Matched docs: orders (_id=1, _id=2, _id=3) + mixed (2) = 5
     assertThat(summary.get("total_matched_docs").getAsLong()).isEqualTo(5L);
-    assertThat(summary.get("total_resolved_on_recheck_docs").getAsLong()).isEqualTo(1L);
-    // Remaining doc mismatches: _id=4 (CONTENT_MISMATCH) + _id=5 (MISSING_IN_TARGET) = 2
-    assertThat(summary.get("total_mismatched_docs").getAsLong()).isEqualTo(2L);
+    // Doc mismatches: _id=4 (CONTENT_MISMATCH) + _id=5 (MISSING_IN_TARGET) + _id=6 (EXTRA) = 3
+    assertThat(summary.get("total_mismatched_docs").getAsLong()).isEqualTo(3L);
     assertThat(summary.get("total_index_mismatches").getAsLong()).isEqualTo(1L);
 
     List<String> mismatchLines = new ArrayList<>();
@@ -209,32 +196,119 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
         }
       }
     }
-    assertThat(mismatchLines).hasSize(3); // _id=4, _id=5, and MISSING_INDEX_IN_TARGET
+    assertThat(mismatchLines).hasSize(4); // _id=4, _id=5, _id=6, and MISSING_INDEX_IN_TARGET
+    // "mixed" matched completely -> Pass 2 reverse scan on Target must have been skipped!
+    assertThat(InMemoryFakeReaderFactory.targetUnorderedScanCount("mixed")).isEqualTo(0);
+  }
+
+  @Test
+  public void pipeline_batchLookupSkipsPass2WhenClean_andRunsPass2WhenSwappedCountsEqual()
+      throws Exception {
+    File outDir = tempFolder.newFolder("dv_batch_lookup_out");
+    String runId = "test_batch_lookup_pass2_gate";
+
+    List<BsonDocument> cleanDocs =
+        ImmutableList.of(
+            BsonDocument.parse("{\"_id\": \"doc_1\", \"v\": 1}"),
+            BsonDocument.parse("{\"_id\": \"doc_2\", \"v\": 2}"));
+
+    // Same total count (2 == 2), but doc_2 missing in target and doc_3 extra in target:
+    // Pass 1 accounts for only 1 target doc (< targetCount 2), so Pass 2 MUST execute!
+    List<BsonDocument> swappedSrc =
+        ImmutableList.of(
+            BsonDocument.parse("{\"_id\": \"doc_1\", \"v\": 1}"),
+            BsonDocument.parse("{\"_id\": \"doc_2\", \"v\": 2}"));
+    List<BsonDocument> swappedTgt =
+        ImmutableList.of(
+            BsonDocument.parse("{\"_id\": \"doc_1\", \"v\": 1}"),
+            BsonDocument.parse("{\"_id\": \"doc_3\", \"v\": 3}"));
+
+    InMemoryFakeReaderFactory fakeFactory =
+        new InMemoryFakeReaderFactory(
+            ImmutableMap.of("clean", cleanDocs, "swapped", swappedSrc),
+            ImmutableMap.of("clean", cleanDocs, "swapped", swappedTgt),
+            /* simulateTargetCursorDropOnce= */ false);
+
+    List<ValidationSlice> slices =
+        ImmutableList.of(
+            new ValidationSlice("clean", "clean", "clean#string-0000", SliceMode.BATCH_LOOKUP, "{}"),
+            new ValidationSlice(
+                "swapped", "swapped", "swapped#string-0000", SliceMode.BATCH_LOOKUP, "{}"));
+
+    PlanResult plan =
+        new PlanResult(
+            slices,
+            ImmutableList.of(),
+            ImmutableMap.of("clean", "clean", "swapped", "swapped"));
+
+    MongoDbDataValidatorOptions options =
+        PipelineOptionsFactory.as(MongoDbDataValidatorOptions.class);
+    options.setSourceUri("mongodb://localhost:27017");
+    options.setTargetUri("mongodb://localhost:27018");
+    options.setSourceDatabase("app_db");
+    options.setTargetDatabase("app_db");
+    options.setGcsOutputPath(outDir.getAbsolutePath());
+    options.setRunId(runId);
+    options.setBatchSize(2);
+    options.setMaxConcurrentReads(2);
+    options.setMaxBatchBytes(65536);
+    options.setStrictTypeChecking(true);
+    options.setIgnoreSubdocumentFieldOrder(false);
+    options.setValidateIndexes(false);
+
+    MongoDbToFirestoreDataValidator.buildPipelineGraph(
+        pipeline,
+        options,
+        runId,
+        "app_db",
+        "app_db",
+        Instant.parse("2026-11-30T00:00:00Z"),
+        plan,
+        fakeFactory);
+
+    pipeline.run().waitUntilFinish();
+
+    // Pass 2 skipped for "clean" (0 unordered Target scans), executed once for "swapped".
+    assertThat(InMemoryFakeReaderFactory.targetUnorderedScanCount("clean")).isEqualTo(0);
+    assertThat(InMemoryFakeReaderFactory.targetUnorderedScanCount("swapped")).isEqualTo(1);
+
+    Path runOutDir = outDir.toPath().resolve(runId);
+    String summaryText =
+        Files.readString(runOutDir.resolve("validation_summary.json"), StandardCharsets.UTF_8);
+    JsonObject summary = JsonParser.parseString(summaryText).getAsJsonObject();
+
+    assertThat(summary.get("status").getAsString()).isEqualTo("MISMATCH");
+    assertThat(summary.get("total_source_docs").getAsLong()).isEqualTo(4L);
+    assertThat(summary.get("total_target_docs").getAsLong()).isEqualTo(4L);
+    assertThat(summary.get("total_matched_docs").getAsLong()).isEqualTo(3L);
+    assertThat(summary.get("total_mismatched_docs").getAsLong()).isEqualTo(2L);
   }
 
   /** Hermetic in-memory {@link SliceReaderFactory} for pipeline tests. */
   private static final class InMemoryFakeReaderFactory implements SliceReaderFactory {
     private static final long serialVersionUID = 1L;
     private static final AtomicBoolean DROPPED_ONCE = new AtomicBoolean(false);
+    private static final ConcurrentHashMap<String, AtomicInteger> TARGET_UNORDERED_SCANS =
+        new ConcurrentHashMap<>();
 
     private final Map<String, List<BsonDocument>> srcScan;
     private final Map<String, List<BsonDocument>> tgtScan;
-    private final Map<String, List<BsonDocument>> srcPrimary;
-    private final Map<String, List<BsonDocument>> tgtPrimary;
     private final boolean simulateDrop;
 
     InMemoryFakeReaderFactory(
         Map<String, List<BsonDocument>> srcScan,
         Map<String, List<BsonDocument>> tgtScan,
-        Map<String, List<BsonDocument>> srcPrimary,
-        Map<String, List<BsonDocument>> tgtPrimary,
         boolean simulateDrop) {
       this.srcScan = srcScan;
       this.tgtScan = tgtScan;
-      this.srcPrimary = srcPrimary;
-      this.tgtPrimary = tgtPrimary;
       this.simulateDrop = simulateDrop;
       DROPPED_ONCE.set(false);
+      TARGET_UNORDERED_SCANS.clear();
+    }
+
+    static int targetUnorderedScanCount(String collection) {
+      AtomicInteger c = TARGET_UNORDERED_SCANS.get(collection);
+      return c == null ? 0 : c.get();
     }
 
     @Override
@@ -290,6 +364,11 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
         BsonDocument filter,
         int batchSize,
         boolean idOnlyProjection) {
+      if (isTarget) {
+        TARGET_UNORDERED_SCANS
+            .computeIfAbsent(collection, k -> new AtomicInteger(0))
+            .incrementAndGet();
+      }
       Iterator<BsonDocument> it =
           (isTarget ? tgtScan : srcScan).getOrDefault(collection, ImmutableList.of()).iterator();
       return new CloseableDocIterator() {
@@ -310,13 +389,8 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
 
     @Override
     public Map<ByteBuffer, BsonDocument> fetchBatchByIds(
-        boolean isTarget,
-        String collection,
-        List<BsonValue> ids,
-        boolean strongPrimaryRead,
-        boolean idOnlyProjection) {
-      Map<String, List<BsonDocument>> store =
-          strongPrimaryRead ? (isTarget ? tgtPrimary : srcPrimary) : (isTarget ? tgtScan : srcScan);
+        boolean isTarget, String collection, List<BsonValue> ids, boolean idOnlyProjection) {
+      Map<String, List<BsonDocument>> store = isTarget ? tgtScan : srcScan;
       Map<ByteBuffer, BsonDocument> indexed = new HashMap<>();
       for (BsonDocument d : store.getOrDefault(collection, ImmutableList.of())) {
         indexed.put(ByteBuffer.wrap(BsonEncodingUtils.encodeIdBytes(d.get("_id"))), d);
@@ -329,6 +403,11 @@ public class MongoDbToFirestoreDataValidatorPipelineTest {
         }
       }
       return out;
+    }
+
+    @Override
+    public long countCollectionDocuments(boolean isTarget, String collection) {
+      return (isTarget ? tgtScan : srcScan).getOrDefault(collection, ImmutableList.of()).size();
     }
   }
 }

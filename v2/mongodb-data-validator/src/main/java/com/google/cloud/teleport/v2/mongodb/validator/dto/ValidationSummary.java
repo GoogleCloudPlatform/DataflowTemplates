@@ -37,7 +37,6 @@ public final class ValidationSummary implements Serializable {
   public static final String TOTAL_TARGET_DOCS_COLUMN = "total_target_docs";
   public static final String TOTAL_MATCHED_DOCS_COLUMN = "total_matched_docs";
   public static final String TOTAL_MISMATCHED_DOCS_COLUMN = "total_mismatched_docs";
-  public static final String TOTAL_RESOLVED_RECHECK_COLUMN = "total_resolved_on_recheck_docs";
   public static final String TOTAL_INDEX_MISMATCHES_COLUMN = "total_index_mismatches";
   public static final String START_TIMESTAMP_COLUMN = "start_timestamp";
   public static final String END_TIMESTAMP_COLUMN = "end_timestamp";
@@ -53,7 +52,6 @@ public final class ValidationSummary implements Serializable {
   private final long totalTargetDocs;
   private final long totalMatchedDocs;
   private final long totalMismatchedDocs;
-  private final long totalResolvedOnRecheckDocs;
   private final long totalIndexMismatches;
   private final String startTimestampIso;
   private final String endTimestampIso;
@@ -70,7 +68,6 @@ public final class ValidationSummary implements Serializable {
       long totalTargetDocs,
       long totalMatchedDocs,
       long totalMismatchedDocs,
-      long totalResolvedOnRecheckDocs,
       long totalIndexMismatches,
       String startTimestampIso,
       String endTimestampIso) {
@@ -85,7 +82,6 @@ public final class ValidationSummary implements Serializable {
     this.totalTargetDocs = totalTargetDocs;
     this.totalMatchedDocs = totalMatchedDocs;
     this.totalMismatchedDocs = totalMismatchedDocs;
-    this.totalResolvedOnRecheckDocs = totalResolvedOnRecheckDocs;
     this.totalIndexMismatches = totalIndexMismatches;
     this.startTimestampIso = Objects.requireNonNull(startTimestampIso, "startTimestampIso");
     this.endTimestampIso = Objects.requireNonNull(endTimestampIso, "endTimestampIso");
@@ -116,7 +112,6 @@ public final class ValidationSummary implements Serializable {
     obj.addProperty(TOTAL_TARGET_DOCS_COLUMN, totalTargetDocs);
     obj.addProperty(TOTAL_MATCHED_DOCS_COLUMN, totalMatchedDocs);
     obj.addProperty(TOTAL_MISMATCHED_DOCS_COLUMN, totalMismatchedDocs);
-    obj.addProperty(TOTAL_RESOLVED_RECHECK_COLUMN, totalResolvedOnRecheckDocs);
     obj.addProperty(TOTAL_INDEX_MISMATCHES_COLUMN, totalIndexMismatches);
     obj.addProperty(START_TIMESTAMP_COLUMN, startTimestampIso);
     obj.addProperty(END_TIMESTAMP_COLUMN, endTimestampIso);
@@ -136,7 +131,6 @@ public final class ValidationSummary implements Serializable {
         .set(TOTAL_TARGET_DOCS_COLUMN, totalTargetDocs)
         .set(TOTAL_MATCHED_DOCS_COLUMN, totalMatchedDocs)
         .set(TOTAL_MISMATCHED_DOCS_COLUMN, totalMismatchedDocs)
-        .set(TOTAL_RESOLVED_RECHECK_COLUMN, totalResolvedOnRecheckDocs)
         .set(TOTAL_INDEX_MISMATCHES_COLUMN, totalIndexMismatches)
         .set(START_TIMESTAMP_COLUMN, startTimestampIso)
         .set(END_TIMESTAMP_COLUMN, endTimestampIso);

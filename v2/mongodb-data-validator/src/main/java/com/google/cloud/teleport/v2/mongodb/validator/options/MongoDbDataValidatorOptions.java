@@ -180,17 +180,30 @@ public interface MongoDbDataValidatorOptions extends PipelineOptions {
   @TemplateParameter.Integer(
       order = 14,
       optional = true,
+      description = "Maximum Concurrent Read Slots",
+      helpText =
+          "Maximum number of concurrent in-flight validation cursor pairs across the cluster."
+              + " Slices are distributed round-robin across virtual concurrency slots to bound"
+              + " source and target database load. Default is 128.")
+  @Default.Integer(128)
+  Integer getMaxConcurrentReads();
+
+  void setMaxConcurrentReads(Integer value);
+
+  @TemplateParameter.Integer(
+      order = 15,
+      optional = true,
       description = "Maximum Batch Memory Budget (Bytes)",
       helpText =
-          "Maximum serialized BSON byte budget per in-memory lookup/recheck batch to prevent OOM on"
-              + " large (up to 16 MiB) documents.")
+          "Maximum serialized BSON byte budget per in-memory lookup batch to prevent OOM on large"
+              + " (up to 16 MiB) documents.")
   @Default.Integer(8388608)
   Integer getMaxBatchBytes();
 
   void setMaxBatchBytes(Integer value);
 
   @TemplateParameter.Boolean(
-      order = 15,
+      order = 16,
       optional = true,
       description = "Strict BSON Type Checking",
       helpText =
@@ -202,7 +215,7 @@ public interface MongoDbDataValidatorOptions extends PipelineOptions {
   void setStrictTypeChecking(Boolean value);
 
   @TemplateParameter.Boolean(
-      order = 16,
+      order = 17,
       optional = true,
       description = "Ignore Subdocument Field Ordering",
       helpText =
@@ -214,7 +227,7 @@ public interface MongoDbDataValidatorOptions extends PipelineOptions {
   void setIgnoreSubdocumentFieldOrder(Boolean value);
 
   @TemplateParameter.Boolean(
-      order = 17,
+      order = 18,
       optional = true,
       description = "Validate Secondary Indexes and TTL Specs",
       helpText =
@@ -225,32 +238,8 @@ public interface MongoDbDataValidatorOptions extends PipelineOptions {
 
   void setValidateIndexes(Boolean value);
 
-  @TemplateParameter.Integer(
-      order = 18,
-      optional = true,
-      description = "Delayed Recheck Retries for Candidate Mismatches",
-      helpText =
-          "Number of delayed primary/majority recheck attempts for candidate document mismatches to"
-              + " filter out transient live-CDC replication lag. Set to 0 for static offline"
-              + " cutovers.")
-  @Default.Integer(2)
-  Integer getMismatchRecheckRetries();
-
-  void setMismatchRecheckRetries(Integer value);
-
-  @TemplateParameter.Integer(
-      order = 19,
-      optional = true,
-      description = "Initial Delay Between Mismatch Rechecks (ms)",
-      helpText =
-          "Base backoff in milliseconds before re-fetching candidate mismatched _ids from primary.")
-  @Default.Integer(5000)
-  Integer getMismatchRecheckDelayMs();
-
-  void setMismatchRecheckDelayMs(Integer value);
-
   @TemplateParameter.Enum(
-      order = 20,
+      order = 19,
       enumOptions = {
         @TemplateParameter.TemplateEnumOption("primary"),
         @TemplateParameter.TemplateEnumOption("primaryPreferred"),
@@ -259,11 +248,27 @@ public interface MongoDbDataValidatorOptions extends PipelineOptions {
       },
       optional = true,
       description = "Source MongoDB Read Preference During Bulk Scan",
-      helpText =
-          "MongoDB read preference used on the source cluster during initial slice scans. Candidate"
-              + " mismatch rechecks always read from primary with majority read concern.")
+      helpText = "MongoDB read preference used on the source cluster during slice scans.")
   @Default.String("secondaryPreferred")
   String getSourceReadPreference();
 
   void setSourceReadPreference(String value);
+
+  @TemplateParameter.Enum(
+      order = 20,
+      enumOptions = {
+        @TemplateParameter.TemplateEnumOption("SORTED_MERGE"),
+        @TemplateParameter.TemplateEnumOption("BATCH_LOOKUP")
+      },
+      optional = true,
+      description = "Slice Comparison Strategy",
+      helpText =
+          "Algorithm used to compare documents within each slice: BATCH_LOOKUP (default,"
+              + " index-free batched _id $in lookups with conditional Pass 2 skipped when counts"
+              + " match) or SORTED_MERGE (lockstep _id-ascending merge-join; requires _id index"
+              + " on target).")
+  @Default.String("BATCH_LOOKUP")
+  String getComparisonStrategy();
+
+  void setComparisonStrategy(String value);
 }
