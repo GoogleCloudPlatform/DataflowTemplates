@@ -53,7 +53,7 @@ public final class MonitoringClientTest {
     metricServiceClient = mock(MetricServiceClient.class);
     monitoringClient =
         MonitoringClient.withMonitoringClient(
-            metricServiceClient, Duration.ofMillis(1), Duration.ofMillis(2));
+            metricServiceClient, Duration.ofMillis(1), Duration.ofMillis(2), Duration.ofMinutes(1));
   }
 
   @Test
@@ -108,6 +108,26 @@ public final class MonitoringClientTest {
     assertThat(thrown.getStatusCode().getCode()).isEqualTo(StatusCode.Code.INTERNAL);
     // One initial attempt plus six retries.
     verify(metricServiceClient, times(7)).listTimeSeries(any(ListTimeSeriesRequest.class));
+  }
+
+  @Test
+  public void listTimeSeriesAsDouble_maxRetryDurationExceeded_stopsRetrying() {
+    MonitoringClient shortDurationClient =
+        MonitoringClient.withMonitoringClient(
+            metricServiceClient, Duration.ofMillis(1), Duration.ofMillis(2), Duration.ofMillis(50));
+    // The first attempt alone outlasts the 50ms limit, so no retry should follow it.
+    when(metricServiceClient.listTimeSeries(any(ListTimeSeriesRequest.class)))
+        .thenAnswer(
+            invocation -> {
+              Thread.sleep(200);
+              throw apiException(StatusCode.Code.INTERNAL);
+            });
+
+    ApiException thrown =
+        assertThrows(ApiException.class, () -> shortDurationClient.listTimeSeriesAsDouble(REQUEST));
+
+    assertThat(thrown.getStatusCode().getCode()).isEqualTo(StatusCode.Code.INTERNAL);
+    verify(metricServiceClient, times(1)).listTimeSeries(any(ListTimeSeriesRequest.class));
   }
 
   private static ListTimeSeriesPagedResponse responseWithDoubles(double... values) {

@@ -32,12 +32,13 @@ import com.google.monitoring.v3.Point;
 import com.google.monitoring.v3.ProjectName;
 import com.google.monitoring.v3.TimeInterval;
 import com.google.monitoring.v3.TimeSeries;
-import com.google.protobuf.Duration;
+import com.google.protobuf.util.Durations;
 import com.google.protobuf.util.Timestamps;
 import dev.failsafe.Failsafe;
 import dev.failsafe.RetryPolicy;
 import java.io.IOException;
 import java.text.ParseException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -66,9 +67,17 @@ public final class MonitoringClient {
    * cap.
    */
   private static final int MAX_RETRIES = 6;
-  private static final java.time.Duration RETRY_DELAY = java.time.Duration.ofSeconds(1);
-  private static final java.time.Duration MAX_RETRY_DELAY = java.time.Duration.ofSeconds(32);
+  private static final Duration RETRY_DELAY = Duration.ofSeconds(1);
+  private static final Duration MAX_RETRY_DELAY = Duration.ofSeconds(32);
   private static final double RETRY_JITTER_FACTOR = 0.25;
+
+  /*
+   * No retry starts once a read has taken this long in total. The waits above add up to about a
+   * minute, so this only cuts retries short when the attempts themselves are slow, for example
+   * when each one runs to the client's own timeout. An attempt that is already running is not
+   * interrupted.
+   */
+  private static final Duration MAX_RETRY_DURATION = Duration.ofMinutes(5);
 
   private final MetricServiceClient metricServiceClient;
   private final RetryPolicy<Object> retryPolicy;
@@ -79,36 +88,40 @@ public final class MonitoringClient {
             .setCredentialsProvider(builder.getCredentialsProvider())
             .build();
     this.metricServiceClient = MetricServiceClient.create(metricServiceSettings);
-    this.retryPolicy = buildRetryPolicy(RETRY_DELAY, MAX_RETRY_DELAY);
+    this.retryPolicy = buildRetryPolicy(RETRY_DELAY, MAX_RETRY_DELAY, MAX_RETRY_DURATION);
   }
 
   private MonitoringClient(
       MetricServiceClient metricServiceClient,
-      java.time.Duration retryDelay,
-      java.time.Duration maxRetryDelay) {
+      Duration retryDelay,
+      Duration maxRetryDelay,
+      Duration maxRetryDuration) {
     this.metricServiceClient = metricServiceClient;
-    this.retryPolicy = buildRetryPolicy(retryDelay, maxRetryDelay);
+    this.retryPolicy = buildRetryPolicy(retryDelay, maxRetryDelay, maxRetryDuration);
   }
 
   public static MonitoringClient withMonitoringClient(MetricServiceClient metricServiceClient) {
-    return new MonitoringClient(metricServiceClient, RETRY_DELAY, MAX_RETRY_DELAY);
+    return new MonitoringClient(
+        metricServiceClient, RETRY_DELAY, MAX_RETRY_DELAY, MAX_RETRY_DURATION);
   }
 
-  /** Lets unit tests use short retry delays. */
+  /** Lets unit tests use short retry delays and a short total retry duration. */
   static MonitoringClient withMonitoringClient(
       MetricServiceClient metricServiceClient,
-      java.time.Duration retryDelay,
-      java.time.Duration maxRetryDelay) {
-    return new MonitoringClient(metricServiceClient, retryDelay, maxRetryDelay);
+      Duration retryDelay,
+      Duration maxRetryDelay,
+      Duration maxRetryDuration) {
+    return new MonitoringClient(metricServiceClient, retryDelay, maxRetryDelay, maxRetryDuration);
   }
 
   private static RetryPolicy<Object> buildRetryPolicy(
-      java.time.Duration retryDelay, java.time.Duration maxRetryDelay) {
+      Duration retryDelay, Duration maxRetryDelay, Duration maxRetryDuration) {
     return RetryPolicy.builder()
         .handleIf(MonitoringClient::isTransient)
         .withMaxRetries(MAX_RETRIES)
         .withBackoff(retryDelay, maxRetryDelay)
         .withJitter(RETRY_JITTER_FACTOR)
+        .withMaxDuration(maxRetryDuration)
         // Log the error as text, not as a Throwable, to keep the stack trace out of each retry. If
         // the retries run out, the exception is rethrown with its full stack trace.
         .onRetry(
@@ -176,7 +189,7 @@ public final class MonitoringClient {
             .build();
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_MAX)
             .build();
     ListTimeSeriesRequest request =
@@ -216,7 +229,7 @@ public final class MonitoringClient {
             project, jobId);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .setCrossSeriesReducer(Reducer.REDUCE_MEAN)
             .addGroupByFields("resource.instance_id")
@@ -254,7 +267,7 @@ public final class MonitoringClient {
             jobId);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .setCrossSeriesReducer(Reducer.REDUCE_MAX)
             .build();
@@ -291,7 +304,7 @@ public final class MonitoringClient {
             jobId);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .setCrossSeriesReducer(Reducer.REDUCE_MAX)
             .build();
@@ -335,7 +348,7 @@ public final class MonitoringClient {
             jobId, pcollection);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_RATE)
             .build();
     ListTimeSeriesRequest request =
@@ -378,7 +391,7 @@ public final class MonitoringClient {
             jobId, pcollection);
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_RATE)
             .build();
     ListTimeSeriesRequest request =
@@ -415,7 +428,7 @@ public final class MonitoringClient {
     TimeInterval timeInterval = getTimeInterval(launchInfo.createTime());
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .build();
     ListTimeSeriesRequest request =
@@ -458,7 +471,7 @@ public final class MonitoringClient {
     TimeInterval timeInterval = getTimeInterval(launchInfo.createTime());
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(60).build())
+            .setAlignmentPeriod(Durations.fromSeconds(60))
             .setPerSeriesAligner(Aligner.ALIGN_MEAN)
             .build();
     ListTimeSeriesRequest request =
@@ -498,7 +511,7 @@ public final class MonitoringClient {
 
     Aggregation aggregation =
         Aggregation.newBuilder()
-            .setAlignmentPeriod(Duration.newBuilder().setSeconds(intervalSeconds).build())
+            .setAlignmentPeriod(Durations.fromSeconds(intervalSeconds))
             .setPerSeriesAligner(aggregationFunction)
             .build();
 
