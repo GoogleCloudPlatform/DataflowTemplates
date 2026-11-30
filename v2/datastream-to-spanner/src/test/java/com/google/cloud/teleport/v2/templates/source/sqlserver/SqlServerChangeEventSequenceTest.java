@@ -89,6 +89,17 @@ public final class SqlServerChangeEventSequenceTest {
   }
 
   @Test
+  public void backfillLsnFormatFallsBackToTimestamp() {
+    // Backfill events carry "XXXXXXXX:XXXXXXXX:XXXX"; as a string it sorts after a later CDC LSN.
+    SqlServerChangeEventSequence backfill =
+        new SqlServerChangeEventSequence(100L, "0000002E:00001890:0002");
+    SqlServerChangeEventSequence cdcUpdate =
+        new SqlServerChangeEventSequence(200L, "0000002E000019000002");
+    assertTrue(backfill.compareTo(cdcUpdate) < 0);
+    assertTrue(cdcUpdate.compareTo(backfill) > 0);
+  }
+
+  @Test
   public void equalTimestampAndLsn() {
     SqlServerChangeEventSequence event1 = new SqlServerChangeEventSequence(eventTimestamp, lsn1);
     SqlServerChangeEventSequence event2 = new SqlServerChangeEventSequence(eventTimestamp, lsn1);
