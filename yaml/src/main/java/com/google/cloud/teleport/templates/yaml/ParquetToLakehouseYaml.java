@@ -172,7 +172,7 @@ public interface ParquetToLakehouseYaml {
       optional = true,
       description = "Fields used to set the table's sort order when creating new tables.",
       helpText =
-          "A list of sort order terms applied when the table is created, each in the form '<term> [asc|desc] [nulls first|nulls last]', where <term> is a field name or partition transform (for example, 'id asc' or 'day(ts) desc nulls last').",
+          "Fields used to set the table's sort order, applied when the table is created. Each entry has the form '<term> [asc|desc] [nulls first|nulls last]', where <term> is a field name or one of the partition transforms (for example, 'bucket(col, 4)', 'day(ts)'). Direction defaults to ascending; null order defaults to nulls-first for ascending and nulls-last for descending. For more information on sort orders, please visit https://iceberg.apache.org/spec/#sort-orders.",
       example = "[\"id asc\", \"day(ts) desc nulls last\"]")
   String getLakehouseSortFields();
 
