@@ -166,7 +166,10 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
     }
   }
 
-  /** CDC events carry the change table __$seqval as plain hex; backfill LSNs are empty or contain ':'. */
+  /**
+   * CDC events carry the change table __$seqval as plain hex; backfill LSNs are empty or contain
+   * ':'.
+   */
   private static boolean isCdcLsn(String lsn) {
     return !lsn.isEmpty() && lsn.indexOf(':') < 0;
   }
