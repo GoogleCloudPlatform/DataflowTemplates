@@ -68,32 +68,38 @@ pipeline:
         language: python
         keep: "_change_type != 'UPDATE_BEFORE'"
 
-    - type: WindowInto
-      name: WindowInto
-      input: DropUpdateBeforeRecords
-      config:
-        windowing: {{ windowing }}
-
     - type: MapToFields
       name: ConvertToBigtableMutations
-      input: WindowInto
+      input: DropUpdateBeforeRecords
       config:
         language: {{ language }}
         fields: {{ fields }}
         error_handling:
           output: errors
 
+    - type: WindowInto
+      name: WindowInto
+      input: ConvertToBigtableMutations
+      config:
+        windowing: {{ windowing }}
+
     - type: WriteToBigTable
       name: WriteToBigtable
-      input: ConvertToBigtableMutations
+      input: WindowInto
       config:
         project: {{ projectId }}
         instance: {{ instanceId }}
         table: {{ tableId }}
 
+    - type: WindowInto
+      name: WindowTransformationErrors
+      input: ConvertToBigtableMutations.errors
+      config:
+        windowing: {{ windowing }}
+
     - type: WriteToJson
       name: WriteTransformationErrorsToDeadLetterQueue
-      input: ConvertToBigtableMutations.errors
+      input: WindowTransformationErrors
       config:
         path: "{{ errorPath }}"
 

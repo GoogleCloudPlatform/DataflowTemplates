@@ -170,7 +170,7 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
                     + "\"type\": {\"expression\": \"'DeleteFromRow' if _change_type == 'DELETE' else 'SetCell'\", \"output_type\": \"string\"},"
                     + "\"family_name\": {\"expression\": \"'cf1'\", \"output_type\": \"string\"},"
                     + "\"column_qualifier\": {\"expression\": \"b'cq1'\", \"output_type\": \"bytes\"},"
-                    + "\"value\": {\"expression\": \"b'' if _change_type == 'DELETE' else name.encode('utf-8')\", \"output_type\": \"bytes\"},"
+                    + "\"value\": {\"expression\": \"name.encode('utf-8')\", \"output_type\": \"bytes\"},"
                     // UPDATE_AFTER uses a higher timestamp so it wins over the earlier INSERT
                     + "\"timestamp_micros\": {\"expression\": \"10000 if _change_type == 'UPDATE_AFTER' else "
                     + CELL_TIMESTAMP_MICROS
