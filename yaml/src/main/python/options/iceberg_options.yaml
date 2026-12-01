@@ -63,6 +63,7 @@ options:
         example: "earliest"
         required: false
         type: text
+        default: "latest"
       - order: 2
         name: "pollIntervalSeconds"
         description: "The interval in seconds at which to poll for new snapshots."
@@ -70,6 +71,7 @@ options:
         example: 60
         required: false
         type: integer
+        default: 60
 
   - name: "iceberg_write_options"
     parameters:

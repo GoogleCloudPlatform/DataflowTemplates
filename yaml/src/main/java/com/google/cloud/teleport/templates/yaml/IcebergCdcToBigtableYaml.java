@@ -125,6 +125,7 @@ public interface IcebergCdcToBigtableYaml {
       helpText =
           "Where to start reading changes from. Valid values are 'earliest' and 'latest'. Defaults to 'latest' for streaming pipelines.",
       example = "earliest")
+  @Default.String("latest")
   String getStartingStrategy();
 
   @TemplateParameter.Integer(
@@ -135,6 +136,7 @@ public interface IcebergCdcToBigtableYaml {
       helpText =
           "The interval in seconds at which the source polls the table for new snapshots. Defaults to 60 seconds.",
       example = "60")
+  @Default.Integer(60)
   Integer getPollIntervalSeconds();
 
   @TemplateParameter.Text(
