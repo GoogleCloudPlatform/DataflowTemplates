@@ -23,6 +23,7 @@ import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
 import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.common.collect.ImmutableSet;
 import java.math.BigDecimal;
+import java.sql.Types;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashSet;
@@ -49,6 +50,9 @@ public class DMLGeneratorUtils {
   private static final ImmutableSet<String> NON_FINITE_VALUES =
       ImmutableSet.of("nan", "infinity", "+infinity", "-infinity");
 
+  private static final NullValueBindingMapper DEFAULT_NULL_BINDING_MAPPER =
+      col -> ColumnBinding.ofNull(Types.NULL);
+
   @FunctionalInterface
   public interface ColumnValueMapper {
     String getMappedColumnValue(
@@ -57,6 +61,34 @@ public class DMLGeneratorUtils {
         JSONObject valuesJson,
         String sourceDbTimezoneOffset,
         List<Object> preparedStatementParameters);
+  }
+
+  /**
+   * Maps a non-null Spanner column value to a {@link ColumnBinding}. {@code sourceDbTimezoneOffset}
+   * is forwarded for dialects that apply offset conversion (such as MySQL, Oracle, and SQL Server);
+   * PostgreSQL ignores it.
+   */
+  @FunctionalInterface
+  public interface ColumnBindingMapper {
+    ColumnBinding getMappedColumnBinding(
+        Column spannerColDef,
+        SourceColumn sourceColDef,
+        JSONObject valuesJson,
+        String sourceDbTimezoneOffset);
+  }
+
+  /**
+   * Maps a custom transformation output value (possibly {@code null}) to a {@link ColumnBinding}.
+   */
+  @FunctionalInterface
+  public interface CustomValueBindingMapper {
+    ColumnBinding getCustomValueBinding(SourceColumn sourceColDef, @Nullable Object customValue);
+  }
+
+  /** Maps a JSON {@code null} column value to a dialect-appropriate {@link ColumnBinding}. */
+  @FunctionalInterface
+  public interface NullValueBindingMapper {
+    ColumnBinding getNullBinding(SourceColumn sourceColDef);
   }
 
   @FunctionalInterface
@@ -101,6 +133,14 @@ public class DMLGeneratorUtils {
     }
   }
 
+  /**
+   * Resolves string-formatted SQL literals for each non-primary-key source column.
+   *
+   * @deprecated Use {@link #getColumnBindings} for parameterized DML. Retained while MySQL, Oracle,
+   *     and SQL Server migrate to {@link java.sql.PreparedStatement} binding.
+   */
+  // TODO: Remove getColumnValues once MySQL, Oracle, and SQL Server migrate to getColumnBindings.
+  @Deprecated
   public static Map<String, String> getColumnValues(
       ISchemaMapper schemaMapper,
       Table spannerTable,
@@ -129,6 +169,15 @@ public class DMLGeneratorUtils {
         sourceColDef -> null);
   }
 
+  /**
+   * Resolves string-formatted SQL literals for each primary-key source column.
+   *
+   * @deprecated Use {@link #getPkColumnBindings} for parameterized DML. Retained while MySQL,
+   *     Oracle, and SQL Server migrate to {@link java.sql.PreparedStatement} binding.
+   */
+  // TODO: Remove getPkColumnValues once MySQL, Oracle, and SQL Server migrate to
+  // getPkColumnBindings.
+  @Deprecated
   public static Map<String, String> getPkColumnValues(
       ISchemaMapper schemaMapper,
       Table spannerTable,
@@ -155,6 +204,138 @@ public class DMLGeneratorUtils {
                 preparedStatementParameters),
         (sourceColDef, customVal) -> customVal == null ? null : customVal.toString(),
         sourceColDef -> null);
+  }
+
+  /**
+   * Resolves the {@link ColumnBinding} of each non-primary-key source column in source column
+   * order, using plain {@code ?} {@link Types#NULL} bindings for JSON {@code null} values (for JDBC
+   * dialects such as MySQL that do not require type-cast placeholders on nulls).
+   *
+   * <p>{@code sourceDbTimezoneOffset} is forwarded to {@code columnBindingMapper} for dialects that
+   * apply offset conversion (such as MySQL, Oracle, and SQL Server); PostgreSQL ignores it.
+   */
+  public static Map<String, ColumnBinding> getColumnBindings(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      @Nullable JSONObject newValuesJson,
+      @Nullable JSONObject keyValuesJson,
+      String sourceDbTimezoneOffset,
+      @Nullable Map<String, Object> customTransformationResponse,
+      ColumnBindingMapper columnBindingMapper,
+      CustomValueBindingMapper customValueBindingMapper) {
+    return getColumnBindings(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        sourceDbTimezoneOffset,
+        customTransformationResponse,
+        columnBindingMapper,
+        customValueBindingMapper,
+        DEFAULT_NULL_BINDING_MAPPER);
+  }
+
+  /**
+   * Resolves the {@link ColumnBinding} of each non-primary-key source column in source column
+   * order. Generated columns and unmapped columns are skipped. Custom transformation outputs
+   * (including {@code null}) take precedence over change-stream values and delegate to {@code
+   * customValueBindingMapper}; JSON {@code null} values delegate to {@code nullBindingMapper}.
+   */
+  public static Map<String, ColumnBinding> getColumnBindings(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      @Nullable JSONObject newValuesJson,
+      @Nullable JSONObject keyValuesJson,
+      String sourceDbTimezoneOffset,
+      @Nullable Map<String, Object> customTransformationResponse,
+      ColumnBindingMapper columnBindingMapper,
+      CustomValueBindingMapper customValueBindingMapper,
+      NullValueBindingMapper nullBindingMapper) {
+    return resolveNonPkColumns(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        (spannerColDef, sourceColDef, valuesJson) ->
+            columnBindingMapper.getMappedColumnBinding(
+                spannerColDef, sourceColDef, valuesJson, sourceDbTimezoneOffset),
+        (sourceColDef, customValue) ->
+            customValueBindingMapper.getCustomValueBinding(sourceColDef, customValue),
+        nullBindingMapper::getNullBinding);
+  }
+
+  /**
+   * Resolves the {@link ColumnBinding} of each primary key source column, using plain {@code ?}
+   * {@link Types#NULL} bindings for JSON {@code null} values (for JDBC dialects such as MySQL that
+   * do not require type-cast placeholders on nulls).
+   *
+   * <p>See {@link #getPkColumnBindings(ISchemaMapper, Table, SourceTable, JSONObject, JSONObject,
+   * String, Map, ColumnBindingMapper, CustomValueBindingMapper, NullValueBindingMapper)} for
+   * missing-column and generated-PK semantics.
+   */
+  @Nullable
+  public static Map<String, ColumnBinding> getPkColumnBindings(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      @Nullable JSONObject newValuesJson,
+      @Nullable JSONObject keyValuesJson,
+      String sourceDbTimezoneOffset,
+      @Nullable Map<String, Object> customTransformationResponse,
+      ColumnBindingMapper columnBindingMapper,
+      CustomValueBindingMapper customValueBindingMapper) {
+    return getPkColumnBindings(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        sourceDbTimezoneOffset,
+        customTransformationResponse,
+        columnBindingMapper,
+        customValueBindingMapper,
+        DEFAULT_NULL_BINDING_MAPPER);
+  }
+
+  /**
+   * Resolves the {@link ColumnBinding} of each primary key source column (plus all non-primary-key
+   * columns when the primary key contains a generated column).
+   *
+   * <p>Primary key columns without a Spanner column mapping are skipped and omitted from the
+   * returned map. Returns {@code null} when a primary key column definition is missing from {@code
+   * sourceTable} or when a mapped primary key column is absent from both {@code keyValuesJson} and
+   * {@code newValuesJson}.
+   */
+  @Nullable
+  public static Map<String, ColumnBinding> getPkColumnBindings(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      @Nullable JSONObject newValuesJson,
+      @Nullable JSONObject keyValuesJson,
+      String sourceDbTimezoneOffset,
+      @Nullable Map<String, Object> customTransformationResponse,
+      ColumnBindingMapper columnBindingMapper,
+      CustomValueBindingMapper customValueBindingMapper,
+      NullValueBindingMapper nullBindingMapper) {
+    return resolvePkColumns(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        (spannerColDef, sourceColDef, valuesJson) ->
+            columnBindingMapper.getMappedColumnBinding(
+                spannerColDef, sourceColDef, valuesJson, sourceDbTimezoneOffset),
+        (sourceColDef, customValue) ->
+            customValueBindingMapper.getCustomValueBinding(sourceColDef, customValue),
+        nullBindingMapper::getNullBinding);
   }
 
   private static <V> Map<String, V> resolveNonPkColumns(
