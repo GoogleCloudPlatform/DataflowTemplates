@@ -882,6 +882,24 @@ public class DdlTest {
   }
 
   @Test
+  public void testSearchIndexUnnestDottedPath() {
+    // Each part of a dotted UNNEST path is quoted separately.
+    Index.Builder builder =
+        Index.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .name("SingersByCity")
+            .type("SEARCH")
+            .table("Singers")
+            .unnest(ImmutableList.of("SingerInfo.residence City"))
+            .partitionBy(ImmutableList.of("City"));
+    builder.columns().create().name("FirstName_Tokens").none().endIndexColumn().end();
+    assertThat(
+        builder.build().prettyPrint(),
+        equalToCompressingWhiteSpace(
+            "CREATE SEARCH INDEX `SingersByCity` ON `Singers`(`FirstName_Tokens` )"
+                + " UNNEST(`SingerInfo`.`residence`) AS `City` PARTITION BY `City`"));
+  }
+
+  @Test
   public void testSearchIndexInvalidUnnest() {
     Index.Builder builder =
         Index.builder(Dialect.GOOGLE_STANDARD_SQL)
