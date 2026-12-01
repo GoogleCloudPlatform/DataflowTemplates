@@ -146,3 +146,10 @@ options:
         example: 10000
         required: false
         type: integer
+      - order: 7
+        name: "lakehouseSortFields"
+        description: "Fields used to set the table's sort order when creating new tables."
+        help: "A list of sort order terms applied when the table is created, each in the form '<term> [asc|desc] [nulls first|nulls last]', where <term> is a field name or partition transform (for example, 'id asc' or 'day(ts) desc nulls last')."
+        example: '["id asc", "day(ts) desc nulls last"]'
+        required: false
+        type: text

@@ -168,6 +168,16 @@ public interface ParquetToLakehouseYaml {
 
   @TemplateParameter.Text(
       order = 14,
+      name = "lakehouseSortFields",
+      optional = true,
+      description = "Fields used to set the table's sort order when creating new tables.",
+      helpText =
+          "A list of sort order terms applied when the table is created, each in the form '<term> [asc|desc] [nulls first|nulls last]', where <term> is a field name or partition transform (for example, 'id asc' or 'day(ts) desc nulls last').",
+      example = "[\"id asc\", \"day(ts) desc nulls last\"]")
+  String getLakehouseSortFields();
+
+  @TemplateParameter.Text(
+      order = 15,
       name = "lakehouseLocationPrefix",
       optional = true,
       description = "An optional location prefix for data files.",
@@ -177,7 +187,7 @@ public interface ParquetToLakehouseYaml {
   String getLakehouseLocationPrefix();
 
   @TemplateParameter.Text(
-      order = 15,
+      order = 16,
       name = "errorPath",
       optional = false,
       description = "Output path for error records.",
