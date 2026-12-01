@@ -23,6 +23,16 @@ options:
         example: '["field1", "field2"]'
         required: false
         type: text
+      - order: 2
+        name: "rowRestriction"
+        description: "Optional SQL text filtering statement for reading from BigQuery."
+        help: >
+          Optional SQL text filtering statement, similar to a WHERE clause in a
+          query. Aggregates are not supported. Restricted to a maximum length of
+          1 MB.
+        example: "age > 18"
+        required: false
+        type: text
 
   - name: "bigquery_write_options"
     parameters:
