@@ -386,10 +386,17 @@ Reverse transformation can not be supported for following scenarios out of the b
 8. CLOB will not be read from GCS and put in source
 9. DELETES on Spanner that have Primary key columns different from the Source database column - such records will be dropped
 10. Primary key of the source table cannot be determined - such records will be dropped
-11. **PostgreSQL:** Replicating array columns to native PostgreSQL array types (e.g., `varchar[]`) is not fully supported and is converted to comma-separated strings instead.
+11. **PostgreSQL:** Replicating Spanner `ARRAY` columns is not supported out of the box (rejected by the shard-assignment stage).
 12. **PostgreSQL:** Writing to non-default schemas (namespaces) is not supported; records will be written to the default schema of the connected user.
 
 In the above cases, custom code will need to be written to perform reverse transformation.Refer the [customization](#customize) section for the source code to extend and write these custom transforms.
+
+#### PostgreSQL value handling notes
+
+- `sourceDbTimezoneOffset` is not applied for PostgreSQL; Spanner UTC timestamps are cast via `?::timestamptz` so PostgreSQL converts them using the database session timezone for `timestamp without time zone` columns.
+- Non-finite floating-point values (`NaN`, `Infinity`, `-Infinity`) are bound directly for `real`, `double precision`, and `numeric` (`Infinity` on `numeric` requires PostgreSQL 14+).
+- NUL (`U+0000`) characters are stripped from string values (including custom transformation outputs) because PostgreSQL text types cannot store NUL bytes.
+- Spanner `BYTES` mapped to PostgreSQL character columns are formatted using PostgreSQL's default `bytea_output = hex` representation (`\x...`).
 
 ## When to perform cut-back
 
@@ -482,6 +489,8 @@ Steps to perform customization:
 3. Invoke the reverse replication flow by passing the custom jar path and the custom class path.
 4. If any events are filtered/skipped during the reverse transformation they can be written to a GCS directory by passing the GCS path via the *filterEventsDirectoryName* input to the runner.
 5. If any custom parameters are needed in the custom transformation logic, they can be passed via the *transformationCustomParameters* input to the runner. These parameters will be passed to the *init* method of the custom class. The *init* method is invoked once per worker setup.
+
+> **Breaking change (PostgreSQL):** PostgreSQL reverse replication binds `toSourceRow()` output values strictly as `PreparedStatement` parameters (raw data), never as SQL fragments. Do **not** wrap string values in single quotes (`'abc'`) or return SQL expressions (such as `now()` or `decode(...)`), as quotes and function calls are now stored literally or rejected by PostgreSQL. Supported Java output types are `String`, `byte[]`, `Boolean`, `Long`, `Integer`, `Short`, `Byte`, `BigDecimal`, `BigInteger`, `Double`, `Float`, and `null`; any other object is converted via `toString()`.
 
 ## Cost
 

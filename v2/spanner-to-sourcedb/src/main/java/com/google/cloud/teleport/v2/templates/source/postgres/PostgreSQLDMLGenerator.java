@@ -33,7 +33,6 @@ import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableSet;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.sql.Types;
@@ -49,78 +48,148 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import org.apache.commons.lang3.StringUtils;
-import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Creates parameterized DML statements for PostgreSQL.
+ * Generates parameterized DML statements for PostgreSQL.
  *
- * <p>All column values (including {@code NULL}s, custom transformation outputs, and default/unknown
- * column types) are bound as {@link java.sql.PreparedStatement} parameters. Only template-generated
- * SQL and double-quote-escaped identifiers appear in the SQL text.
+ * <p>Every column value (including {@code NULL}s, custom transformation outputs, and unknown column
+ * types) is bound as a {@link java.sql.PreparedStatement} parameter. Only template-generated SQL
+ * and double-quote-escaped identifiers appear in the SQL text.
  *
- * <p>PostgreSQL ({@code pgjdbc}) does not implicitly cast {@code VARCHAR} parameters into strictly
- * typed columns such as {@code json}, {@code jsonb}, {@code uuid}, {@code date}, {@code time},
- * arrays, or enums, and it requires matching parameter types in {@code WHERE} predicates for {@code
- * DELETE} statements. Bindings are therefore chosen primarily from the target PostgreSQL column
- * type, using {@link Types#OTHER} ({@link PreparedStatementValue#ofUnspecified(String)}, OID {@code
- * 0}) for structured, temporal, array, and unknown types so PostgreSQL parses them cleanly without
- * SQL concatenation.
+ * <p>PostgreSQL does not implicitly cast {@code VARCHAR} parameters (sent by {@code pgjdbc} for
+ * {@code setString}) into strictly typed columns such as {@code jsonb}, {@code uuid}, {@code date},
+ * {@code time}, arrays, or enums. Bindings are therefore dispatched once by the PostgreSQL column
+ * category:
+ *
+ * <ul>
+ *   <li><b>Character types</b> ({@code text}, {@code character varying}, {@code character}, {@code
+ *       name}): {@code ofString}; {@code BYTES}/{@code byte[]} formatted as PostgreSQL hex text
+ *       ({@code \x...}).
+ *   <li><b>Timestamp types</b> ({@code timestamp}, {@code timestamptz}): Spanner values use {@code
+ *       ?::timestamptz} + {@code ofUntypedString} (and {@code ?::timestamptz} + SQL {@code NULL}
+ *       for null values); custom values use plain {@code ?} + {@code ofUntypedString}.
+ *   <li><b>Boolean</b>: {@code ofBoolean} for booleans and {@code "true"}/{@code "false"}; other
+ *       inputs via {@code ofUntypedString}.
+ *   <li><b>Integer types</b> ({@code smallint}, {@code integer}, {@code bigint}): {@code ofLong}
+ *       for exact integers within {@code long} range (preserving B-tree index usage), {@code
+ *       ofBigDecimal} for in-bounds fractional decimals or out-of-{@code long}-range integers, else
+ *       {@code ofUntypedString}.
+ *   <li><b>{@code real} ({@code float4})</b>: {@code ofUntypedString} so PostgreSQL always resolves
+ *       the parameter to {@code float4} regardless of {@code pgjdbc} binary-transfer mode.
+ *   <li><b>{@code double precision} ({@code float8})</b>: {@code ofDouble} when finite and in range
+ *       (or non-finite literal), else {@code ofUntypedString}.
+ *   <li><b>{@code numeric}/{@code decimal}</b>: {@code ofBigDecimal} when within PostgreSQL
+ *       precision/scale bounds and length cap, else {@code ofUntypedString}.
+ *   <li><b>All other types</b> ({@code bytea}, {@code json}, {@code jsonb}, {@code uuid}, {@code
+ *       date}, {@code time}, arrays, {@code USER-DEFINED}, unknown): {@code ofBytes} for Spanner
+ *       {@code BYTES} or custom {@code byte[]}; otherwise {@code ofUntypedString}.
+ * </ul>
  */
 public class PostgreSQLDMLGenerator implements IDMLGenerator {
 
   /** SQL fragment casting a bound UTC timestamp string to {@code timestamptz}. */
-  @VisibleForTesting static final String TIMESTAMPTZ_PLACEHOLDER = "?::timestamptz";
+  private static final String TIMESTAMPTZ_PLACEHOLDER = "?::timestamptz";
 
   /** PostgreSQL NUMERIC precision limits (digits before decimal <= 131072, scale <= 16383). */
   private static final int PG_NUMERIC_MAX_INTEGER_DIGITS = 131072;
 
   private static final int PG_NUMERIC_MAX_SCALE = 16383;
 
-  /** Upper bound on text length passed to {@link BigDecimal#BigDecimal(String)} to avoid DoS. */
-  private static final int MAX_BIG_DECIMAL_TEXT_LENGTH =
-      PG_NUMERIC_MAX_INTEGER_DIGITS + PG_NUMERIC_MAX_SCALE + 32;
+  /**
+   * Character length cap for Java {@link BigDecimal#BigDecimal(String)} parsing to prevent CPU DoS
+   * on huge digit strings. Longer values fall back to {@link
+   * PreparedStatementValue#ofUntypedString} so PostgreSQL's native parser handles them.
+   */
+  private static final int MAX_BIG_DECIMAL_TEXT_LENGTH = 2048;
 
-  private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
-
+  /** Matches parenthesized type modifiers such as {@code (255)} or {@code (10, 2)}. */
   private static final Pattern PAREN_MODIFIER = Pattern.compile("\\([^)]*\\)");
+
+  /** Matches runs of whitespace when normalizing PostgreSQL type names. */
   private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
+  /** Matches signed base-10 integer literals (for example {@code -42}, {@code +7}). */
   private static final Pattern INTEGER_LITERAL = Pattern.compile("[+-]?\\d+");
+
+  /** Matches fixed-point decimal literals (for example {@code 1.5}, {@code .5}, {@code 5.}). */
   private static final Pattern DECIMAL_LITERAL = Pattern.compile("[+-]?(\\d+\\.\\d*|\\.\\d+)");
+
+  /** Matches scientific-notation numeric literals (for example {@code 1.25E-10}). */
   private static final Pattern SCIENTIFIC_LITERAL =
       Pattern.compile("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)[eE][+-]?\\d+");
 
-  /** Character types bound via {@link PreparedStatementValue#ofString(String)}. */
-  private static final ImmutableSet<String> CHARACTER_TYPES =
-      ImmutableSet.of(
-          "varchar", "character varying", "char", "character", "bpchar", "text", "name", "citext");
+  /**
+   * Binding category for a PostgreSQL column type.
+   *
+   * <p>Recognizes both {@code information_schema.columns.data_type} names emitted by {@code
+   * PostgreSQLInformationSchemaScanner} and standard PostgreSQL aliases (such as {@code varchar},
+   * {@code int4}, {@code timestamptz}, {@code bool}) that may appear in tests.
+   */
+  @VisibleForTesting
+  enum PgColumnType {
+    CHARACTER,
+    TIMESTAMP,
+    BOOLEAN,
+    INTEGER,
+    FLOAT4,
+    FLOAT8,
+    DECIMAL,
+    OTHER;
 
-  /** Timestamp types written through {@link #TIMESTAMPTZ_PLACEHOLDER}. */
-  private static final ImmutableSet<String> TIMESTAMP_TYPES =
-      ImmutableSet.of(
-          "timestamp", "timestamp without time zone", "timestamp with time zone", "timestamptz");
+    static PgColumnType fromSourceType(@Nullable String rawPgType) {
+      String normalized = normalizeSourceType(rawPgType);
+      if (isTimestampName(normalized)) {
+        return TIMESTAMP;
+      }
+      switch (normalized) {
+        case "varchar":
+        case "character varying":
+        case "char":
+        case "character":
+        case "bpchar":
+        case "text":
+        case "name":
+          return CHARACTER;
+        case "boolean":
+        case "bool":
+          return BOOLEAN;
+        case "smallint":
+        case "int2":
+        case "integer":
+        case "int":
+        case "int4":
+        case "bigint":
+        case "int8":
+        case "smallserial":
+        case "serial":
+        case "bigserial":
+          return INTEGER;
+        case "real":
+        case "float4":
+          return FLOAT4;
+        case "double precision":
+        case "float8":
+          return FLOAT8;
+        case "numeric":
+        case "decimal":
+          return DECIMAL;
+        default:
+          // Includes bytea, json/jsonb, uuid, date/time, arrays, USER-DEFINED (enums/citext/
+          // domains), and unknown types. All bind untyped via Types.OTHER so PostgreSQL resolves
+          // the column's exact type and operators.
+          return OTHER;
+      }
+    }
 
-  private static final ImmutableSet<String> INTEGER_TYPES =
-      ImmutableSet.of(
-          "smallint",
-          "int2",
-          "integer",
-          "int",
-          "int4",
-          "bigint",
-          "int8",
-          "smallserial",
-          "serial",
-          "bigserial");
-
-  private static final ImmutableSet<String> FLOAT4_TYPES = ImmutableSet.of("real", "float4");
-
-  private static final ImmutableSet<String> FLOAT8_TYPES =
-      ImmutableSet.of("double precision", "float8");
-
-  private static final ImmutableSet<String> DECIMAL_TYPES = ImmutableSet.of("numeric", "decimal");
-
-  private static final ImmutableSet<String> BOOLEAN_TYPES = ImmutableSet.of("boolean", "bool");
+    private static boolean isTimestampName(String normalized) {
+      return "timestamp".equals(normalized)
+          || "timestamp without time zone".equals(normalized)
+          || "timestamp with time zone".equals(normalized)
+          || "timestamptz".equals(normalized);
+    }
+  }
 
   @Override
   public DMLGeneratorResponse getDMLStatement(DMLGeneratorRequest dmlGeneratorRequest) {
@@ -184,7 +253,8 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
             dmlGeneratorRequest.getSourceDbTimezoneOffset(),
             dmlGeneratorRequest.getCustomTransformationResponse(),
             PostgreSQLDMLGenerator::getMappedColumnBinding,
-            PostgreSQLDMLGenerator::getCustomValueBinding);
+            PostgreSQLDMLGenerator::getCustomValueBinding,
+            PostgreSQLDMLGenerator::getNullColumnBinding);
     if (pkColumnBindings == null || pkColumnBindings.isEmpty()) {
       throw new InvalidDMLGenerationException(
           String.format(
@@ -259,9 +329,9 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Builds {@code DELETE FROM "t" WHERE "pk1" = ? AND ...}. Nullable columns (for example non-PK
-   * columns included when the table has a generated primary key) emit {@code IS NULL} instead of
-   * {@code = ?} because {@code = NULL} never matches in SQL.
+   * Builds {@code DELETE FROM "t" WHERE "pk1" = ? AND ...}. Columns whose value is {@code NULL} in
+   * this record (for example non-PK columns included when the table has a generated primary key)
+   * emit {@code IS NULL} instead of {@code = ?} because {@code = NULL} never matches in SQL.
    */
   private static DMLGeneratorResponse getDeleteStatement(
       String tableName, Map<String, ColumnBinding> pkColumnBindings) {
@@ -269,7 +339,7 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     List<Object> params = new ArrayList<>(pkColumnBindings.size());
     for (Map.Entry<String, ColumnBinding> entry : pkColumnBindings.entrySet()) {
       ColumnBinding binding = entry.getValue();
-      if (isNullPlaceholderBinding(binding)) {
+      if (binding.isSqlNull()) {
         conditions.add(quoteIdentifier(entry.getKey()) + " IS NULL");
       } else {
         conditions.add(quoteIdentifier(entry.getKey()) + " = " + binding.getPlaceholderSql());
@@ -279,12 +349,6 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     String sql =
         "DELETE FROM " + quoteIdentifier(tableName) + " WHERE " + String.join(" AND ", conditions);
     return newResponse(sql, params);
-  }
-
-  private static boolean isNullPlaceholderBinding(ColumnBinding binding) {
-    return ColumnBinding.PLACEHOLDER.equals(binding.getPlaceholderSql())
-        && binding.getParams().size() == 1
-        && binding.getParams().get(0).isNull();
   }
 
   private static DMLGeneratorResponse newResponse(String sql, List<Object> params) {
@@ -314,7 +378,8 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
             dmlGeneratorRequest.getSourceDbTimezoneOffset(),
             dmlGeneratorRequest.getCustomTransformationResponse(),
             PostgreSQLDMLGenerator::getMappedColumnBinding,
-            PostgreSQLDMLGenerator::getCustomValueBinding);
+            PostgreSQLDMLGenerator::getCustomValueBinding,
+            PostgreSQLDMLGenerator::getNullColumnBinding);
     columnBindings.putAll(pkColumnBindings);
     return getUpsertStatement(sourceTable.name(), columnBindings, sourceTable.primaryKeyColumns());
   }
@@ -332,6 +397,8 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   /**
    * Quotes a PostgreSQL identifier with double quotes, escaping embedded double quotes by doubling
    * them.
+   *
+   * @throws NullPointerException if {@code identifier} is null
    */
   @VisibleForTesting
   static String quoteIdentifier(String identifier) {
@@ -340,8 +407,24 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   }
 
   /**
+   * Returns a SQL {@code NULL} binding whose placeholder matches the non-null placeholder of the
+   * PostgreSQL column so the generated SQL text stays stable for {@code pgjdbc} statement caching.
+   */
+  @VisibleForTesting
+  static ColumnBinding getNullColumnBinding(SourceColumn sourceColDef) {
+    PgColumnType pgType = PgColumnType.fromSourceType(sourceColDef.type());
+    if (pgType == PgColumnType.TIMESTAMP) {
+      return ColumnBinding.ofNull(TIMESTAMPTZ_PLACEHOLDER, Types.NULL);
+    }
+    return ColumnBinding.ofNull(Types.NULL);
+  }
+
+  /**
    * Maps a non-null Spanner column value to a {@link ColumnBinding} based on the Spanner column
-   * type and the PostgreSQL source column type.
+   * type and the PostgreSQL column type.
+   *
+   * @throws InvalidDMLGenerationException if the JSON value cannot be decoded or converted for the
+   *     column (error message contains column name and types only, never the row value)
    */
   @VisibleForTesting
   static ColumnBinding getMappedColumnBinding(
@@ -352,78 +435,85 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     Type colType = spannerColDef.type();
     String colName = spannerColDef.name();
     Type.Code code = colType.getCode();
-    String sourceType = normalizeSourceType(sourceColDef.type());
+    PgColumnType pgType = PgColumnType.fromSourceType(sourceColDef.type());
 
-    // Spanner BYTES values are Base64 encoded in the change stream. Bind raw bytes for bytea and
-    // non-character columns; for character columns, format as PostgreSQL hex bytea text (\x...) so
-    // INSERT and DELETE work symmetrically without text=bytea operator errors.
-    if (code == Type.Code.BYTES || code == Type.Code.PG_BYTEA) {
-      String base64 = valuesJson.getString(colName);
-      byte[] bytes = Base64.getDecoder().decode(base64);
-      if (CHARACTER_TYPES.contains(sourceType)) {
-        return ColumnBinding.of(PreparedStatementValue.ofString(toPostgresHexByteaText(bytes)));
+    try {
+      // Spanner BYTES values are Base64 encoded in the change stream. Bind raw bytes for bytea and
+      // non-character columns; for character columns, format as PostgreSQL hex bytea text (\x...)
+      // so INSERT and DELETE work symmetrically without text=bytea operator errors.
+      if (code == Type.Code.BYTES || code == Type.Code.PG_BYTEA) {
+        byte[] bytes = Base64.getDecoder().decode(valuesJson.getString(colName));
+        if (pgType == PgColumnType.CHARACTER) {
+          return ColumnBinding.of(PreparedStatementValue.ofString(toPostgresHexByteaText(bytes)));
+        }
+        return ColumnBinding.of(PreparedStatementValue.ofBytes(bytes));
       }
-      return ColumnBinding.of(PreparedStatementValue.ofBytes(bytes));
-    }
 
-    // Native PostgreSQL array columns (discovered as "<element>[]") require "{...}" literal syntax.
-    // Scalar text/varchar targets retain comma-joined formatting via getSpannerStringValue below.
-    if (sourceType.endsWith("[]") && (code == Type.Code.ARRAY || code == Type.Code.PG_ARRAY)) {
-      JSONArray array = valuesJson.getJSONArray(colName);
-      return ColumnBinding.of(
-          PreparedStatementValue.ofUnspecified(
-              formatPostgresArrayLiteral(array, colType.getArrayElementType())));
+      switch (pgType) {
+        case CHARACTER:
+          String charValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
+          return ColumnBinding.of(
+              PreparedStatementValue.ofString(DMLGeneratorUtils.removeNullBytes(charValue)));
+        case TIMESTAMP:
+          // Spanner timestamps are UTC. Casting via ?::timestamptz converts to the database session
+          // timezone for timestamp-without-tz columns (sourceDbTimezoneOffset is not applied).
+          String tsValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
+          return ColumnBinding.of(
+              TIMESTAMPTZ_PLACEHOLDER,
+              ImmutableList.of(
+                  PreparedStatementValue.ofUntypedString(
+                      DMLGeneratorUtils.removeNullBytes(tsValue))));
+        case BOOLEAN:
+          return ColumnBinding.of(getBooleanBindingValue(colType, valuesJson, colName));
+        case INTEGER:
+        case FLOAT4:
+        case FLOAT8:
+        case DECIMAL:
+          return ColumnBinding.of(getNumberBindingValue(colType, pgType, valuesJson, colName));
+        case OTHER:
+        default:
+          // Structured, temporal, binary-from-string, arrays (e.g. from Spanner STRING),
+          // USER-DEFINED (enums/domains), and unknown columns use Types.OTHER so pgjdbc sends OID
+          // UNSPECIFIED and PostgreSQL infers the type.
+          // TODO: Add PostgreSQL array literal formatting and ?::timestamptz[] casting when
+          // AssignShardIdFn supports Spanner ARRAY columns end-to-end.
+          String otherValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
+          return ColumnBinding.of(
+              PreparedStatementValue.ofUntypedString(
+                  DMLGeneratorUtils.removeNullBytes(otherValue)));
+      }
+    } catch (JSONException | NumberFormatException e) {
+      // Omit the cause because org.json's JSONException and NumberFormatException embed raw column
+      // values in their messages, which SourceWriterFn appends to DLQ error records.
+      throw new InvalidDMLGenerationException(
+          String.format(
+              "Failed to convert column %s (Spanner type %s, PostgreSQL type %s): %s",
+              sourceColDef.name(), colType, sourceColDef.type(), e.getClass().getSimpleName()));
+    } catch (IllegalArgumentException e) {
+      // Preserve cause/stack trace for non-value-bearing errors such as invalid Base64 decoding.
+      throw new InvalidDMLGenerationException(
+          String.format(
+              "Failed to convert column %s (Spanner type %s, PostgreSQL type %s): %s",
+              sourceColDef.name(), colType, sourceColDef.type(), e.getClass().getSimpleName()),
+          e);
     }
-
-    if (CHARACTER_TYPES.contains(sourceType)) {
-      String stringValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
-      return ColumnBinding.of(
-          PreparedStatementValue.ofString(DMLGeneratorUtils.removeNullBytes(stringValue)));
-    }
-
-    // Spanner timestamps are UTC. Casting via ?::timestamptz lets PostgreSQL convert to the
-    // session timezone for timestamp-without-tz columns (sourceDbTimezoneOffset is intentionally
-    // unused, matching prior PostgreSQL generator behavior).
-    if (TIMESTAMP_TYPES.contains(sourceType)) {
-      String stringValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
-      return ColumnBinding.of(
-          TIMESTAMPTZ_PLACEHOLDER,
-          ImmutableList.of(
-              PreparedStatementValue.ofUnspecified(
-                  DMLGeneratorUtils.removeNullBytes(stringValue))));
-    }
-
-    if (BOOLEAN_TYPES.contains(sourceType)) {
-      return ColumnBinding.of(getBooleanBindingValue(colType, valuesJson, colName));
-    }
-
-    if (isNumericType(sourceType)) {
-      return ColumnBinding.of(getNumericBindingValue(colType, sourceType, valuesJson, colName));
-    }
-
-    // All other PostgreSQL types (json, jsonb, uuid, date, time, timetz, bytea from non-BYTES,
-    // arrays from string, inet, xml, interval, money, enums, and unknown/default types) use
-    // Types.OTHER so pgjdbc sends OID UNSPECIFIED and PostgreSQL parses the bound value cleanly.
-    String stringValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
-    return ColumnBinding.of(
-        PreparedStatementValue.ofUnspecified(DMLGeneratorUtils.removeNullBytes(stringValue)));
   }
 
   /**
-   * Maps a custom transformation value for a PostgreSQL source column to a {@link ColumnBinding}.
-   * Dispatching is driven by the target PostgreSQL column type so {@code INSERT} and {@code DELETE}
-   * bind compatible OIDs. Values are always treated as raw data (never SQL) with no forced timezone
-   * casting.
+   * Maps a custom transformation output for a PostgreSQL column to a {@link ColumnBinding}.
+   * Dispatching follows the PostgreSQL column category so {@code INSERT} and {@code DELETE} bind
+   * compatible OIDs. Values are always bound as data (never SQL) without forced timezone casting.
    */
   @VisibleForTesting
   static ColumnBinding getCustomValueBinding(
       SourceColumn sourceColDef, @Nullable Object customValue) {
     if (customValue == null || JSONObject.NULL.equals(customValue)) {
-      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.NULL));
+      return ColumnBinding.ofNull(Types.NULL);
     }
-    String sourceType = normalizeSourceType(sourceColDef.type());
+    PgColumnType pgType = PgColumnType.fromSourceType(sourceColDef.type());
 
-    if (CHARACTER_TYPES.contains(sourceType)) {
+    // Character columns must always receive VARCHAR (never bytea/number/bool OIDs) so DELETE works.
+    if (pgType == PgColumnType.CHARACTER) {
       if (customValue instanceof byte[]) {
         return ColumnBinding.of(
             PreparedStatementValue.ofString(toPostgresHexByteaText((byte[]) customValue)));
@@ -433,25 +523,31 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
               DMLGeneratorUtils.removeNullBytes(customValue.toString())));
     }
 
+    // Raw byte[] targeting non-character columns binds directly via setBytes.
     if (customValue instanceof byte[]) {
       return ColumnBinding.of(PreparedStatementValue.ofBytes((byte[]) customValue));
     }
 
-    if (BOOLEAN_TYPES.contains(sourceType)) {
-      if (customValue instanceof Boolean) {
-        return ColumnBinding.of(PreparedStatementValue.ofBoolean((Boolean) customValue));
-      }
-      return ColumnBinding.of(toBooleanLiteralValue(customValue.toString()));
+    switch (pgType) {
+      case BOOLEAN:
+        if (customValue instanceof Boolean) {
+          return ColumnBinding.of(PreparedStatementValue.ofBoolean((Boolean) customValue));
+        }
+        return ColumnBinding.of(booleanTextToParam(customValue.toString()));
+      case INTEGER:
+      case FLOAT4:
+      case FLOAT8:
+      case DECIMAL:
+        return ColumnBinding.of(customNumberToParam(customValue, pgType));
+      case TIMESTAMP:
+      case OTHER:
+      default:
+        // Custom timestamp values use plain '?' without ::timestamptz so user-formatted values are
+        // not double-converted; structured/array/unknown types bind untyped via Types.OTHER.
+        return ColumnBinding.of(
+            PreparedStatementValue.ofUntypedString(
+                DMLGeneratorUtils.removeNullBytes(customValue.toString())));
     }
-
-    if (isNumericType(sourceType)) {
-      return ColumnBinding.of(toCustomNumericValue(customValue, sourceType));
-    }
-
-    // Structured, temporal, array, bytea-from-string, and unknown columns bind via Types.OTHER.
-    return ColumnBinding.of(
-        PreparedStatementValue.ofUnspecified(
-            DMLGeneratorUtils.removeNullBytes(customValue.toString())));
   }
 
   private static PreparedStatementValue getBooleanBindingValue(
@@ -460,11 +556,11 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     if (code == Type.Code.BOOL || code == Type.Code.PG_BOOL) {
       return PreparedStatementValue.ofBoolean(valuesJson.getBoolean(colName));
     }
-    String stringValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
-    return toBooleanLiteralValue(stringValue);
+    return booleanTextToParam(
+        DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName));
   }
 
-  private static PreparedStatementValue toBooleanLiteralValue(String value) {
+  private static PreparedStatementValue booleanTextToParam(String value) {
     String cleaned = DMLGeneratorUtils.removeNullBytes(value);
     String trimmed = cleaned.trim();
     if ("true".equalsIgnoreCase(trimmed)) {
@@ -473,230 +569,195 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     if ("false".equalsIgnoreCase(trimmed)) {
       return PreparedStatementValue.ofBoolean(false);
     }
-    // Delegate other valid PostgreSQL boolean inputs ("0", "1", "t", "f", "yes", "no") and invalid
-    // payloads to PostgreSQL's boolin via Types.OTHER rather than coercing to integer/numeric.
-    return PreparedStatementValue.ofUnspecified(cleaned);
+    // Delegate other PostgreSQL boolean literals ("0", "1", "t", "f", "yes", "no") and invalid
+    // inputs to PostgreSQL's boolin via Types.OTHER rather than binding as integer/numeric.
+    return PreparedStatementValue.ofUntypedString(cleaned);
   }
 
-  private static PreparedStatementValue getNumericBindingValue(
-      Type colType, String normalizedSourceType, JSONObject valuesJson, String colName) {
+  private static PreparedStatementValue getNumberBindingValue(
+      Type colType, PgColumnType pgType, JSONObject valuesJson, String colName) {
+    // Bind real (float4) untyped so PostgreSQL always resolves float4in/float4eq even when pgjdbc
+    // binaryTransfer is disabled (where setFloat falls back to OID float8).
+    if (pgType == PgColumnType.FLOAT4) {
+      String text = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
+      return PreparedStatementValue.ofUntypedString(DMLGeneratorUtils.removeNullBytes(text));
+    }
+
     Type.Code code = colType.getCode();
     if (DMLGeneratorUtils.isFloatOrNumeric(code)) {
       String nonFiniteText = DMLGeneratorUtils.getNonFiniteText(valuesJson, colName);
       if (nonFiniteText != null) {
-        return bindNonFiniteForNumeric(nonFiniteText, normalizedSourceType);
+        return nonFiniteToNumberParam(nonFiniteText, pgType);
+      }
+      Object raw = valuesJson.get(colName);
+      // Dispatch Double/Float directly so -0.0 keeps its sign bit (org.json parses -0.0 as Double
+      // and getBigDecimal would drop the sign) and numeric targets avoid new BigDecimal(double)
+      // binary expansion.
+      if (raw instanceof Double || raw instanceof Float) {
+        return floatingNumberToParam((Number) raw, pgType);
+      }
+      // Guard against O(N^2) BigDecimal parsing on oversized numeric strings before getBigDecimal.
+      if (raw instanceof String && ((String) raw).trim().length() > MAX_BIG_DECIMAL_TEXT_LENGTH) {
+        return PreparedStatementValue.ofUntypedString(
+            DMLGeneratorUtils.removeNullBytes((String) raw));
       }
       BigDecimal decimalValue = valuesJson.getBigDecimal(colName);
-      return bindBigDecimalForNumeric(decimalValue, normalizedSourceType);
+      String originalText =
+          (raw instanceof String) ? DMLGeneratorUtils.removeNullBytes((String) raw) : null;
+      return decimalToNumberParam(decimalValue, pgType, originalText);
     }
+
     if (code == Type.Code.INT64 || code == Type.Code.PG_INT8) {
+      // Spanner change streams serialize INT64 as JSON strings, while callers/tests may pass JSON
+      // numbers.
       Object raw = valuesJson.get(colName);
       if (raw instanceof Long || raw instanceof Integer || raw instanceof Short) {
-        return bindLongForNumeric(((Number) raw).longValue(), normalizedSourceType);
+        return longToNumberParam(((Number) raw).longValue(), pgType);
       }
-      String stringValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
-      try {
-        return bindLongForNumeric(Long.parseLong(stringValue.trim()), normalizedSourceType);
-      } catch (NumberFormatException e) {
-        // Fall through to generic numeric literal parsing below.
-      }
+      return numberTextToParam((raw instanceof String) ? (String) raw : raw.toString(), pgType);
     }
+
     String stringValue = DMLGeneratorUtils.getSpannerStringValue(colType, valuesJson, colName);
-    return toNumericLiteralValue(stringValue, normalizedSourceType);
+    return numberTextToParam(stringValue, pgType);
   }
 
-  private static PreparedStatementValue toCustomNumericValue(
-      Object customValue, String normalizedSourceType) {
+  private static PreparedStatementValue customNumberToParam(
+      Object customValue, PgColumnType pgType) {
+    // Bind real (float4) untyped so PostgreSQL always resolves float4 regardless of transfer mode.
+    if (pgType == PgColumnType.FLOAT4) {
+      return PreparedStatementValue.ofUntypedString(
+          DMLGeneratorUtils.removeNullBytes(customValue.toString()));
+    }
     if (customValue instanceof String) {
-      return toNumericLiteralValue((String) customValue, normalizedSourceType);
+      return numberTextToParam((String) customValue, pgType);
     }
     if (customValue instanceof Long
         || customValue instanceof Integer
         || customValue instanceof Short
         || customValue instanceof Byte) {
-      return bindLongForNumeric(((Number) customValue).longValue(), normalizedSourceType);
+      return longToNumberParam(((Number) customValue).longValue(), pgType);
     }
     if (customValue instanceof BigDecimal) {
-      return bindBigDecimalForNumeric((BigDecimal) customValue, normalizedSourceType);
+      return decimalToNumberParam((BigDecimal) customValue, pgType, null);
     }
     if (customValue instanceof BigInteger) {
-      return bindBigDecimalForNumeric(
-          new BigDecimal((BigInteger) customValue), normalizedSourceType);
+      return decimalToNumberParam(new BigDecimal((BigInteger) customValue), pgType, null);
     }
     if (customValue instanceof Double || customValue instanceof Float) {
-      return bindFloatingNumberForNumeric((Number) customValue, normalizedSourceType);
+      return floatingNumberToParam((Number) customValue, pgType);
     }
-    // Booleans or other arbitrary objects targeting numeric columns are never bound as OID BOOL
-    // (which has no implicit cast to numeric/int in PostgreSQL); bind via Types.OTHER.
-    return PreparedStatementValue.ofUnspecified(
+    // Booleans or other arbitrary objects targeting number columns must never bind as OID BOOL
+    // (which has no implicit cast to numeric/int in PostgreSQL); bind untyped via Types.OTHER.
+    return PreparedStatementValue.ofUntypedString(
         DMLGeneratorUtils.removeNullBytes(customValue.toString()));
   }
 
-  private static PreparedStatementValue bindLongForNumeric(
-      long value, String normalizedSourceType) {
-    if (FLOAT4_TYPES.contains(normalizedSourceType)) {
-      return PreparedStatementValue.ofFloat((float) value);
-    }
-    if (FLOAT8_TYPES.contains(normalizedSourceType)) {
+  private static PreparedStatementValue longToNumberParam(long value, PgColumnType pgType) {
+    if (pgType == PgColumnType.FLOAT8) {
       return PreparedStatementValue.ofDouble((double) value);
     }
-    // OID INT8 (20) works with int2/int4/int8 B-tree indexes and casts implicitly to numeric.
+    if (pgType == PgColumnType.DECIMAL) {
+      return PreparedStatementValue.ofBigDecimal(BigDecimal.valueOf(value));
+    }
+    // OID INT8 (20) uses int2/int4/int8 B-tree indexes on DELETE.
     return PreparedStatementValue.ofLong(value);
   }
 
-  private static PreparedStatementValue bindBigDecimalForNumeric(
-      BigDecimal decimalValue, String normalizedSourceType) {
-    if (FLOAT4_TYPES.contains(normalizedSourceType)) {
-      float f = decimalValue.floatValue();
-      // Reject silent overflow to Infinity or underflow to 0.0 for non-zero finite decimals.
-      if (Float.isFinite(f) && (f != 0.0f || decimalValue.signum() == 0)) {
-        return PreparedStatementValue.ofFloat(f);
-      }
-      return PreparedStatementValue.ofUnspecified(decimalValue.toString());
-    }
-    if (FLOAT8_TYPES.contains(normalizedSourceType)) {
+  private static PreparedStatementValue decimalToNumberParam(
+      BigDecimal decimalValue, PgColumnType pgType, @Nullable String originalText) {
+    if (pgType == PgColumnType.FLOAT8) {
       double d = decimalValue.doubleValue();
+      // Fall back to untyped binding on overflow to Infinity or underflow to 0.0 so PostgreSQL
+      // validates the range instead of silently corrupting the value.
       if (Double.isFinite(d) && (d != 0.0d || decimalValue.signum() == 0)) {
         return PreparedStatementValue.ofDouble(d);
       }
-      return PreparedStatementValue.ofUnspecified(decimalValue.toString());
+      return PreparedStatementValue.ofUntypedString(
+          originalText != null ? originalText : decimalValue.toString());
     }
-    if (INTEGER_TYPES.contains(normalizedSourceType)) {
+    if (pgType == PgColumnType.INTEGER) {
       try {
         return PreparedStatementValue.ofLong(decimalValue.longValueExact());
       } catch (ArithmeticException e) {
-        // Fractional or out-of-long-range values fall through to BigDecimal/Types.OTHER.
+        // Fractional or out-of-long-range values fall through to bounded BigDecimal so PostgreSQL
+        // performs assignment casting (for example 1.5 -> 2) or range validation.
       }
     }
     if (isWithinPostgresNumericBounds(decimalValue)) {
       return PreparedStatementValue.ofBigDecimal(decimalValue);
     }
-    return PreparedStatementValue.ofUnspecified(decimalValue.toString());
+    return PreparedStatementValue.ofUntypedString(
+        originalText != null ? originalText : decimalValue.toString());
   }
 
-  private static PreparedStatementValue bindFloatingNumberForNumeric(
-      Number value, String normalizedSourceType) {
-    if (FLOAT4_TYPES.contains(normalizedSourceType)) {
-      if (value instanceof Float) {
-        return PreparedStatementValue.ofFloat((Float) value);
-      }
-      double d = value.doubleValue();
-      if (!Double.isFinite(d)) {
-        return PreparedStatementValue.ofFloat((float) d);
-      }
-      float f = (float) d;
-      if (Float.isFinite(f) && (f != 0.0f || d == 0.0d)) {
-        return PreparedStatementValue.ofFloat(f);
-      }
-      return PreparedStatementValue.ofUnspecified(value.toString());
-    }
+  private static PreparedStatementValue floatingNumberToParam(Number value, PgColumnType pgType) {
+    // Widen Float via its decimal text so e.g. 1.1f becomes 1.1d instead of 1.100000023841858d.
     double d = (value instanceof Float) ? Double.parseDouble(value.toString()) : (Double) value;
     if (!Double.isFinite(d)) {
-      return bindNonFiniteForNumeric(value.toString(), normalizedSourceType);
+      return nonFiniteToNumberParam(value.toString(), pgType);
     }
-    if (FLOAT8_TYPES.contains(normalizedSourceType)) {
+    if (pgType == PgColumnType.FLOAT8) {
       return PreparedStatementValue.ofDouble(d);
     }
-    // Preserve decimal precision for numeric/decimal/integer columns.
-    return bindBigDecimalForNumeric(new BigDecimal(value.toString()), normalizedSourceType);
+    // Preserve exact decimal text for numeric/decimal/integer columns.
+    return decimalToNumberParam(new BigDecimal(value.toString()), pgType, value.toString());
   }
 
-  private static PreparedStatementValue bindNonFiniteForNumeric(
-      String nonFiniteText, String normalizedSourceType) {
-    if (FLOAT4_TYPES.contains(normalizedSourceType)) {
-      return PreparedStatementValue.ofFloat((float) parseNonFiniteDouble(nonFiniteText));
-    }
-    if (FLOAT8_TYPES.contains(normalizedSourceType)) {
+  private static PreparedStatementValue nonFiniteToNumberParam(
+      String nonFiniteText, PgColumnType pgType) {
+    if (pgType == PgColumnType.FLOAT8) {
       return PreparedStatementValue.ofDouble(parseNonFiniteDouble(nonFiniteText));
     }
-    // PostgreSQL numeric accepts 'NaN'/'Infinity'/'-Infinity' via Types.OTHER; integer columns
-    // cleanly reject them at execution time.
-    return PreparedStatementValue.ofUnspecified(nonFiniteText);
+    // Delegate non-finite literals for numeric (Infinity supported on PG 14+, NaN on all versions)
+    // and integer columns to PostgreSQL via Types.OTHER so the server accepts or rejects them.
+    return PreparedStatementValue.ofUntypedString(nonFiniteText);
   }
 
   /**
-   * Binds a string targeting a PostgreSQL numeric column. Integer literals for integer columns bind
-   * as {@link Long} (preserving B-tree index usage on {@code DELETE}); decimals and scientific
-   * notation bind with exact {@link BigDecimal} precision for {@code numeric}/{@code decimal} and
-   * checked {@link Float}/{@link Double} for {@code real}/{@code double precision} (preventing
-   * silent overflow or underflow). Any other string (including SQL injection payloads or huge digit
-   * strings) binds via {@link Types#OTHER} as data.
+   * Converts a string targeting a PostgreSQL number column into a {@link PreparedStatementValue}.
+   * Integer literals for integer columns bind as {@link Long}; decimals and scientific notation
+   * bind with exact {@link BigDecimal} precision for {@code numeric}/{@code decimal} and
+   * range-checked {@link Double} for {@code double precision}; {@code real} and any non-numeric,
+   * oversized, or out-of-bounds text bind via {@link Types#OTHER} as data.
    */
-  @VisibleForTesting
-  static PreparedStatementValue toNumericLiteralValue(String value, String normalizedSourceType) {
+  private static PreparedStatementValue numberTextToParam(String value, PgColumnType pgType) {
     String cleaned = DMLGeneratorUtils.removeNullBytes(value);
-    String trimmed = cleaned.trim();
+    PreparedStatementValue typed = tryParseNumber(cleaned.trim(), cleaned, pgType);
+    return typed != null ? typed : PreparedStatementValue.ofUntypedString(cleaned);
+  }
+
+  @Nullable
+  private static PreparedStatementValue tryParseNumber(
+      String trimmed, String cleaned, PgColumnType pgType) {
     if (trimmed.isEmpty()) {
-      return PreparedStatementValue.ofUnspecified(cleaned);
+      return null;
     }
-
     if (DMLGeneratorUtils.isNonFiniteLiteral(trimmed)) {
-      return bindNonFiniteForNumeric(trimmed, normalizedSourceType);
+      return nonFiniteToNumberParam(trimmed, pgType);
     }
-
-    // Fast integer path for integer columns to bind OID INT8 rather than NUMERIC.
-    if (INTEGER_TYPES.contains(normalizedSourceType)
-        && INTEGER_LITERAL.matcher(trimmed).matches()) {
-      try {
-        return PreparedStatementValue.ofLong(Long.parseLong(trimmed));
-      } catch (NumberFormatException e) {
-        // Out-of-long-range integer falls through to bounded BigDecimal/Types.OTHER below.
-      }
-    }
-
-    // Length pre-check guards against O(N^2) BigDecimal parsing DoS on huge digit strings.
     if (trimmed.length() > MAX_BIG_DECIMAL_TEXT_LENGTH) {
-      return PreparedStatementValue.ofUnspecified(cleaned);
+      return null;
     }
-
-    if (INTEGER_LITERAL.matcher(trimmed).matches()
-        || DECIMAL_LITERAL.matcher(trimmed).matches()
+    if (INTEGER_LITERAL.matcher(trimmed).matches()) {
+      if (pgType == PgColumnType.INTEGER) {
+        try {
+          return PreparedStatementValue.ofLong(Long.parseLong(trimmed));
+        } catch (NumberFormatException e) {
+          // Out-of-long-range integer falls through to BigDecimal bounds check below.
+        }
+      }
+      return decimalToNumberParam(new BigDecimal(trimmed), pgType, cleaned);
+    }
+    if (DECIMAL_LITERAL.matcher(trimmed).matches()
         || SCIENTIFIC_LITERAL.matcher(trimmed).matches()) {
-      if (FLOAT4_TYPES.contains(normalizedSourceType)) {
-        return parseCheckedFloat(trimmed, cleaned);
-      }
-      if (FLOAT8_TYPES.contains(normalizedSourceType)) {
-        return parseCheckedDouble(trimmed, cleaned);
-      }
       try {
-        return bindBigDecimalForNumeric(new BigDecimal(trimmed), normalizedSourceType);
-      } catch (NumberFormatException | ArithmeticException e) {
-        // Fall through to untyped string binding.
-      }
-      return PreparedStatementValue.ofUnspecified(cleaned);
-    }
-
-    return PreparedStatementValue.ofUnspecified(cleaned);
-  }
-
-  private static PreparedStatementValue parseCheckedFloat(String trimmed, String cleaned) {
-    float f = Float.parseFloat(trimmed);
-    // Avoid silently turning overflow into Infinity or underflow into 0.0.
-    if (Float.isFinite(f) && (f != 0.0f || !hasNonZeroMantissaDigit(trimmed))) {
-      return PreparedStatementValue.ofFloat(f);
-    }
-    return PreparedStatementValue.ofUnspecified(cleaned);
-  }
-
-  private static PreparedStatementValue parseCheckedDouble(String trimmed, String cleaned) {
-    double d = Double.parseDouble(trimmed);
-    if (Double.isFinite(d) && (d != 0.0d || !hasNonZeroMantissaDigit(trimmed))) {
-      return PreparedStatementValue.ofDouble(d);
-    }
-    return PreparedStatementValue.ofUnspecified(cleaned);
-  }
-
-  private static boolean hasNonZeroMantissaDigit(String numericLiteral) {
-    for (int i = 0; i < numericLiteral.length(); i++) {
-      char c = numericLiteral.charAt(i);
-      if (c == 'e' || c == 'E') {
-        break;
-      }
-      if (c >= '1' && c <= '9') {
-        return true;
+        return decimalToNumberParam(new BigDecimal(trimmed), pgType, cleaned);
+      } catch (NumberFormatException e) {
+        // Exponent overflow in BigDecimal(String) falls back to untyped binding.
+        return null;
       }
     }
-    return false;
+    return null;
   }
 
   private static boolean isWithinPostgresNumericBounds(BigDecimal bd) {
@@ -717,61 +778,23 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Formats a Spanner {@link JSONArray} as a PostgreSQL array literal ({@code {"a","b",NULL}}),
-   * Base64-decoding {@code BYTES}/{@code PG_BYTEA} elements to PostgreSQL hex bytea text, escaping
-   * backslashes and double quotes, and stripping NUL bytes.
+   * Formats bytes using PostgreSQL's default {@code bytea_output = hex} representation ({@code
+   * \x...}).
    */
-  private static String formatPostgresArrayLiteral(JSONArray array, @Nullable Type elementType) {
-    boolean isBytesElement =
-        elementType != null
-            && (elementType.getCode() == Type.Code.BYTES
-                || elementType.getCode() == Type.Code.PG_BYTEA);
-    StringBuilder sb = new StringBuilder("{");
-    for (int i = 0; i < array.length(); i++) {
-      if (i > 0) {
-        sb.append(',');
-      }
-      if (array.isNull(i)) {
-        sb.append("NULL");
-      } else {
-        String elem =
-            isBytesElement
-                ? toPostgresHexByteaText(Base64.getDecoder().decode(array.getString(i)))
-                : DMLGeneratorUtils.removeNullBytes(array.get(i).toString());
-        sb.append('"')
-            .append(StringUtils.replace(StringUtils.replace(elem, "\\", "\\\\"), "\"", "\\\""))
-            .append('"');
-      }
-    }
-    return sb.append('}').toString();
+  private static String toPostgresHexByteaText(byte[] bytes) {
+    return "\\x" + DMLGeneratorUtils.bytesToHex(bytes);
   }
 
   /**
-   * Formats bytes using PostgreSQL's canonical {@code bytea} hex representation ({@code \x...}).
+   * Normalizes a PostgreSQL column type string by stripping parenthesized modifiers, collapsing
+   * whitespace, preserving the {@code []} array suffix, and lowercasing.
    */
-  private static String toPostgresHexByteaText(byte[] bytes) {
-    StringBuilder sb = new StringBuilder(2 + bytes.length * 2);
-    sb.append("\\x");
-    for (byte b : bytes) {
-      sb.append(HEX_DIGITS[(b >>> 4) & 0xF]).append(HEX_DIGITS[b & 0xF]);
-    }
-    return sb.toString();
-  }
-
-  private static boolean isNumericType(String normalizedSourceType) {
-    return INTEGER_TYPES.contains(normalizedSourceType)
-        || FLOAT4_TYPES.contains(normalizedSourceType)
-        || FLOAT8_TYPES.contains(normalizedSourceType)
-        || DECIMAL_TYPES.contains(normalizedSourceType);
-  }
-
   @VisibleForTesting
-  static String normalizeSourceType(@Nullable String sourceType) {
-    if (sourceType == null) {
+  static String normalizeSourceType(@Nullable String pgType) {
+    if (pgType == null) {
       return "";
     }
-    String withoutModifiers = PAREN_MODIFIER.matcher(sourceType).replaceAll(" ");
-    // Collapse whitespace and trim; preserve "[]" suffix without preceding space.
+    String withoutModifiers = PAREN_MODIFIER.matcher(pgType).replaceAll(" ");
     String collapsed = WHITESPACE.matcher(withoutModifiers).replaceAll(" ").trim();
     return StringUtils.replace(collapsed, " []", "[]").toLowerCase(Locale.ROOT);
   }

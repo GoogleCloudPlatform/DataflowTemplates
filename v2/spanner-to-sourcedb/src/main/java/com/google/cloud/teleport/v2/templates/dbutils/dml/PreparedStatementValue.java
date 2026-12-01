@@ -16,30 +16,25 @@
 package com.google.cloud.teleport.v2.templates.dbutils.dml;
 
 import java.math.BigDecimal;
-import java.math.BigInteger;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Arrays;
 import java.util.Objects;
 import javax.annotation.Nullable;
 
 /**
- * A typed value to be bound to a {@link java.sql.PreparedStatement} placeholder.
+ * Immutable typed value to be bound to a {@link PreparedStatement} placeholder.
  *
- * <p>The value is always one of {@code String}, {@code byte[]}, {@code Boolean}, {@code
- * BigDecimal}, {@code Long}, {@code Float}, {@code Double}, or {@code null}. The {@link
- * #getSqlType() SQL type} is used both to bind {@code null} values via {@link
- * java.sql.PreparedStatement#setNull(int, int)} and to distinguish untyped string bindings ({@link
- * Types#OTHER}) needed by strictly typed JDBC drivers such as PostgreSQL.
+ * <p>The underlying value is one of {@code String}, {@code byte[]}, {@code Boolean}, {@code
+ * BigDecimal}, {@code Long}, {@code Double}, or {@code null}. Each factory pairs the value with its
+ * {@link Types} code, which drives {@link #bindTo(PreparedStatement, int)} and {@link
+ * PreparedStatement#setNull(int, int)}.
  */
 public final class PreparedStatementValue {
 
   @Nullable private final Object value;
   private final int sqlType;
-
-  private PreparedStatementValue(@Nullable Object value, int sqlType) {
-    this.value = value;
-    this.sqlType = sqlType;
-  }
 
   public static PreparedStatementValue ofString(@Nullable String value) {
     return value == null
@@ -48,14 +43,15 @@ public final class PreparedStatementValue {
   }
 
   /**
-   * Creates an untyped string binding ({@link Types#OTHER}).
+   * Returns an untyped string binding ({@link Types#OTHER}).
    *
-   * <p>Drivers such as PostgreSQL ({@code pgjdbc}) transmit {@link Types#OTHER} strings with
-   * unspecified OID ({@code 0}), allowing the database to parse the value according to the target
-   * column type (for example {@code json}, {@code jsonb}, {@code uuid}, {@code date}, {@code time},
-   * arrays, or enums) while keeping the value strictly out-of-band as a bound parameter.
+   * <p>Defined for {@code pgjdbc} (PostgreSQL), which transmits {@link Types#OTHER} strings with
+   * OID {@code UNSPECIFIED} ({@code 0}) so the PostgreSQL server parses the bound parameter using
+   * the target column's input function (for example {@code jsonb}, {@code uuid}, {@code date},
+   * {@code time}, {@code real}, arrays, or enums) without SQL concatenation. Other JDBC drivers may
+   * interpret {@link Types#OTHER} differently.
    */
-  public static PreparedStatementValue ofUnspecified(@Nullable String value) {
+  public static PreparedStatementValue ofUntypedString(@Nullable String value) {
     return value == null ? nullValue(Types.OTHER) : new PreparedStatementValue(value, Types.OTHER);
   }
 
@@ -83,10 +79,6 @@ public final class PreparedStatementValue {
         : new PreparedStatementValue(value, Types.BIGINT);
   }
 
-  public static PreparedStatementValue ofFloat(@Nullable Float value) {
-    return value == null ? nullValue(Types.REAL) : new PreparedStatementValue(value, Types.REAL);
-  }
-
   public static PreparedStatementValue ofDouble(@Nullable Double value) {
     return value == null
         ? nullValue(Types.DOUBLE)
@@ -97,49 +89,57 @@ public final class PreparedStatementValue {
     return new PreparedStatementValue(null, sqlType);
   }
 
-  /**
-   * Converts an arbitrary Java object (for example a value returned by a custom transformation) to
-   * a typed value, preserving its Java type where possible. Values are always treated as data,
-   * never as SQL. Dialect-specific generators that need target-column-aware binding (for example
-   * PostgreSQL {@code real}, {@code boolean}, or {@code jsonb}) should apply target-type rules
-   * before falling back to this method.
-   */
-  public static PreparedStatementValue fromObject(@Nullable Object value) {
-    if (value == null) {
-      return nullValue(Types.NULL);
-    }
-    if (value instanceof PreparedStatementValue) {
-      return (PreparedStatementValue) value;
-    }
-    if (value instanceof byte[]) {
-      return ofBytes((byte[]) value);
-    }
-    if (value instanceof Boolean) {
-      return ofBoolean((Boolean) value);
-    }
-    if (value instanceof BigDecimal) {
-      return ofBigDecimal((BigDecimal) value);
-    }
-    if (value instanceof Long
-        || value instanceof Integer
-        || value instanceof Short
-        || value instanceof Byte) {
-      return ofLong(((Number) value).longValue());
-    }
-    if (value instanceof BigInteger) {
-      return ofBigDecimal(new BigDecimal((BigInteger) value));
-    }
-    if (value instanceof Double || value instanceof Float) {
-      // Float is widened via its decimal text so that e.g. 1.1f stays 1.1 (not 1.100000023841858).
-      double d = (value instanceof Float) ? Double.parseDouble(value.toString()) : (Double) value;
-      return Double.isFinite(d) ? ofDouble(d) : ofString(value.toString());
-    }
-    return ofString(value.toString());
+  private PreparedStatementValue(@Nullable Object value, int sqlType) {
+    this.value = value;
+    this.sqlType = sqlType;
   }
 
   /**
-   * Returns the underlying parameter value ({@code null} for SQL {@code NULL}). For {@code byte[]}
-   * values, a defensive copy is returned so callers cannot mutate this instance.
+   * Binds this parameter to {@code pstmt} at 1-based position {@code paramIdx}.
+   *
+   * <p>Dispatches by {@link #getSqlType()} directly against the internal reference so {@code
+   * byte[]} parameters are not copied again during binding.
+   *
+   * @throws SQLException if the JDBC driver rejects the parameter binding
+   * @throws IllegalArgumentException if {@code sqlType} is not supported for a non-null value
+   */
+  public void bindTo(PreparedStatement pstmt, int paramIdx) throws SQLException {
+    if (value == null) {
+      pstmt.setNull(paramIdx, sqlType);
+      return;
+    }
+    switch (sqlType) {
+      case Types.VARCHAR:
+        pstmt.setString(paramIdx, (String) value);
+        break;
+      case Types.OTHER:
+        // pgjdbc sends OID UNSPECIFIED (0) so PostgreSQL infers the target column type.
+        pstmt.setObject(paramIdx, value, Types.OTHER);
+        break;
+      case Types.VARBINARY:
+        pstmt.setBytes(paramIdx, (byte[]) value);
+        break;
+      case Types.BOOLEAN:
+        pstmt.setBoolean(paramIdx, (Boolean) value);
+        break;
+      case Types.DECIMAL:
+        pstmt.setBigDecimal(paramIdx, (BigDecimal) value);
+        break;
+      case Types.BIGINT:
+        pstmt.setLong(paramIdx, (Long) value);
+        break;
+      case Types.DOUBLE:
+        pstmt.setDouble(paramIdx, (Double) value);
+        break;
+      default:
+        throw new IllegalArgumentException(
+            "Unsupported PreparedStatementValue SQL type: " + sqlType);
+    }
+  }
+
+  /**
+   * Returns the underlying parameter value ({@code null} for SQL {@code NULL}). Returns a defensive
+   * copy for {@code byte[]} values so callers cannot mutate this instance.
    */
   @Nullable
   public Object getValue() {
@@ -173,10 +173,30 @@ public final class PreparedStatementValue {
     return 31 * valueHash + sqlType;
   }
 
+  /** Returns a redacted representation containing SQL type and metadata without raw row data. */
   @Override
   public String toString() {
-    String valueStr =
-        value instanceof byte[] ? Arrays.toString((byte[]) value) : String.valueOf(value);
-    return "PreparedStatementValue{value=" + valueStr + ", sqlType=" + sqlType + "}";
+    if (value == null) {
+      return "PreparedStatementValue{sqlType=" + sqlType + ", value=null}";
+    }
+    if (value instanceof byte[]) {
+      return "PreparedStatementValue{sqlType="
+          + sqlType
+          + ", length="
+          + ((byte[]) value).length
+          + "}";
+    }
+    if (value instanceof String) {
+      return "PreparedStatementValue{sqlType="
+          + sqlType
+          + ", length="
+          + ((String) value).length()
+          + "}";
+    }
+    return "PreparedStatementValue{sqlType="
+        + sqlType
+        + ", type="
+        + value.getClass().getSimpleName()
+        + "}";
   }
 }

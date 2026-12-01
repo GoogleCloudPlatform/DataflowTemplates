@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.templates.source.postgres;
 
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -32,10 +33,12 @@ import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
 import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.cloud.teleport.v2.templates.changestream.TrimmedShardedDataChangeRecord;
 import com.google.cloud.teleport.v2.templates.dbutils.dml.ColumnBinding;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.DMLGeneratorUtils;
 import com.google.cloud.teleport.v2.templates.dbutils.dml.PreparedStatementValue;
 import com.google.cloud.teleport.v2.templates.exceptions.InvalidDMLGenerationException;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorRequest;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
+import com.google.cloud.teleport.v2.templates.source.postgres.PostgreSQLDMLGenerator.PgColumnType;
 import com.google.cloud.teleport.v2.templates.utils.SchemaUtils;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -46,21 +49,26 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.UUID;
+import javax.annotation.Nullable;
 import org.apache.beam.sdk.io.FileSystems;
 import org.apache.commons.io.IOUtils;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
+/** Unit tests for {@link PostgreSQLDMLGenerator}. */
 @RunWith(JUnit4.class)
 public final class PostgreSQLDMLGeneratorTest {
 
@@ -71,10 +79,10 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    JSONObject newValuesJson = new JSONObject("{\"FirstName\":\"kk\",\"LastName\":\"ll\"}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\"}");
+    JSONObject newValuesJson = new JSONObject().put("FirstName", "kk").put("LastName", "ll");
+    JSONObject keyValuesJson = new JSONObject().put("SingerId", "999");
 
-    DMLGeneratorResponse dmlGeneratorResponse =
+    DMLGeneratorResponse response =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
@@ -83,18 +91,18 @@ public final class PostgreSQLDMLGeneratorTest {
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    String sql = dmlGeneratorResponse.getDmlStatement();
-    BoundDml bound = BoundDml.of(dmlGeneratorResponse);
 
-    assertThat(sql).contains("\"FirstName\" = EXCLUDED.\"FirstName\"");
-    assertThat(sql).contains("\"LastName\" = EXCLUDED.\"LastName\"");
-    assertThat(sql).contains("ON CONFLICT (\"SingerId\") DO UPDATE SET");
-    assertThat(sql).doesNotContain("kk");
-    assertThat(sql).doesNotContain("ll");
-    assertThat(sql).doesNotContain("999");
-    assertThat(bound.value("FirstName")).isEqualTo("kk");
-    assertThat(bound.value("LastName")).isEqualTo("ll");
-    assertThat(bound.value("SingerId")).isEqualTo(999L);
+    assertThat(response.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\" (\"FirstName\",\"LastName\",\"SingerId\") VALUES (?,?,?)"
+                + " ON CONFLICT (\"SingerId\") DO UPDATE SET"
+                + " \"FirstName\" = EXCLUDED.\"FirstName\","
+                + "\"LastName\" = EXCLUDED.\"LastName\"");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofString("kk"),
+        PreparedStatementValue.ofString("ll"),
+        PreparedStatementValue.ofLong(999L));
   }
 
   @Test
@@ -104,10 +112,10 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    JSONObject newValuesJson = new JSONObject("{\"LastName\":null}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\",\"FirstName\":\"kk\"}");
+    JSONObject newValuesJson = new JSONObject().put("LastName", JSONObject.NULL);
+    JSONObject keyValuesJson = new JSONObject().put("SingerId", "999").put("FirstName", "kk");
 
-    DMLGeneratorResponse dmlGeneratorResponse =
+    DMLGeneratorResponse response =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
@@ -116,16 +124,13 @@ public final class PostgreSQLDMLGeneratorTest {
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    String sql = dmlGeneratorResponse.getDmlStatement();
-    BoundDml bound = BoundDml.of(dmlGeneratorResponse);
 
-    assertThat(sql).startsWith("DELETE FROM \"Singers\" WHERE ");
-    assertThat(sql).doesNotContain("kk");
-    assertThat(sql).doesNotContain("999");
-    assertThat(bound.placeholder("FirstName")).isEqualTo("?");
-    assertThat(bound.value("FirstName")).isEqualTo("kk");
-    assertThat(bound.placeholder("SingerId")).isEqualTo("?");
-    assertThat(bound.value("SingerId")).isEqualTo(999L);
+    assertThat(response.getDmlStatement())
+        .isEqualTo("DELETE FROM \"Singers\" WHERE \"SingerId\" = ? AND \"FirstName\" = ?");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofLong(999L),
+        PreparedStatementValue.ofString("kk"));
   }
 
   @Test
@@ -135,20 +140,20 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    JSONObject newValuesJson = new JSONObject("{\"FirstName\":\"kk\",\"LastName\":\"ll\"}");
-    JSONObject keyValuesJson = new JSONObject("{\"SomeRandomName\":\"999\"}");
+    JSONObject newValuesJson = new JSONObject().put("FirstName", "kk").put("LastName", "ll");
+    JSONObject keyValuesJson = new JSONObject().put("SomeRandomName", "999");
 
-    PostgreSQLDMLGenerator postgreSQLDMLGenerator = new PostgreSQLDMLGenerator();
     assertThrows(
         InvalidDMLGenerationException.class,
         () ->
-            postgreSQLDMLGenerator.getDMLStatement(
-                new DMLGeneratorRequest.Builder(
-                        "INSERT", "Singers", newValuesJson, keyValuesJson, "+00:00")
-                    .setSchemaMapper(schemaMapper)
-                    .setDdl(ddl)
-                    .setSourceSchema(sourceSchema)
-                    .build()));
+            new PostgreSQLDMLGenerator()
+                .getDMLStatement(
+                    new DMLGeneratorRequest.Builder(
+                            "INSERT", "Singers", newValuesJson, keyValuesJson, "+00:00")
+                        .setSchemaMapper(schemaMapper)
+                        .setDdl(ddl)
+                        .setSourceSchema(sourceSchema)
+                        .build()));
   }
 
   @Test
@@ -158,20 +163,20 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    JSONObject newValuesJson = new JSONObject("{\"FirstName\":\"kk\",\"LastName\":\"ll\"}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\"}");
+    JSONObject newValuesJson = new JSONObject().put("FirstName", "kk").put("LastName", "ll");
+    JSONObject keyValuesJson = new JSONObject().put("SingerId", "999");
 
-    PostgreSQLDMLGenerator postgreSQLDMLGenerator = new PostgreSQLDMLGenerator();
     assertThrows(
         InvalidDMLGenerationException.class,
         () ->
-            postgreSQLDMLGenerator.getDMLStatement(
-                new DMLGeneratorRequest.Builder(
-                        "INSERT", "Singers", newValuesJson, keyValuesJson, "+00:00")
-                    .setSchemaMapper(schemaMapper)
-                    .setDdl(ddl)
-                    .setSourceSchema(sourceSchema)
-                    .build()));
+            new PostgreSQLDMLGenerator()
+                .getDMLStatement(
+                    new DMLGeneratorRequest.Builder(
+                            "INSERT", "Singers", newValuesJson, keyValuesJson, "+00:00")
+                        .setSchemaMapper(schemaMapper)
+                        .setDdl(ddl)
+                        .setSourceSchema(sourceSchema)
+                        .build()));
   }
 
   @Test
@@ -204,7 +209,7 @@ public final class PostgreSQLDMLGeneratorTest {
             .create()
             .fromJson(record, TrimmedShardedDataChangeRecord.class);
 
-    DMLGeneratorResponse dmlGeneratorResponse =
+    DMLGeneratorResponse response =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
@@ -217,71 +222,83 @@ public final class PostgreSQLDMLGeneratorTest {
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    String sql = dmlGeneratorResponse.getDmlStatement();
-    BoundDml bound = BoundDml.of(dmlGeneratorResponse);
 
-    // No raw data values appear in the SQL text.
-    assertThat(sql).doesNotContain("aaaaaddd");
-    assertThat(sql).doesNotContain("<longtext_column>");
-    assertThat(sql).doesNotContain("2023-05-18");
-    assertThat(sql).doesNotContain("\\x616263");
+    // Verify exact column order, placeholders, ON CONFLICT, and all 27 EXCLUDED assignments.
+    // Note: the shared fixture maps enum_column to PostgreSQL text (not a PG enum type); real PG
+    // USER-DEFINED enum columns are verified in testInformationSchemaScannerDataTypesMatrix.
+    assertThat(response.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"sample_table\" ("
+                + "\"bigint_column\",\"binary_column\",\"blob_column\",\"bool_column\","
+                + "\"char_column\",\"date_column\",\"datetime_column\",\"decimal_column\","
+                + "\"double_column\",\"enum_column\",\"float_column\",\"longblob_column\","
+                + "\"longtext_column\",\"mediumblob_column\",\"mediumint_column\","
+                + "\"mediumtext_column\",\"set_column\",\"smallint_column\",\"text_column\","
+                + "\"time_column\",\"timestamp_column\",\"tinyblob_column\",\"tinyint_column\","
+                + "\"tinytext_column\",\"varbinary_column\",\"varchar_column\",\"year_column\","
+                + "\"id\") "
+                + "VALUES ("
+                + "?,?,?,?,?,?,?::timestamptz,?,?,?,?,?,?,?,?,?,?,?,?,?,?::timestamptz,"
+                + "?,?,?,?,?,?,?) "
+                + "ON CONFLICT (\"id\") DO UPDATE SET "
+                + "\"bigint_column\" = EXCLUDED.\"bigint_column\","
+                + "\"binary_column\" = EXCLUDED.\"binary_column\","
+                + "\"blob_column\" = EXCLUDED.\"blob_column\","
+                + "\"bool_column\" = EXCLUDED.\"bool_column\","
+                + "\"char_column\" = EXCLUDED.\"char_column\","
+                + "\"date_column\" = EXCLUDED.\"date_column\","
+                + "\"datetime_column\" = EXCLUDED.\"datetime_column\","
+                + "\"decimal_column\" = EXCLUDED.\"decimal_column\","
+                + "\"double_column\" = EXCLUDED.\"double_column\","
+                + "\"enum_column\" = EXCLUDED.\"enum_column\","
+                + "\"float_column\" = EXCLUDED.\"float_column\","
+                + "\"longblob_column\" = EXCLUDED.\"longblob_column\","
+                + "\"longtext_column\" = EXCLUDED.\"longtext_column\","
+                + "\"mediumblob_column\" = EXCLUDED.\"mediumblob_column\","
+                + "\"mediumint_column\" = EXCLUDED.\"mediumint_column\","
+                + "\"mediumtext_column\" = EXCLUDED.\"mediumtext_column\","
+                + "\"set_column\" = EXCLUDED.\"set_column\","
+                + "\"smallint_column\" = EXCLUDED.\"smallint_column\","
+                + "\"text_column\" = EXCLUDED.\"text_column\","
+                + "\"time_column\" = EXCLUDED.\"time_column\","
+                + "\"timestamp_column\" = EXCLUDED.\"timestamp_column\","
+                + "\"tinyblob_column\" = EXCLUDED.\"tinyblob_column\","
+                + "\"tinyint_column\" = EXCLUDED.\"tinyint_column\","
+                + "\"tinytext_column\" = EXCLUDED.\"tinytext_column\","
+                + "\"varbinary_column\" = EXCLUDED.\"varbinary_column\","
+                + "\"varchar_column\" = EXCLUDED.\"varchar_column\","
+                + "\"year_column\" = EXCLUDED.\"year_column\"");
 
-    // Numeric & boolean columns (integer targets always bind as Long to keep PG B-tree indexes;
-    // real binds as Float; double precision binds as Double; numeric binds as BigDecimal).
-    assertThat(bound.value("id")).isEqualTo(12L);
-    assertThat(bound.value("mediumint_column")).isEqualTo(333L);
-    assertThat(bound.value("tinyint_column")).isEqualTo(1L);
-    assertThat(bound.value("smallint_column")).isEqualTo(22L);
-    assertThat(bound.value("bigint_column")).isEqualTo(4444L);
-    assertThat(bound.value("year_column")).isEqualTo(2023L);
-    assertThat(bound.param("float_column")).isEqualTo(PreparedStatementValue.ofFloat(4.2f));
-    assertThat(bound.param("double_column")).isEqualTo(PreparedStatementValue.ofDouble(42.42));
-    assertThat(bound.decimal("decimal_column")).isEqualTo(new BigDecimal("444.222"));
-    assertThat(bound.value("bool_column")).isEqualTo(false);
-
-    // Bytea columns (Base64 decoded).
-    assertThat(bound.bytes("tinyblob_column")).isEqualTo(base64("YWJj"));
-    assertThat(bound.bytes("binary_column")).isEqualTo(base64("YWJjbGFyZ2U="));
-    assertThat(bound.bytes("mediumblob_column")).isEqualTo(base64("YWJjbGFyZ2U="));
-    assertThat(bound.bytes("varbinary_column")).isEqualTo(base64("YWJjbGFyZ2U="));
-    assertThat(bound.bytes("longblob_column")).isEqualTo(base64("YWJsb25nYmxvYmM="));
-    assertThat(bound.bytes("blob_column")).isEqualTo(base64("YWJiaWdj"));
-
-    // Character & scalar-mapped string-array columns.
-    assertThat(bound.param("varchar_column")).isEqualTo(PreparedStatementValue.ofString("abc"));
-    assertThat(bound.param("text_column")).isEqualTo(PreparedStatementValue.ofString("aaaaaddd"));
-    assertThat(bound.param("char_column")).isEqualTo(PreparedStatementValue.ofString("<char_c"));
-    assertThat(bound.param("enum_column")).isEqualTo(PreparedStatementValue.ofString("1"));
-    assertThat(bound.param("tinytext_column"))
-        .isEqualTo(PreparedStatementValue.ofString("<tinytext_column>"));
-    assertThat(bound.param("mediumtext_column"))
-        .isEqualTo(PreparedStatementValue.ofString("<mediumtext_column>"));
-    assertThat(bound.param("longtext_column"))
-        .isEqualTo(PreparedStatementValue.ofString("<longtext_column>"));
-    assertThat(bound.param("set_column")).isEqualTo(PreparedStatementValue.ofString("1,2"));
-
-    // Temporal columns (Types.OTHER for date/time; ?::timestamptz for timestamp/datetime).
-    assertThat(bound.placeholder("date_column")).isEqualTo("?");
-    assertThat(bound.param("date_column"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("2023-05-18"));
-    assertThat(bound.placeholder("time_column")).isEqualTo("?");
-    assertThat(bound.param("time_column"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("10:10:10"));
-    assertThat(bound.placeholder("datetime_column")).isEqualTo("?::timestamptz");
-    assertThat(bound.param("datetime_column"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("2023-05-18T12:01:13.088397258Z"));
-    assertThat(bound.placeholder("timestamp_column")).isEqualTo("?::timestamptz");
-    assertThat(bound.param("timestamp_column"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("2023-05-18T12:01:13.088397258Z"));
-
-    // ON CONFLICT DO UPDATE SET references EXCLUDED.
-    assertThat(sql).contains("\"mediumint_column\" = EXCLUDED.\"mediumint_column\"");
-    assertThat(sql).contains("\"tinyblob_column\" = EXCLUDED.\"tinyblob_column\"");
-    assertThat(sql).contains("\"datetime_column\" = EXCLUDED.\"datetime_column\"");
-    assertThat(sql).contains("\"float_column\" = EXCLUDED.\"float_column\"");
-    assertThat(sql).contains("\"decimal_column\" = EXCLUDED.\"decimal_column\"");
-    assertThat(sql).contains("\"bool_column\" = EXCLUDED.\"bool_column\"");
-    assertThat(sql).contains("\"char_column\" = EXCLUDED.\"char_column\"");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofLong(4444L),
+        PreparedStatementValue.ofBytes(decodeBase64("YWJjbGFyZ2U=")),
+        PreparedStatementValue.ofBytes(decodeBase64("YWJiaWdj")),
+        PreparedStatementValue.ofBoolean(false),
+        PreparedStatementValue.ofString("<char_c"),
+        PreparedStatementValue.ofUntypedString("2023-05-18"),
+        PreparedStatementValue.ofUntypedString("2023-05-18T12:01:13.088397258Z"),
+        PreparedStatementValue.ofBigDecimal(new BigDecimal("444.222")),
+        PreparedStatementValue.ofDouble(42.42),
+        PreparedStatementValue.ofString("1"),
+        PreparedStatementValue.ofUntypedString("4.2"),
+        PreparedStatementValue.ofBytes(decodeBase64("YWJsb25nYmxvYmM=")),
+        PreparedStatementValue.ofString("<longtext_column>"),
+        PreparedStatementValue.ofBytes(decodeBase64("YWJjbGFyZ2U=")),
+        PreparedStatementValue.ofLong(333L),
+        PreparedStatementValue.ofString("<mediumtext_column>"),
+        PreparedStatementValue.ofString("1,2"),
+        PreparedStatementValue.ofLong(22L),
+        PreparedStatementValue.ofString("aaaaaddd"),
+        PreparedStatementValue.ofUntypedString("10:10:10"),
+        PreparedStatementValue.ofUntypedString("2023-05-18T12:01:13.088397258Z"),
+        PreparedStatementValue.ofBytes(decodeBase64("YWJj")),
+        PreparedStatementValue.ofLong(1L),
+        PreparedStatementValue.ofString("<tinytext_column>"),
+        PreparedStatementValue.ofBytes(decodeBase64("YWJjbGFyZ2U=")),
+        PreparedStatementValue.ofString("abc"),
+        PreparedStatementValue.ofLong(2023L),
+        PreparedStatementValue.ofLong(12L));
   }
 
   @Test
@@ -336,111 +353,113 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    PostgreSQLDMLGenerator generator = new PostgreSQLDMLGenerator();
     assertThrows(
         InvalidDMLGenerationException.class,
         () ->
-            generator.getDMLStatement(
-                new DMLGeneratorRequest.Builder(
-                        "REPLACE",
-                        "Singers",
-                        new JSONObject("{\"FirstName\":\"a\"}"),
-                        new JSONObject("{\"SingerId\":\"1\"}"),
-                        "+00:00")
-                    .setSchemaMapper(schemaMapper)
-                    .setDdl(ddl)
-                    .setSourceSchema(sourceSchema)
-                    .build()));
+            new PostgreSQLDMLGenerator()
+                .getDMLStatement(
+                    new DMLGeneratorRequest.Builder(
+                            "REPLACE",
+                            "Singers",
+                            new JSONObject().put("FirstName", "a"),
+                            new JSONObject().put("SingerId", "1"),
+                            "+00:00")
+                        .setSchemaMapper(schemaMapper)
+                        .setDdl(ddl)
+                        .setSourceSchema(sourceSchema)
+                        .build()));
   }
 
   @Test
-  public void testBytesAndStringBindings() {
-    // Spanner BYTES -> bytea binds decoded bytes directly as byte[].
-    assertThat(bindValue(Type.bytes(), "bytea", "{\"c\":\"SGVsbG8=\"}"))
+  public void testBytesAndCharacterBindings() {
+    // Spanner BYTES -> bytea binds decoded bytes directly.
+    assertThat(bindValue(Type.bytes(), "bytea", "SGVsbG8="))
         .isEqualTo(PreparedStatementValue.ofBytes("Hello".getBytes(StandardCharsets.UTF_8)));
-    assertThat(bindValue(Type.pgBytea(), "bytea", "{\"c\":\"\"}"))
+    assertThat(bindValue(Type.pgBytea(), "bytea", ""))
         .isEqualTo(PreparedStatementValue.ofBytes(new byte[0]));
-    // Null bytes inside bytea are preserved.
-    assertThat(bindValue(Type.bytes(), "bytea", "{\"c\":\"AA==\"}"))
+    // NUL bytes inside bytea are preserved.
+    assertThat(bindValue(Type.bytes(), "bytea", "AA=="))
         .isEqualTo(PreparedStatementValue.ofBytes(new byte[] {0}));
-    // Invalid Base64 fails fast.
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> bindValue(Type.bytes(), "bytea", "{\"c\":\"invalid-base64!\"}"));
 
-    // Spanner BYTES -> character column binds PostgreSQL hex bytea text (\x...) as VARCHAR so both
-    // INSERT and DELETE work without text=bytea operator errors (including negative signed bytes).
-    assertThat(bindValue(Type.bytes(), "text", "{\"c\":\"YWJj\"}"))
+    // Spanner BYTES -> character column formats PostgreSQL hex bytea text (\x...) as VARCHAR.
+    assertThat(bindValue(Type.bytes(), "text", "YWJj"))
         .isEqualTo(PreparedStatementValue.ofString("\\x616263"));
-    assertThat(bindValue(Type.pgBytea(), "varchar", "{\"c\":\"\"}"))
+    assertThat(bindValue(Type.pgBytea(), "character varying", ""))
         .isEqualTo(PreparedStatementValue.ofString("\\x"));
     String highBytesBase64 =
         Base64.getEncoder().encodeToString(new byte[] {(byte) 0xFF, (byte) 0x80, 0x00});
-    assertThat(bindValue(Type.bytes(), "text", "{\"c\":\"" + highBytesBase64 + "\"}"))
+    assertThat(bindValue(Type.bytes(), "text", highBytesBase64))
         .isEqualTo(PreparedStatementValue.ofString("\\xff8000"));
 
     // Spanner STRING -> text binds raw value (single quotes unescaped, NUL stripped).
-    assertThat(bindValue(Type.string(), "text", "{\"c\":\"it's a\\u0000 string\"}"))
+    assertThat(bindValue(Type.string(), "text", "it's a\u0000 string"))
         .isEqualTo(PreparedStatementValue.ofString("it's a string"));
 
-    // Spanner STRING -> bytea binds as Types.OTHER so PostgreSQL parses bytea text safely.
-    assertThat(bindValue(Type.string(), "bytea", "{\"c\":\"\\\\x48656c6c6f\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("\\x48656c6c6f"));
+    // Spanner NUMERIC -> text preserves exact decimal string form (never reformatted to 1E-7).
+    assertThat(bindValue(Type.numeric(), "text", "0.0000001"))
+        .isEqualTo(PreparedStatementValue.ofString("0.0000001"));
+    assertThat(bindValue(Type.pgNumeric(), "character varying", "0.0000001"))
+        .isEqualTo(PreparedStatementValue.ofString("0.0000001"));
+
+    // Spanner STRING -> bytea binds untyped via Types.OTHER so PostgreSQL parses bytea text.
+    assertThat(bindValue(Type.string(), "bytea", "\\x48656c6c6f"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("\\x48656c6c6f"));
   }
 
   @Test
-  public void testStructuredTemporalAndArrayBindings() {
-    assertThat(bindValue(Type.string(), "uuid", "{\"c\":\"123e4567-e89b-12d3-a456-426614174000\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("123e4567-e89b-12d3-a456-426614174000"));
-    assertThat(bindValue(Type.uuid(), "uuid", "{\"c\":\"123e4567-e89b-12d3-a456-426614174000\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("123e4567-e89b-12d3-a456-426614174000"));
-    assertThat(bindValue(Type.pgUuid(), "uuid", "{\"c\":\"123e4567-e89b-12d3-a456-426614174000\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("123e4567-e89b-12d3-a456-426614174000"));
-    assertThat(bindValue(Type.string(), "jsonb", "{\"c\":\"{\\\"a\\\": 1}\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"a\": 1}"));
-    assertThat(bindValue(Type.json(), "json", "{\"c\":\"{\\\"k\\\": \\\"v\\\"}\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"k\": \"v\"}"));
-    assertThat(bindValue(Type.pgJsonb(), "jsonb", "{\"c\":\"{\\\"k\\\": \\\"v\\\"}\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"k\": \"v\"}"));
-    assertThat(bindValue(Type.date(), "date", "{\"c\":\"2012-09-17\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("2012-09-17"));
-    assertThat(bindValue(Type.pgDate(), "date", "{\"c\":\"2012-09-17\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("2012-09-17"));
-    assertThat(bindValue(Type.string(), "time without time zone", "{\"c\":\"10:10:10\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("10:10:10"));
-    assertThat(bindValue(Type.string(), "timetz", "{\"c\":\"10:10:10+00\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("10:10:10+00"));
+  public void testConversionFailure_wrapsWithColumnNameAndTypesWithoutRawValue() {
+    String badSecretBase64 = "invalid-secret-base64!";
+    InvalidDMLGenerationException bytesEx =
+        assertThrows(
+            InvalidDMLGenerationException.class,
+            () -> bindValue(Type.bytes(), "bytea", badSecretBase64));
+    // Non-value-bearing IllegalArgumentException preserves cause/stack trace without leaking value.
+    assertThat(bytesEx.getCause()).isInstanceOf(IllegalArgumentException.class);
+    assertThat(bytesEx.getMessage()).contains("test_col");
+    assertThat(bytesEx.getMessage()).contains("bytea");
+    assertThat(bytesEx.getMessage()).contains("IllegalArgumentException");
+    assertThat(bytesEx.getMessage()).doesNotContain(badSecretBase64);
+    assertThat(bytesEx.getCause().getMessage()).doesNotContain(badSecretBase64);
 
-    // Native PostgreSQL array columns format valid "{...}" literals with proper escaping and NULLs.
-    assertThat(
-            bindValue(
-                Type.array(Type.string()),
-                "text[]",
-                "{\"c\":[\"a,b\",\"say \\\"hi\\\"\",\"back\\\\slash\",null,\"x\\u0000y\"]}"))
-        .isEqualTo(
-            PreparedStatementValue.ofUnspecified(
-                "{\"a,b\",\"say \\\"hi\\\"\",\"back\\\\slash\",NULL,\"xy\"}"));
-    assertThat(bindValue(Type.array(Type.int64()), "bigint[]", "{\"c\":[\"1\",2,null]}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"1\",\"2\",NULL}"));
-    assertThat(bindValue(Type.pgArray(Type.pgText()), "character varying[]", "{\"c\":[\"x\"]}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"x\"}"));
-    assertThat(bindValue(Type.pgArray(Type.pgInt8()), "integer[]", "{\"c\":[10,20]}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"10\",\"20\"}"));
-    // ARRAY<BYTES> / PG_ARRAY<PG_BYTEA> -> bytea[] Base64-decodes each element into hex bytea.
-    assertThat(bindValue(Type.array(Type.bytes()), "bytea[]", "{\"c\":[\"SGVsbG8=\",null,\"\"]}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"\\\\x48656c6c6f\",NULL,\"\\\\x\"}"));
-    assertThat(bindValue(Type.pgArray(Type.pgBytea()), "bytea[]", "{\"c\":[\"YWJj\"]}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"\\\\x616263\"}"));
-    // Empty array and string literal "NULL" (distinct from SQL NULL element).
-    assertThat(bindValue(Type.array(Type.string()), "text[]", "{\"c\":[]}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{}"));
-    assertThat(bindValue(Type.array(Type.string()), "text[]", "{\"c\":[\"NULL\",null]}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"NULL\",NULL}"));
-    // Scalar text target still receives comma-joined string for backward compatibility.
-    assertThat(bindValue(Type.array(Type.string()), "text", "{\"c\":[\"1\",\"2\"]}"))
-        .isEqualTo(PreparedStatementValue.ofString("1,2"));
+    // Wrong JSON type (JSONException) wraps into permanent InvalidDMLGenerationException without
+    // attaching org.json's cause (which embeds the raw row value in its message).
+    InvalidDMLGenerationException jsonEx =
+        assertThrows(
+            InvalidDMLGenerationException.class,
+            () -> bindValue(Type.bool(), "boolean", "secret-not-a-json-bool"));
+    assertThat(jsonEx.getCause()).isNull();
+    assertThat(jsonEx.getMessage()).contains("test_col");
+    assertThat(jsonEx.getMessage()).contains("JSONException");
+    assertThat(jsonEx.getMessage()).doesNotContain("secret-not-a-json-bool");
+  }
 
-    // Timestamp & timestamptz use ?::timestamptz placeholder and Types.OTHER parameter.
+  @Test
+  public void testStructuredAndTemporalBindings() {
+    String uuid = "123e4567-e89b-12d3-a456-426614174000";
+    assertThat(bindValue(Type.string(), "uuid", uuid))
+        .isEqualTo(PreparedStatementValue.ofUntypedString(uuid));
+    assertThat(bindValue(Type.uuid(), "uuid", uuid))
+        .isEqualTo(PreparedStatementValue.ofUntypedString(uuid));
+    assertThat(bindValue(Type.pgUuid(), "uuid", uuid))
+        .isEqualTo(PreparedStatementValue.ofUntypedString(uuid));
+    assertThat(bindValue(Type.string(), "jsonb", "{\"a\": 1}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"a\": 1}"));
+    assertThat(bindValue(Type.json(), "json", "{\"k\": \"v\"}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"k\": \"v\"}"));
+    assertThat(bindValue(Type.pgJsonb(), "jsonb", "{\"k\": \"v\"}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"k\": \"v\"}"));
+    assertThat(bindValue(Type.date(), "date", "2012-09-17"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("2012-09-17"));
+    assertThat(bindValue(Type.pgDate(), "date", "2012-09-17"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("2012-09-17"));
+    assertThat(bindValue(Type.string(), "time without time zone", "10:10:10"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("10:10:10"));
+    assertThat(bindValue(Type.string(), "time with time zone", "10:10:10+00"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("10:10:10+00"));
+  }
+
+  @Test
+  public void testTimestampScalarAndNullBindingsStabilizePlaceholder() {
     for (Type spannerTsType :
         new Type[] {Type.timestamp(), Type.pgTimestamptz(), Type.pgCommitTimestamp()}) {
       for (String tsType :
@@ -451,118 +470,201 @@ public final class PostgreSQLDMLGeneratorTest {
             "timestamptz",
             "TIMESTAMP(6) WITH TIME ZONE"
           }) {
-        ColumnBinding binding =
-            bind(spannerTsType, tsType, "{\"c\":\"2023-05-18T12:01:13.088397258Z\"}");
-        assertThat(binding.getPlaceholderSql()).isEqualTo("?::timestamptz");
-        assertThat(binding.getParams())
+        ColumnBinding nonNull = bind(spannerTsType, tsType, "2023-05-18T12:01:13.088397258Z");
+        assertThat(nonNull.getPlaceholderSql()).isEqualTo("?::timestamptz");
+        assertThat(nonNull.getParams())
             .containsExactly(
-                PreparedStatementValue.ofUnspecified("2023-05-18T12:01:13.088397258Z"));
+                PreparedStatementValue.ofUntypedString("2023-05-18T12:01:13.088397258Z"));
+
+        // Null timestamps reuse ?::timestamptz so pgjdbc sees one stable SQL statement per table.
+        ColumnBinding nullBinding =
+            PostgreSQLDMLGenerator.getNullColumnBinding(srcCol("ts", tsType));
+        assertThat(nullBinding.getPlaceholderSql()).isEqualTo("?::timestamptz");
+        assertThat(nullBinding.isSqlNull()).isTrue();
+        assertThat(nullBinding.getParams())
+            .containsExactly(PreparedStatementValue.nullValue(Types.NULL));
       }
     }
   }
 
   @Test
-  public void testBooleanAndNumericCrossTypeSafety() {
-    // Boolean target: BOOL -> ofBoolean; INT64 / STRING "0"/"1" -> ofUnspecified (never
-    // int8/numeric
-    // OID, which PostgreSQL rejects for boolean columns).
-    assertThat(bindValue(Type.bool(), "boolean", "{\"c\":true}"))
-        .isEqualTo(PreparedStatementValue.ofBoolean(true));
-    assertThat(bindValue(Type.pgBool(), "bool", "{\"c\":false}"))
-        .isEqualTo(PreparedStatementValue.ofBoolean(false));
-    assertThat(bindValue(Type.string(), "boolean", "{\"c\":\"TRUE\"}"))
-        .isEqualTo(PreparedStatementValue.ofBoolean(true));
-    assertThat(bindValue(Type.string(), "boolean", "{\"c\":\"1\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1"));
-    assertThat(bindValue(Type.int64(), "boolean", "{\"c\":\"0\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("0"));
+  public void testReachableArrayTargetAndScalarArrayBindings() {
+    // Spanner STRING mapped to a PostgreSQL array column (reachable through AssignShardIdFn)
+    // forwards untyped text via Types.OTHER so PostgreSQL parses the array literal.
+    assertThat(bindValue(Type.string(), "text[]", "{\"a\",\"b\"}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"a\",\"b\"}"));
+    assertThat(bindValue(Type.string(), "timestamp without time zone[]", "{\"2023-05-18\"}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"2023-05-18\"}"));
+    assertThat(bindValue(Type.string(), "ARRAY", "{1,2}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{1,2}"));
+    assertThat(bindValue(Type.string(), "text[]", "{\"x\u0000y\"}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"xy\"}"));
 
-    // Numeric target: BOOL or "true" must NEVER bind as OID BOOL (no cast bool -> int/numeric).
-    assertThat(bindValue(Type.bool(), "integer", "{\"c\":true}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("true"));
-    assertThat(bindValue(Type.string(), "numeric", "{\"c\":\"false\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("false"));
-
-    // JSON numbers (not just strings) work for INT64 / PG_INT8.
-    assertThat(bindValue(Type.int64(), "bigint", "{\"c\":42}"))
-        .isEqualTo(PreparedStatementValue.ofLong(42L));
-    assertThat(bindValue(Type.pgInt8(), "integer", "{\"c\":99}"))
-        .isEqualTo(PreparedStatementValue.ofLong(99L));
+    // Scalar text target retains comma-joined string formatting for ARRAY<STRING>.
+    assertThat(bindValue(Type.array(Type.string()), "text", new JSONArray(List.of("1", "2"))))
+        .isEqualTo(PreparedStatementValue.ofString("1,2"));
   }
 
   @Test
-  public void testNumericScientificNotationBoundsOverflowUnderflowAndNonFinite() {
-    // Integer targets bind integer strings (including exact-integer decimals/scientific notation)
-    // as Long (OID INT8) to preserve PostgreSQL PK indexes; fractional strings bind as BigDecimal.
-    assertThat(bindValue(Type.string(), "integer", "{\"c\":\"42\"}"))
+  public void testBooleanAndCrossTypeSafety() {
+    assertThat(bindValue(Type.bool(), "boolean", true))
+        .isEqualTo(PreparedStatementValue.ofBoolean(true));
+    assertThat(bindValue(Type.pgBool(), "bool", false))
+        .isEqualTo(PreparedStatementValue.ofBoolean(false));
+    assertThat(bindValue(Type.string(), "boolean", "TRUE"))
+        .isEqualTo(PreparedStatementValue.ofBoolean(true));
+    assertThat(bindValue(Type.string(), "boolean", "1"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1"));
+    assertThat(bindValue(Type.int64(), "boolean", "0"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("0"));
+
+    // Numeric target: BOOL or "true" must NEVER bind as OID BOOL.
+    assertThat(bindValue(Type.bool(), "integer", true))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("true"));
+    assertThat(bindValue(Type.string(), "numeric", "false"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("false"));
+
+    // INT64 / PG_INT8 as both JSON numbers and JSON strings (how change streams emit INT64).
+    assertThat(bindValue(Type.int64(), "bigint", 42)).isEqualTo(PreparedStatementValue.ofLong(42L));
+    assertThat(bindValue(Type.pgInt8(), "integer", 99))
+        .isEqualTo(PreparedStatementValue.ofLong(99L));
+    assertThat(bindValue(Type.int64(), "real", 42))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("42"));
+    assertThat(bindValue(Type.int64(), "double precision", 42))
+        .isEqualTo(PreparedStatementValue.ofDouble(42.0));
+    assertThat(bindValue(Type.int64(), "double precision", "42"))
+        .isEqualTo(PreparedStatementValue.ofDouble(42.0));
+    assertThat(bindValue(Type.int64(), "numeric", 42))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(BigDecimal.valueOf(42L)));
+    assertThat(bindValue(Type.int64(), "numeric", "42"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("42")));
+  }
+
+  @Test
+  public void testNumericIntegerAndDecimalBindings() {
+    // Integer targets: exact integers (including padded, decimal, scientific) bind as Long.
+    assertThat(bindValue(Type.string(), "integer", "42"))
         .isEqualTo(PreparedStatementValue.ofLong(42L));
-    assertThat(bindValue(Type.string(), "integer", "{\"c\":\"1.00\"}"))
+    assertThat(bindValue(Type.string(), "integer", " 42 "))
+        .isEqualTo(PreparedStatementValue.ofLong(42L));
+    assertThat(bindValue(Type.string(), "integer", "1.00"))
         .isEqualTo(PreparedStatementValue.ofLong(1L));
-    assertThat(bindValue(Type.string(), "integer", "{\"c\":\"1e2\"}"))
+    assertThat(bindValue(Type.string(), "integer", "1e2"))
         .isEqualTo(PreparedStatementValue.ofLong(100L));
-    assertThat(bindValue(Type.string(), "integer", "{\"c\":\"1.5\"}"))
+    assertThat(bindValue(Type.string(), "integer", "1.5"))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.5")));
-    assertThat(bindValue(Type.string(), "bigint", "{\"c\":\"9223372036854775807\"}"))
+    assertThat(bindValue(Type.string(), "integer", ".5"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("0.5")));
+    assertThat(bindValue(Type.string(), "integer", "5."))
+        .isEqualTo(PreparedStatementValue.ofLong(5L));
+    assertThat(bindValue(Type.string(), "bigint", "9223372036854775807"))
         .isEqualTo(PreparedStatementValue.ofLong(Long.MAX_VALUE));
+    // Beyond Long.MAX_VALUE binds as BigDecimal (within PG NUMERIC bounds) for PG range validation.
+    assertThat(bindValue(Type.string(), "bigint", "9223372036854775808"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("9223372036854775808")));
+    assertThat(bindValue(Type.string(), "integer", ""))
+        .isEqualTo(PreparedStatementValue.ofUntypedString(""));
 
-    // Scientific notation for numeric/decimal preserves full precision (no Double.parseDouble loss
-    // or underflow to 0.0).
-    assertThat(bindValue(Type.string(), "numeric", "{\"c\":\"1.234567890123456789E+10\"}"))
+    // Scientific notation for numeric/decimal preserves exact BigDecimal precision.
+    assertThat(bindValue(Type.string(), "numeric", "1.234567890123456789E+10"))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.234567890123456789E+10")));
-    assertThat(bindValue(Type.string(), "numeric(10, 2)", "{\"c\":\"1E-500\"}"))
+    assertThat(bindValue(Type.string(), "numeric(10, 2)", "1E-500"))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1E-500")));
-    assertThat(bindValue(Type.string(), "numeric", "{\"c\":\"1E+50000\"}"))
-        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1E+50000")));
+    // Exact PostgreSQL NUMERIC bounds (131072 integer digits, 16383 scale) and length cap (2048).
+    assertThat(bindValue(Type.string(), "numeric", "1E+131071"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1E+131071")));
+    assertThat(bindValue(Type.string(), "numeric", "1E+131072"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E+131072"));
+    assertThat(bindValue(Type.string(), "numeric", "1E-16383"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1E-16383")));
+    assertThat(bindValue(Type.string(), "numeric", "1E-16384"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E-16384"));
+    String maxCapDigits = "9".repeat(2048);
+    assertThat(bindValue(Type.string(), "numeric", maxCapDigits))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal(maxCapDigits)));
+    String overCapDigits = "9".repeat(2049);
+    assertThat(bindValue(Type.string(), "numeric", overCapDigits))
+        .isEqualTo(PreparedStatementValue.ofUntypedString(overCapDigits));
+    // Exponent exceeding 32-bit int overflows BigDecimal(String) and falls back untyped.
+    assertThat(bindValue(Type.string(), "numeric", "1E+999999999999"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E+999999999999"));
+    assertThat(bindValue(Type.pgNumeric(), "numeric", overCapDigits))
+        .isEqualTo(PreparedStatementValue.ofUntypedString(overCapDigits));
+    assertThat(bindValue(Type.float32(), "real", overCapDigits))
+        .isEqualTo(PreparedStatementValue.ofUntypedString(overCapDigits));
 
-    // Out-of-bounds exponents & huge digit strings fall back cleanly to Types.OTHER without DoS.
-    assertThat(bindValue(Type.string(), "numeric", "{\"c\":\"1E+200000\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1E+200000"));
-    assertThat(bindValue(Type.string(), "numeric", "{\"c\":\"1E-20000\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1E-20000"));
-    String hugeDigits = "9".repeat(200_000);
-    assertThat(bindValue(Type.string(), "numeric", "{\"c\":\"" + hugeDigits + "\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified(hugeDigits));
+    // Programmatic Double/Float targeting numeric avoids new BigDecimal(double) binary expansion.
+    assertThat(bindValue(Type.float64(), "numeric", 52.67d))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("52.67")));
+    assertThat(bindValue(Type.float32(), "numeric", 1.1f))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.1")));
+  }
 
-    // Float4 (real) binds as Float (OID REAL); Float8 (double precision) binds as Double.
-    assertThat(bindValue(Type.float32(), "real", "{\"c\":1.1}"))
-        .isEqualTo(PreparedStatementValue.ofFloat(1.1f));
-    assertThat(bindValue(Type.string(), "double precision", "{\"c\":\"1.7976931348623157E308\"}"))
+  @Test
+  public void testNumericFloatOverflowUnderflowAndNonFinite() {
+    // Live JSON -0.0 (parsed by org.json as Double -0.0d) preserves its sign bit for float8.
+    Column spannerCol = mock(Column.class);
+    when(spannerCol.name()).thenReturn("test_col");
+    when(spannerCol.type()).thenReturn(Type.float64());
+    ColumnBinding negZeroBinding =
+        PostgreSQLDMLGenerator.getMappedColumnBinding(
+            spannerCol,
+            srcCol("test_col", "double precision"),
+            new JSONObject("{\"test_col\": -0.0}"),
+            "+00:00");
+    PreparedStatementValue negZeroParam = negZeroBinding.getParams().get(0);
+    assertThat(negZeroParam.getSqlType()).isEqualTo(Types.DOUBLE);
+    assertThat(Double.doubleToRawLongBits((Double) negZeroParam.getValue()))
+        .isEqualTo(Double.doubleToRawLongBits(-0.0d));
+
+    // real (float4) always binds untyped (Types.OTHER) so PostgreSQL resolves float4 regardless of
+    // pgjdbc binaryTransfer mode (avoiding float4 vs float8 mismatch on DELETE).
+    assertThat(bindValue(Type.float32(), "real", 1.1))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1.1"));
+    assertThat(bindValue(Type.string(), "real", "1e39"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1e39"));
+    assertThat(bindValue(Type.string(), "real", "1e-50"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1e-50"));
+    assertThat(bindValue(Type.float32(), "real", "-Infinity"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("-Infinity"));
+
+    // double precision (float8) binds finite in-range values as Double; overflow/underflow fall
+    // back to untyped binding so PostgreSQL validates the range instead of silent corruption.
+    assertThat(bindValue(Type.string(), "double precision", "1.7976931348623157E308"))
         .isEqualTo(PreparedStatementValue.ofDouble(Double.MAX_VALUE));
-    // Explicit zero stays 0.0 / 0.0f.
-    assertThat(bindValue(Type.string(), "double precision", "{\"c\":\"0.0e-400\"}"))
+    assertThat(bindValue(Type.string(), "double precision", "0.0e-400"))
         .isEqualTo(PreparedStatementValue.ofDouble(0.0d));
-    assertThat(bindValue(Type.string(), "real", "{\"c\":\"0.0e-50\"}"))
-        .isEqualTo(PreparedStatementValue.ofFloat(0.0f));
-    // Non-zero overflow or underflow falls back to Types.OTHER instead of silent Infinity / 0.0.
-    assertThat(bindValue(Type.string(), "double precision", "{\"c\":\"1E+500\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1E+500"));
-    assertThat(bindValue(Type.string(), "double precision", "{\"c\":\"1e-400\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1e-400"));
-    assertThat(bindValue(Type.string(), "real", "{\"c\":\"1e-50\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1e-50"));
-    assertThat(bindValue(Type.pgNumeric(), "double precision", "{\"c\":\"1E+500\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1E+500"));
-    assertThat(bindValue(Type.pgNumeric(), "double precision", "{\"c\":\"1E-500\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1E-500"));
+    assertThat(bindValue(Type.string(), "double precision", "1E+500"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E+500"));
+    assertThat(bindValue(Type.string(), "double precision", "1e-400"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1e-400"));
+    assertThat(bindValue(Type.pgNumeric(), "double precision", "1E+500"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E+500"));
+    assertThat(bindValue(Type.pgNumeric(), "double precision", "1E-500"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E-500"));
 
-    // Non-finite floats/numerics do not throw NumberFormatException.
-    assertThat(bindValue(Type.float64(), "double precision", "{\"c\":\"NaN\"}").getValue())
-        .isEqualTo(Double.NaN);
-    assertThat(bindValue(Type.float64(), "double precision", "{\"c\":\"Infinity\"}").getValue())
-        .isEqualTo(Double.POSITIVE_INFINITY);
-    assertThat(bindValue(Type.float32(), "real", "{\"c\":\"-Infinity\"}").getValue())
-        .isEqualTo(Float.NEGATIVE_INFINITY);
-    assertThat(bindValue(Type.pgNumeric(), "numeric", "{\"c\":\"NaN\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("NaN"));
-    assertThat(bindValue(Type.float64(), "numeric", "{\"c\":\"-Infinity\"}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("-Infinity"));
-    assertThat(bindValue(Type.float64(), "text", "{\"c\":\"NaN\"}"))
+    // Non-finite floats/numerics across double precision, numeric, integer, and text.
+    assertThat(bindValue(Type.float64(), "double precision", "NaN"))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.NaN));
+    assertThat(bindValue(Type.float64(), "double precision", "Infinity"))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.POSITIVE_INFINITY));
+    assertThat(bindValue(Type.float64(), "double precision", "+Infinity"))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.POSITIVE_INFINITY));
+    assertThat(bindValue(Type.pgNumeric(), "numeric", "NaN"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("NaN"));
+    assertThat(bindValue(Type.float64(), "numeric", "-Infinity"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("-Infinity"));
+    assertThat(bindValue(Type.float64(), "integer", "NaN"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("NaN"));
+    assertThat(bindValue(Type.float64(), "integer", "+Infinity"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("+Infinity"));
+    assertThat(bindValue(Type.float64(), "text", "NaN"))
         .isEqualTo(PreparedStatementValue.ofString("NaN"));
   }
 
   @Test
   public void testCustomTransformationBindingsDispatchedByTargetType() {
-    // Character targets always bind as VARCHAR regardless of Java object type (so DELETE works).
+    // Character targets always bind as VARCHAR regardless of Java object type.
     assertThat(customValue("text", "kk ll")).isEqualTo(PreparedStatementValue.ofString("kk ll"));
     assertThat(customValue("varchar(50)", "'quoted'"))
         .isEqualTo(PreparedStatementValue.ofString("'quoted'"));
@@ -574,55 +676,88 @@ public final class PostgreSQLDMLGeneratorTest {
     assertThat(customValue("text", "abc".getBytes(StandardCharsets.UTF_8)))
         .isEqualTo(PreparedStatementValue.ofString("\\x616263"));
 
-    // Numeric targets bind according to target PG column type.
+    // Number targets dispatch by PostgreSQL column type.
     assertThat(customValue("integer", "42")).isEqualTo(PreparedStatementValue.ofLong(42L));
     assertThat(customValue("bigint", 7L)).isEqualTo(PreparedStatementValue.ofLong(7L));
+    assertThat(customValue("smallint", (short) 5)).isEqualTo(PreparedStatementValue.ofLong(5L));
+    assertThat(customValue("smallint", (byte) 3)).isEqualTo(PreparedStatementValue.ofLong(3L));
+    assertThat(customValue("numeric", 7L))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(BigDecimal.valueOf(7L)));
     assertThat(customValue("numeric", "1.234567890123456789E+10"))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.234567890123456789E+10")));
+    assertThat(customValue("numeric", 1.1f))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.1")));
+    assertThat(customValue("integer", 5.0d)).isEqualTo(PreparedStatementValue.ofLong(5L));
     assertThat(customValue("numeric", new BigInteger("12345678901234567890")))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("12345678901234567890")));
     assertThat(customValue("numeric", new BigDecimal("1E+200000")))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("1E+200000"));
-    assertThat(customValue("real", 1.1f)).isEqualTo(PreparedStatementValue.ofFloat(1.1f));
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E+200000"));
+    assertThat(customValue("double precision", new BigDecimal("1E+500")))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E+500"));
+    assertThat(customValue("double precision", new BigDecimal("1E-500")))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1E-500"));
+    assertThat(customValue("integer", new BigDecimal("1.5")))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.5")));
+    assertThat(customValue("real", 1.1f)).isEqualTo(PreparedStatementValue.ofUntypedString("1.1"));
+    assertThat(customValue("real", Double.NaN))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("NaN"));
     assertThat(customValue("double precision", 1.1f))
         .isEqualTo(PreparedStatementValue.ofDouble(1.1));
-    assertThat(customValue("double precision", Double.NaN).getValue()).isEqualTo(Double.NaN);
-    assertThat(customValue("real", Double.NaN).getValue()).isEqualTo(Float.NaN);
+    assertThat(customValue("double precision", Double.NaN))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.NaN));
+    assertThat(customValue("double precision", Float.NaN))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.NaN));
+    assertThat(customValue("double precision", Float.POSITIVE_INFINITY))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.POSITIVE_INFINITY));
     assertThat(customValue("numeric", Double.POSITIVE_INFINITY))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("Infinity"));
+        .isEqualTo(PreparedStatementValue.ofUntypedString("Infinity"));
     assertThat(customValue("integer", Boolean.TRUE))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("true"));
+        .isEqualTo(PreparedStatementValue.ofUntypedString("true"));
 
-    // Boolean targets bind Boolean as ofBoolean and numbers/other strings as Types.OTHER.
+    // Boolean targets bind Boolean as ofBoolean and other inputs untyped.
     assertThat(customValue("boolean", Boolean.TRUE))
         .isEqualTo(PreparedStatementValue.ofBoolean(true));
     assertThat(customValue("boolean", "true")).isEqualTo(PreparedStatementValue.ofBoolean(true));
-    assertThat(customValue("boolean", 1)).isEqualTo(PreparedStatementValue.ofUnspecified("1"));
+    assertThat(customValue("boolean", 1)).isEqualTo(PreparedStatementValue.ofUntypedString("1"));
 
-    // Structured & binary targets.
+    // Structured, array, temporal, and binary targets.
     assertThat(customValue("jsonb", "{\"k\":1}"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("{\"k\":1}"));
-    assertThat(customValue("jsonb", 42)).isEqualTo(PreparedStatementValue.ofUnspecified("42"));
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"k\":1}"));
+    assertThat(customValue("jsonb", 42)).isEqualTo(PreparedStatementValue.ofUntypedString("42"));
     UUID uuid = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
     assertThat(customValue("uuid", uuid))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("123e4567-e89b-12d3-a456-426614174000"));
+        .isEqualTo(PreparedStatementValue.ofUntypedString("123e4567-e89b-12d3-a456-426614174000"));
     byte[] bytes = "raw".getBytes(StandardCharsets.UTF_8);
     assertThat(customValue("bytea", bytes)).isEqualTo(PreparedStatementValue.ofBytes(bytes));
+    assertThat(customValue("integer", bytes)).isEqualTo(PreparedStatementValue.ofBytes(bytes));
+    assertThat(customValue("boolean", bytes)).isEqualTo(PreparedStatementValue.ofBytes(bytes));
+    // Non-string objects (such as List or java.sql.Timestamp) fall back to untyped toString().
+    assertThat(customValue("text[]", List.of("a", "b")))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("[a, b]"));
+    Timestamp sqlTs = Timestamp.valueOf("2024-01-01 10:00:00");
+    assertThat(customValue("timestamp with time zone", sqlTs))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("2024-01-01 10:00:00.0"));
 
-    // Null & JSONObject.NULL both bind as Types.NULL.
+    // Null & JSONObject.NULL both bind as Types.NULL with plain '?' placeholder.
     assertThat(customValue("integer", null))
         .isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
     assertThat(customValue("text", JSONObject.NULL))
         .isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
 
-    // Timestamp custom value uses plain ? placeholder (no ::timestamptz cast).
-    SourceColumn tsCol = mock(SourceColumn.class);
-    when(tsCol.type()).thenReturn("timestamp with time zone");
+    // Custom timestamp string uses plain '?' (no forced ::timestamptz cast).
     ColumnBinding tsBinding =
-        PostgreSQLDMLGenerator.getCustomValueBinding(tsCol, "2024-01-01 10:00:00");
+        PostgreSQLDMLGenerator.getCustomValueBinding(
+            srcCol("ts", "timestamp with time zone"), "2024-01-01 10:00:00");
     assertThat(tsBinding.getPlaceholderSql()).isEqualTo("?");
     assertThat(tsBinding.getParams())
-        .containsExactly(PreparedStatementValue.ofUnspecified("2024-01-01 10:00:00"));
+        .containsExactly(PreparedStatementValue.ofUntypedString("2024-01-01 10:00:00"));
+
+    // Custom null on timestamp also uses plain '?' placeholder.
+    ColumnBinding nullTsBinding =
+        PostgreSQLDMLGenerator.getCustomValueBinding(
+            srcCol("ts", "timestamp with time zone"), null);
+    assertThat(nullTsBinding.getPlaceholderSql()).isEqualTo("?");
+    assertThat(nullTsBinding.isSqlNull()).isTrue();
   }
 
   @Test
@@ -642,20 +777,24 @@ public final class PostgreSQLDMLGeneratorTest {
                 new DMLGeneratorRequest.Builder(
                         "INSERT",
                         "Singers",
-                        new JSONObject("{\"FirstName\":\"kk\",\"LastName\":\"ll\"}"),
-                        new JSONObject("{\"SingerId\":\"999\"}"),
+                        new JSONObject().put("FirstName", "kk").put("LastName", "ll"),
+                        new JSONObject().put("SingerId", "999"),
                         "+00:00")
                     .setSchemaMapper(schemaMapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .setCustomTransformationResponse(customTransformation)
                     .build());
-    BoundDml bound = BoundDml.of(response);
-    assertThat(response.getDmlStatement()).doesNotContain("kk ll");
-    assertThat(bound.value("FullName")).isEqualTo("kk ll");
-    assertThat(bound.param("SingerId")).isEqualTo(PreparedStatementValue.ofLong(1L));
+    assertThat(response.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\" (\"FullName\",\"SingerId\") VALUES (?,?)"
+                + " ON CONFLICT (\"SingerId\") DO UPDATE SET \"FullName\" = EXCLUDED.\"FullName\"");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofString("kk ll"),
+        PreparedStatementValue.ofLong(1L));
 
-    // Null custom transformation output must bind as NULL without throwing NPE.
+    // Null custom transformation output binds as NULL without throwing NPE.
     Map<String, Object> nullCustom = new HashMap<>();
     nullCustom.put("FullName", null);
     DMLGeneratorResponse nullResponse =
@@ -664,21 +803,26 @@ public final class PostgreSQLDMLGeneratorTest {
                 new DMLGeneratorRequest.Builder(
                         "INSERT",
                         "Singers",
-                        new JSONObject("{\"FirstName\":\"kk\",\"LastName\":\"ll\"}"),
-                        new JSONObject("{\"SingerId\":\"999\"}"),
+                        new JSONObject().put("FirstName", "kk").put("LastName", "ll"),
+                        new JSONObject().put("SingerId", "999"),
                         "+00:00")
                     .setSchemaMapper(schemaMapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .setCustomTransformationResponse(nullCustom)
                     .build());
-    BoundDml nullBound = BoundDml.of(nullResponse);
-    assertThat(nullBound.param("FullName")).isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
-    assertThat(nullBound.value("SingerId")).isEqualTo(999L);
+    assertThat(nullResponse.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\" (\"FullName\",\"SingerId\") VALUES (?,?)"
+                + " ON CONFLICT (\"SingerId\") DO UPDATE SET \"FullName\" = EXCLUDED.\"FullName\"");
+    assertParams(
+        nullResponse.getPreparedStatementParameters(),
+        PreparedStatementValue.nullValue(Types.NULL),
+        PreparedStatementValue.ofLong(999L));
   }
 
   @Test
-  public void testSymmetricalDeleteAcrossPgPkTypes() {
+  public void testSymmetricalInsertAndDeleteAcrossPgPkTypes() {
     Ddl ddl =
         Ddl.builder()
             .createTable("TypedPk")
@@ -715,8 +859,22 @@ public final class PostgreSQLDMLGeneratorTest {
             .string()
             .max()
             .endColumn()
+            .column("char_pk")
+            .string()
+            .size(10)
+            .endColumn()
             .primaryKey()
             .asc("real_pk")
+            .asc("dbl_pk")
+            .asc("num_pk")
+            .asc("uuid_pk")
+            .asc("date_pk")
+            .asc("ts_pk")
+            .asc("bytea_pk")
+            .asc("bool_pk")
+            .asc("int_pk")
+            .asc("text_pk")
+            .asc("char_pk")
             .end()
             .endTable()
             .build();
@@ -734,7 +892,8 @@ public final class PostgreSQLDMLGeneratorTest {
                     srcCol("bytea_pk", "bytea"),
                     srcCol("bool_pk", "boolean"),
                     srcCol("int_pk", "integer"),
-                    srcCol("text_pk", "text")))
+                    srcCol("text_pk", "text"),
+                    srcCol("char_pk", "character(10)")))
             .primaryKeyColumns(
                 ImmutableList.of(
                     "real_pk",
@@ -746,7 +905,8 @@ public final class PostgreSQLDMLGeneratorTest {
                     "bytea_pk",
                     "bool_pk",
                     "int_pk",
-                    "text_pk"))
+                    "text_pk",
+                    "char_pk"))
             .build();
     SourceSchema sourceSchema =
         SourceSchema.builder(SourceDatabaseType.POSTGRESQL)
@@ -765,7 +925,8 @@ public final class PostgreSQLDMLGeneratorTest {
             "bytea_pk",
             "bool_pk",
             "int_pk",
-            "text_pk");
+            "text_pk",
+            "char_pk");
 
     JSONObject keys =
         new JSONObject()
@@ -778,38 +939,116 @@ public final class PostgreSQLDMLGeneratorTest {
             .put("bytea_pk", "YWJj")
             .put("bool_pk", true)
             .put("int_pk", "42")
-            .put("text_pk", "ignored");
+            .put("text_pk", "ignored")
+            .put("char_pk", "abc ");
     Map<String, Object> custom = new HashMap<>();
-    // Custom transform returns boxed Integer for text_pk: must bind as VARCHAR so DELETE matches.
+    // Custom transform returns boxed Integer for text_pk: must bind as VARCHAR on INSERT & DELETE.
     custom.put("text_pk", 123);
 
-    DMLGeneratorResponse response =
+    PostgreSQLDMLGenerator generator = new PostgreSQLDMLGenerator();
+    DMLGeneratorResponse insertResp =
+        generator.getDMLStatement(
+            new DMLGeneratorRequest.Builder("INSERT", "TypedPk", new JSONObject(), keys, "+00")
+                .setSchemaMapper(mapper)
+                .setDdl(ddl)
+                .setSourceSchema(sourceSchema)
+                .setCustomTransformationResponse(custom)
+                .build());
+    DMLGeneratorResponse deleteResp =
+        generator.getDMLStatement(
+            new DMLGeneratorRequest.Builder("DELETE", "TypedPk", new JSONObject(), keys, "+00")
+                .setSchemaMapper(mapper)
+                .setDdl(ddl)
+                .setSourceSchema(sourceSchema)
+                .setCustomTransformationResponse(custom)
+                .build());
+
+    List<Object> expectedParams =
+        List.of(
+            PreparedStatementValue.ofUntypedString("1.1"),
+            PreparedStatementValue.ofDouble(2.2),
+            PreparedStatementValue.ofBigDecimal(new BigDecimal("3.3")),
+            PreparedStatementValue.ofUntypedString("123e4567-e89b-12d3-a456-426614174000"),
+            PreparedStatementValue.ofUntypedString("2024-01-02"),
+            PreparedStatementValue.ofUntypedString("2024-01-02T03:04:05Z"),
+            PreparedStatementValue.ofBytes("abc".getBytes(StandardCharsets.UTF_8)),
+            PreparedStatementValue.ofBoolean(true),
+            PreparedStatementValue.ofLong(42L),
+            PreparedStatementValue.ofString("123"),
+            PreparedStatementValue.ofString("abc "));
+
+    assertThat(insertResp.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"TypedPk\" ("
+                + "\"real_pk\",\"dbl_pk\",\"num_pk\",\"uuid_pk\",\"date_pk\","
+                + "\"ts_pk\",\"bytea_pk\",\"bool_pk\",\"int_pk\",\"text_pk\",\"char_pk\") "
+                + "VALUES (?,?,?,?,?,?::timestamptz,?,?,?,?,?) "
+                + "ON CONFLICT ("
+                + "\"real_pk\",\"dbl_pk\",\"num_pk\",\"uuid_pk\",\"date_pk\","
+                + "\"ts_pk\",\"bytea_pk\",\"bool_pk\",\"int_pk\",\"text_pk\",\"char_pk\")"
+                + " DO NOTHING");
+    assertThat(deleteResp.getDmlStatement())
+        .isEqualTo(
+            "DELETE FROM \"TypedPk\" WHERE "
+                + "\"real_pk\" = ? AND \"dbl_pk\" = ? AND \"num_pk\" = ? AND \"uuid_pk\" = ? "
+                + "AND \"date_pk\" = ? AND \"ts_pk\" = ?::timestamptz AND \"bytea_pk\" = ? "
+                + "AND \"bool_pk\" = ? AND \"int_pk\" = ? AND \"text_pk\" = ? AND \"char_pk\" = ?");
+    // INSERT and DELETE bind the exact same ordered PreparedStatementValues.
+    assertParams(insertResp.getPreparedStatementParameters(), expectedParams);
+    assertParams(deleteResp.getPreparedStatementParameters(), expectedParams);
+  }
+
+  @Test
+  public void testDeleteWithNullRegularPrimaryKeyFromJsonAndCustomTransform() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("T")
+            .column("pk1")
+            .timestamp()
+            .endColumn()
+            .column("pk2")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("pk1")
+            .asc("pk2")
+            .end()
+            .endTable()
+            .build();
+    SourceTable sourceTable =
+        SourceTable.builder(SourceDatabaseType.POSTGRESQL)
+            .name("T")
+            .columns(
+                ImmutableList.of(srcCol("pk1", "timestamp with time zone"), srcCol("pk2", "text")))
+            .primaryKeyColumns(ImmutableList.of("pk1", "pk2"))
+            .build();
+    SourceSchema sourceSchema =
+        SourceSchema.builder(SourceDatabaseType.POSTGRESQL)
+            .databaseName("testdb")
+            .tables(ImmutableMap.of("T", sourceTable))
+            .build();
+    ISchemaMapper mapper = identityMapper("T", "pk1", "pk2");
+
+    // JSON null on timestamp PK (whose placeholder is ?::timestamptz) and custom null on pk2 both
+    // emit IS NULL in DELETE.
+    JSONObject keys = new JSONObject().put("pk1", JSONObject.NULL).put("pk2", "ignored");
+    Map<String, Object> custom = new HashMap<>();
+    custom.put("pk2", null);
+
+    DMLGeneratorResponse deleteResp =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
-                new DMLGeneratorRequest.Builder("DELETE", "TypedPk", new JSONObject(), keys, "+00")
+                new DMLGeneratorRequest.Builder("DELETE", "T", new JSONObject(), keys, "+00:00")
                     .setSchemaMapper(mapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .setCustomTransformationResponse(custom)
                     .build());
-    BoundDml bound = BoundDml.of(response);
 
-    assertThat(bound.param("real_pk")).isEqualTo(PreparedStatementValue.ofFloat(1.1f));
-    assertThat(bound.param("dbl_pk")).isEqualTo(PreparedStatementValue.ofDouble(2.2));
-    assertThat(bound.param("num_pk"))
-        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("3.3")));
-    assertThat(bound.param("uuid_pk"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("123e4567-e89b-12d3-a456-426614174000"));
-    assertThat(bound.param("date_pk"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("2024-01-02"));
-    assertThat(bound.placeholder("ts_pk")).isEqualTo("?::timestamptz");
-    assertThat(bound.param("ts_pk"))
-        .isEqualTo(PreparedStatementValue.ofUnspecified("2024-01-02T03:04:05Z"));
-    assertThat(bound.param("bytea_pk"))
-        .isEqualTo(PreparedStatementValue.ofBytes("abc".getBytes(StandardCharsets.UTF_8)));
-    assertThat(bound.param("bool_pk")).isEqualTo(PreparedStatementValue.ofBoolean(true));
-    assertThat(bound.param("int_pk")).isEqualTo(PreparedStatementValue.ofLong(42L));
-    assertThat(bound.param("text_pk")).isEqualTo(PreparedStatementValue.ofString("123"));
+    assertThat(deleteResp.getDmlStatement())
+        .isEqualTo("DELETE FROM \"T\" WHERE \"pk1\" IS NULL AND \"pk2\" IS NULL");
+    assertThat(deleteResp.getPreparedStatementParameters()).isEmpty();
   }
 
   @Test
@@ -864,8 +1103,9 @@ public final class PostgreSQLDMLGeneratorTest {
             .build();
     ISchemaMapper mapper = identityMapper("Singers", "GenPk", "FirstName", "LastName", "GenNonPk");
 
-    JSONObject newValues = new JSONObject("{\"FirstName\":\"Ada\",\"LastName\":null}");
-    JSONObject keyValues = new JSONObject("{\"GenPk\":\"Ada\"}");
+    JSONObject newValues =
+        new JSONObject().put("FirstName", "Ada").put("LastName", JSONObject.NULL);
+    JSONObject keyValues = new JSONObject().put("GenPk", "Ada");
 
     // Upsert skips both generated PK and generated non-PK, binding non-PK columns once.
     DMLGeneratorResponse upsertResp =
@@ -876,13 +1116,16 @@ public final class PostgreSQLDMLGeneratorTest {
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    BoundDml upsertBound = BoundDml.of(upsertResp);
-    assertThat(upsertResp.getDmlStatement()).doesNotContain("GenNonPk");
-    assertThat(upsertResp.getDmlStatement()).contains("ON CONFLICT (\"GenPk\") DO UPDATE SET");
-    assertThat(upsertBound.value("FirstName")).isEqualTo("Ada");
-    assertThat(upsertBound.param("LastName"))
-        .isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
-    assertThat(upsertResp.getPreparedStatementParameters()).hasSize(2);
+    assertThat(upsertResp.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\" (\"FirstName\",\"LastName\") VALUES (?,?)"
+                + " ON CONFLICT (\"GenPk\") DO UPDATE SET"
+                + " \"FirstName\" = EXCLUDED.\"FirstName\","
+                + "\"LastName\" = EXCLUDED.\"LastName\"");
+    assertParams(
+        upsertResp.getPreparedStatementParameters(),
+        PreparedStatementValue.ofString("Ada"),
+        PreparedStatementValue.nullValue(Types.NULL));
 
     // Delete on generated-PK table emits IS NULL for null non-PK columns instead of "= ?".
     DMLGeneratorResponse deleteResp =
@@ -895,11 +1138,8 @@ public final class PostgreSQLDMLGeneratorTest {
                     .build());
     assertThat(deleteResp.getDmlStatement())
         .isEqualTo("DELETE FROM \"Singers\" WHERE \"FirstName\" = ? AND \"LastName\" IS NULL");
-    assertThat(deleteResp.getPreparedStatementParameters())
-        .containsExactly(PreparedStatementValue.ofString("Ada"));
-    BoundDml deleteBound = BoundDml.of(deleteResp);
-    assertThat(deleteBound.value("FirstName")).isEqualTo("Ada");
-    assertThat(deleteBound.placeholder("LastName")).isEqualTo("IS NULL");
+    assertParams(
+        deleteResp.getPreparedStatementParameters(), PreparedStatementValue.ofString("Ada"));
 
     // All-NULL delete on generated-PK table emits pure IS NULL predicates with empty param list.
     DMLGeneratorResponse allNullDelete =
@@ -908,7 +1148,9 @@ public final class PostgreSQLDMLGeneratorTest {
                 new DMLGeneratorRequest.Builder(
                         "DELETE",
                         "Singers",
-                        new JSONObject("{\"FirstName\":null,\"LastName\":null}"),
+                        new JSONObject()
+                            .put("FirstName", JSONObject.NULL)
+                            .put("LastName", JSONObject.NULL),
                         keyValues,
                         "+00:00")
                     .setSchemaMapper(mapper)
@@ -963,8 +1205,8 @@ public final class PostgreSQLDMLGeneratorTest {
             .build();
     ISchemaMapper mapper = identityMapper("Items", "TenantId", "GenCode", "Name");
 
-    JSONObject keys = new JSONObject("{\"TenantId\":\"7\",\"GenCode\":\"C1\"}");
-    JSONObject values = new JSONObject("{\"Name\":\"Widget\"}");
+    JSONObject keys = new JSONObject().put("TenantId", "7").put("GenCode", "C1");
+    JSONObject values = new JSONObject().put("Name", "Widget");
 
     DMLGeneratorResponse upsert =
         new PostgreSQLDMLGenerator()
@@ -974,13 +1216,14 @@ public final class PostgreSQLDMLGeneratorTest {
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    BoundDml upsertBound = BoundDml.of(upsert);
     assertThat(upsert.getDmlStatement())
         .isEqualTo(
             "INSERT INTO \"Items\" (\"TenantId\",\"Name\") VALUES (?,?) ON CONFLICT"
                 + " (\"TenantId\",\"GenCode\") DO UPDATE SET \"Name\" = EXCLUDED.\"Name\"");
-    assertThat(upsertBound.value("TenantId")).isEqualTo(7L);
-    assertThat(upsertBound.value("Name")).isEqualTo("Widget");
+    assertParams(
+        upsert.getPreparedStatementParameters(),
+        PreparedStatementValue.ofLong(7L),
+        PreparedStatementValue.ofString("Widget"));
 
     DMLGeneratorResponse delete =
         new PostgreSQLDMLGenerator()
@@ -992,10 +1235,78 @@ public final class PostgreSQLDMLGeneratorTest {
                     .build());
     assertThat(delete.getDmlStatement())
         .isEqualTo("DELETE FROM \"Items\" WHERE \"TenantId\" = ? AND \"Name\" = ?");
-    assertThat(delete.getPreparedStatementParameters())
-        .containsExactly(
-            PreparedStatementValue.ofLong(7L), PreparedStatementValue.ofString("Widget"))
-        .inOrder();
+    assertParams(
+        delete.getPreparedStatementParameters(),
+        PreparedStatementValue.ofLong(7L),
+        PreparedStatementValue.ofString("Widget"));
+  }
+
+  @Test
+  public void testInformationSchemaScannerDataTypesMatrix() {
+    // Verifies the exact information_schema.columns.data_type strings emitted by
+    // PostgreSQLInformationSchemaScanner.scanColumns.
+    Map<String, PgColumnType> expectedCategories = new HashMap<>();
+    expectedCategories.put("character varying", PgColumnType.CHARACTER);
+    expectedCategories.put("character", PgColumnType.CHARACTER);
+    expectedCategories.put("text", PgColumnType.CHARACTER);
+    expectedCategories.put("name", PgColumnType.CHARACTER);
+    expectedCategories.put("smallint", PgColumnType.INTEGER);
+    expectedCategories.put("integer", PgColumnType.INTEGER);
+    expectedCategories.put("bigint", PgColumnType.INTEGER);
+    expectedCategories.put("real", PgColumnType.FLOAT4);
+    expectedCategories.put("double precision", PgColumnType.FLOAT8);
+    expectedCategories.put("numeric", PgColumnType.DECIMAL);
+    expectedCategories.put("boolean", PgColumnType.BOOLEAN);
+    expectedCategories.put("timestamp without time zone", PgColumnType.TIMESTAMP);
+    expectedCategories.put("timestamp with time zone", PgColumnType.TIMESTAMP);
+    expectedCategories.put("timestamp without time zone[]", PgColumnType.OTHER);
+    expectedCategories.put("timestamp with time zone[]", PgColumnType.OTHER);
+    expectedCategories.put("character varying[]", PgColumnType.OTHER);
+    expectedCategories.put("integer[]", PgColumnType.OTHER);
+    expectedCategories.put("bytea[]", PgColumnType.OTHER);
+    expectedCategories.put("USER-DEFINED[]", PgColumnType.OTHER);
+    expectedCategories.put("ARRAY", PgColumnType.OTHER);
+    expectedCategories.put("citext", PgColumnType.OTHER);
+    expectedCategories.put("bytea", PgColumnType.OTHER);
+    expectedCategories.put("date", PgColumnType.OTHER);
+    expectedCategories.put("time without time zone", PgColumnType.OTHER);
+    expectedCategories.put("time with time zone", PgColumnType.OTHER);
+    expectedCategories.put("interval", PgColumnType.OTHER);
+    expectedCategories.put("json", PgColumnType.OTHER);
+    expectedCategories.put("jsonb", PgColumnType.OTHER);
+    expectedCategories.put("uuid", PgColumnType.OTHER);
+    expectedCategories.put("money", PgColumnType.OTHER);
+    expectedCategories.put("bit", PgColumnType.OTHER);
+    expectedCategories.put("bit varying", PgColumnType.OTHER);
+    expectedCategories.put("inet", PgColumnType.OTHER);
+    expectedCategories.put("xml", PgColumnType.OTHER);
+    expectedCategories.put("USER-DEFINED", PgColumnType.OTHER);
+
+    for (Map.Entry<String, PgColumnType> entry : expectedCategories.entrySet()) {
+      assertThat(PgColumnType.fromSourceType(entry.getKey())).isEqualTo(entry.getValue());
+    }
+
+    // Spot-check end-to-end binding of scanner-emitted types previously untested.
+    assertThat(bindValue(Type.string(), "USER-DEFINED", "active"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("active"));
+    assertThat(bindValue(Type.string(), "USER-DEFINED[]", "{\"a\"}"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("{\"a\"}"));
+    assertThat(bindValue(Type.string(), "citext", "CaseTest"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("CaseTest"));
+    assertThat(bindValue(Type.string(), "name", "pg_catalog"))
+        .isEqualTo(PreparedStatementValue.ofString("pg_catalog"));
+    assertThat(bindValue(Type.string(), "interval", "1 day"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1 day"));
+    assertThat(bindValue(Type.string(), "money", "$12.34"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("$12.34"));
+    assertThat(bindValue(Type.string(), "bit", "1"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("1"));
+    assertThat(bindValue(Type.string(), "bit varying", "101"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("101"));
+    assertThat(bindValue(Type.string(), "inet", "192.168.1.1"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("192.168.1.1"));
+    assertThat(bindValue(Type.string(), "xml", "<root/>"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("<root/>"));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1005,7 +1316,7 @@ public final class PostgreSQLDMLGeneratorTest {
   @Test
   public void sqlInjection_spannerStringMappedToNonStringAndDefaultPostgresTypes() {
     String payload = "0); DROP TABLE pwned; --";
-    String maliciousTz = "'+00:00'; DROP TABLE tz_pwned; --";
+    String maliciousTz = "'+00:00'; DROP TABLE evil_tz; --";
     Ddl ddl =
         Ddl.builder()
             .createTable("Singers")
@@ -1045,8 +1356,8 @@ public final class PostgreSQLDMLGeneratorTest {
                     srcCol("IntCol", "integer"),
                     srcCol("NumCol", "numeric"),
                     srcCol("BoolCol", "boolean"),
-                    srcCol("TsCol", "timestamptz"),
-                    srcCol("DefaultCol", "custom_unknown_domain")))
+                    srcCol("TsCol", "timestamp with time zone"),
+                    srcCol("DefaultCol", "USER-DEFINED")))
             .primaryKeyColumns(ImmutableList.of("SingerId"))
             .build();
     SourceSchema sourceSchema =
@@ -1057,12 +1368,13 @@ public final class PostgreSQLDMLGeneratorTest {
     ISchemaMapper mapper =
         identityMapper("Singers", "SingerId", "IntCol", "NumCol", "BoolCol", "TsCol", "DefaultCol");
 
-    JSONObject newValues = new JSONObject();
-    newValues.put("IntCol", payload);
-    newValues.put("NumCol", payload);
-    newValues.put("BoolCol", payload);
-    newValues.put("TsCol", payload);
-    newValues.put("DefaultCol", payload);
+    JSONObject newValues =
+        new JSONObject()
+            .put("IntCol", payload)
+            .put("NumCol", payload)
+            .put("BoolCol", payload)
+            .put("TsCol", payload)
+            .put("DefaultCol", payload);
 
     DMLGeneratorResponse response =
         new PostgreSQLDMLGenerator()
@@ -1071,27 +1383,32 @@ public final class PostgreSQLDMLGeneratorTest {
                         "INSERT",
                         "Singers",
                         newValues,
-                        new JSONObject("{\"SingerId\":\"1\"}"),
+                        new JSONObject().put("SingerId", "1"),
                         maliciousTz)
                     .setSchemaMapper(mapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
 
-    String sql = response.getDmlStatement();
-    BoundDml bound = BoundDml.of(response);
-
-    assertThat(sql).doesNotContain("DROP TABLE");
-    assertThat(sql).doesNotContain("pwned");
-    assertThat(sql).doesNotContain("tz_pwned");
-    assertThat(sql).doesNotContain("--");
-    assertThat(bound.param("IntCol")).isEqualTo(PreparedStatementValue.ofUnspecified(payload));
-    assertThat(bound.param("NumCol")).isEqualTo(PreparedStatementValue.ofUnspecified(payload));
-    assertThat(bound.param("BoolCol")).isEqualTo(PreparedStatementValue.ofUnspecified(payload));
-    assertThat(bound.placeholder("TsCol")).isEqualTo("?::timestamptz");
-    assertThat(bound.param("TsCol")).isEqualTo(PreparedStatementValue.ofUnspecified(payload));
-    assertThat(bound.param("DefaultCol")).isEqualTo(PreparedStatementValue.ofUnspecified(payload));
-    assertThat(bound.value("SingerId")).isEqualTo(1L);
+    assertThat(response.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\""
+                + " (\"IntCol\",\"NumCol\",\"BoolCol\",\"TsCol\",\"DefaultCol\",\"SingerId\")"
+                + " VALUES (?,?,?,?::timestamptz,?,?) ON CONFLICT (\"SingerId\") DO UPDATE SET"
+                + " \"IntCol\" = EXCLUDED.\"IntCol\","
+                + "\"NumCol\" = EXCLUDED.\"NumCol\","
+                + "\"BoolCol\" = EXCLUDED.\"BoolCol\","
+                + "\"TsCol\" = EXCLUDED.\"TsCol\","
+                + "\"DefaultCol\" = EXCLUDED.\"DefaultCol\"");
+    assertThat(response.getDmlStatement()).doesNotContain("evil_tz");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofUntypedString(payload),
+        PreparedStatementValue.ofUntypedString(payload),
+        PreparedStatementValue.ofUntypedString(payload),
+        PreparedStatementValue.ofUntypedString(payload),
+        PreparedStatementValue.ofUntypedString(payload),
+        PreparedStatementValue.ofLong(1L));
   }
 
   @Test
@@ -1107,27 +1424,29 @@ public final class PostgreSQLDMLGeneratorTest {
     customTransformation.put("FullName", nonPkPayload);
     customTransformation.put("SingerId", pkPayload);
 
-    // Upsert path.
+    // Upsert path: both payloads bind as typed parameters (VARCHAR for FullName, OTHER for int PK).
     DMLGeneratorResponse upsertResp =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
                         "INSERT",
                         "Singers",
-                        new JSONObject("{\"FirstName\":\"kk\",\"LastName\":\"ll\"}"),
-                        new JSONObject("{\"SingerId\":\"999\"}"),
+                        new JSONObject().put("FirstName", "kk").put("LastName", "ll"),
+                        new JSONObject().put("SingerId", "999"),
                         "+00:00")
                     .setSchemaMapper(schemaMapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .setCustomTransformationResponse(customTransformation)
                     .build());
-    BoundDml upsertBound = BoundDml.of(upsertResp);
-    assertThat(upsertResp.getDmlStatement()).doesNotContain("current_user");
-    assertThat(upsertResp.getDmlStatement()).doesNotContain("DROP TABLE");
-    assertThat(upsertResp.getDmlStatement()).doesNotContain("OR 1=1");
-    assertThat(upsertBound.value("FullName")).isEqualTo(nonPkPayload);
-    assertThat(upsertBound.value("SingerId")).isEqualTo(pkPayload);
+    assertThat(upsertResp.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\" (\"FullName\",\"SingerId\") VALUES (?,?)"
+                + " ON CONFLICT (\"SingerId\") DO UPDATE SET \"FullName\" = EXCLUDED.\"FullName\"");
+    assertParams(
+        upsertResp.getPreparedStatementParameters(),
+        PreparedStatementValue.ofString(nonPkPayload),
+        PreparedStatementValue.ofUntypedString(pkPayload));
 
     // Delete path.
     DMLGeneratorResponse deleteResp =
@@ -1137,17 +1456,18 @@ public final class PostgreSQLDMLGeneratorTest {
                         "DELETE",
                         "Singers",
                         new JSONObject(),
-                        new JSONObject("{\"SingerId\":\"999\"}"),
+                        new JSONObject().put("SingerId", "999"),
                         "+00:00")
                     .setSchemaMapper(schemaMapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .setCustomTransformationResponse(customTransformation)
                     .build());
-    BoundDml deleteBound = BoundDml.of(deleteResp);
     assertThat(deleteResp.getDmlStatement())
         .isEqualTo("DELETE FROM \"Singers\" WHERE \"SingerId\" = ?");
-    assertThat(deleteBound.value("SingerId")).isEqualTo(pkPayload);
+    assertParams(
+        deleteResp.getPreparedStatementParameters(),
+        PreparedStatementValue.ofUntypedString(pkPayload));
   }
 
   @Test
@@ -1197,15 +1517,14 @@ public final class PostgreSQLDMLGeneratorTest {
     String escapedPk = "\"id\"\"col\"";
     String escapedCol = "\"first\"\"name\"\"; --\"";
 
-    // Upsert with DO UPDATE SET.
     DMLGeneratorResponse upsertResp =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
                         "INSERT",
                         "Singers",
-                        new JSONObject("{\"name\":\"Ada\"}"),
-                        new JSONObject("{\"id\":\"7\"}"),
+                        new JSONObject().put("name", "Ada"),
+                        new JSONObject().put("id", "7"),
                         "+00:00")
                     .setSchemaMapper(mapper)
                     .setDdl(ddl)
@@ -1213,23 +1532,15 @@ public final class PostgreSQLDMLGeneratorTest {
                     .build());
     assertThat(upsertResp.getDmlStatement())
         .isEqualTo(
-            "INSERT INTO "
-                + escapedTable
-                + " ("
-                + escapedCol
-                + ","
-                + escapedPk
-                + ") VALUES (?,?) ON CONFLICT ("
-                + escapedPk
-                + ") DO UPDATE SET "
-                + escapedCol
-                + " = EXCLUDED."
-                + escapedCol);
-    assertThat(upsertResp.getPreparedStatementParameters())
-        .containsExactly(PreparedStatementValue.ofString("Ada"), PreparedStatementValue.ofLong(7L))
-        .inOrder();
+            String.format(
+                "INSERT INTO %s (%s,%s) VALUES (?,?) ON CONFLICT (%s) DO UPDATE SET %s ="
+                    + " EXCLUDED.%s",
+                escapedTable, escapedCol, escapedPk, escapedPk, escapedCol, escapedCol));
+    assertParams(
+        upsertResp.getPreparedStatementParameters(),
+        PreparedStatementValue.ofString("Ada"),
+        PreparedStatementValue.ofLong(7L));
 
-    // Delete with escaped table and PK column.
     DMLGeneratorResponse deleteResp =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
@@ -1237,16 +1548,90 @@ public final class PostgreSQLDMLGeneratorTest {
                         "DELETE",
                         "Singers",
                         new JSONObject(),
-                        new JSONObject("{\"id\":\"7\"}"),
+                        new JSONObject().put("id", "7"),
                         "+00:00")
                     .setSchemaMapper(mapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
     assertThat(deleteResp.getDmlStatement())
-        .isEqualTo("DELETE FROM " + escapedTable + " WHERE " + escapedPk + " = ?");
-    assertThat(deleteResp.getPreparedStatementParameters())
-        .containsExactly(PreparedStatementValue.ofLong(7L));
+        .isEqualTo(String.format("DELETE FROM %s WHERE %s = ?", escapedTable, escapedPk));
+    assertParams(deleteResp.getPreparedStatementParameters(), PreparedStatementValue.ofLong(7L));
+  }
+
+  @Test
+  public void testGetDMLStatement_SchemaAndPkValidationFailures() {
+    PostgreSQLDMLGenerator generator = new PostgreSQLDMLGenerator();
+    Ddl emptyDdl = Ddl.builder().build();
+    SourceTable singlePkTable =
+        SourceTable.builder(SourceDatabaseType.POSTGRESQL)
+            .name("Singers")
+            .columns(ImmutableList.of(srcCol("SingerId", "bigint")))
+            .primaryKeyColumns(ImmutableList.of("SingerId"))
+            .build();
+    SourceSchema sourceSchema =
+        SourceSchema.builder(SourceDatabaseType.POSTGRESQL)
+            .databaseName("testdb")
+            .tables(ImmutableMap.of("Singers", singlePkTable))
+            .build();
+    ISchemaMapper mapper = mock(ISchemaMapper.class);
+
+    // Spanner table missing from DDL.
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () ->
+            generator.getDMLStatement(
+                new DMLGeneratorRequest.Builder(
+                        "INSERT", "MissingTable", new JSONObject(), new JSONObject(), "+00:00")
+                    .setSchemaMapper(mapper)
+                    .setDdl(emptyDdl)
+                    .setSourceSchema(sourceSchema)
+                    .build()));
+
+    // Schema mapper fails to map Spanner table to source table.
+    Ddl singersDdl =
+        Ddl.builder()
+            .createTable("Singers")
+            .column("SingerId")
+            .int64()
+            .endColumn()
+            .primaryKey()
+            .asc("SingerId")
+            .end()
+            .endTable()
+            .build();
+    when(mapper.getSourceTableName("", "Singers"))
+        .thenThrow(new NoSuchElementException("unmapped"));
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () ->
+            generator.getDMLStatement(
+                new DMLGeneratorRequest.Builder(
+                        "INSERT", "Singers", new JSONObject(), new JSONObject(), "+00:00")
+                    .setSchemaMapper(mapper)
+                    .setDdl(singersDdl)
+                    .setSourceSchema(sourceSchema)
+                    .build()));
+
+    // Sole PK column has no Spanner mapping -> pkColumnBindings is empty -> throws.
+    ISchemaMapper unmappedPkMapper = mock(ISchemaMapper.class);
+    when(unmappedPkMapper.getSourceTableName("", "Singers")).thenReturn("Singers");
+    when(unmappedPkMapper.getSpannerColumnName("", "Singers", "SingerId"))
+        .thenThrow(new NoSuchElementException("unmapped pk"));
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () ->
+            generator.getDMLStatement(
+                new DMLGeneratorRequest.Builder(
+                        "DELETE",
+                        "Singers",
+                        new JSONObject(),
+                        new JSONObject().put("SingerId", "1"),
+                        "+00:00")
+                    .setSchemaMapper(unmappedPkMapper)
+                    .setDdl(singersDdl)
+                    .setSourceSchema(sourceSchema)
+                    .build()));
   }
 
   @Test
@@ -1298,10 +1683,10 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    JSONObject newValuesJson = new JSONObject("{\"FirstName\":\"kk\",\"LastName\":\"ll\"}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\"}");
+    JSONObject newValuesJson = new JSONObject().put("FirstName", "kk").put("LastName", "ll");
+    JSONObject keyValuesJson = new JSONObject().put("SingerId", "999");
 
-    DMLGeneratorResponse dmlGeneratorResponse =
+    DMLGeneratorResponse response =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
@@ -1310,15 +1695,18 @@ public final class PostgreSQLDMLGeneratorTest {
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    String sql = dmlGeneratorResponse.getDmlStatement();
-    BoundDml bound = BoundDml.of(dmlGeneratorResponse);
 
-    assertThat(sql).contains("\"FirstName\" = EXCLUDED.\"FirstName\"");
-    assertThat(sql).contains("\"LastName\" = EXCLUDED.\"LastName\"");
-    assertThat(sql).contains("ON CONFLICT (\"SingerId\") DO UPDATE SET");
-    assertThat(bound.value("FirstName")).isEqualTo("kk");
-    assertThat(bound.value("LastName")).isEqualTo("ll");
-    assertThat(bound.value("SingerId")).isEqualTo(999L);
+    assertThat(response.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\" (\"FirstName\",\"LastName\",\"SingerId\") VALUES (?,?,?)"
+                + " ON CONFLICT (\"SingerId\") DO UPDATE SET"
+                + " \"FirstName\" = EXCLUDED.\"FirstName\","
+                + "\"LastName\" = EXCLUDED.\"LastName\"");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofString("kk"),
+        PreparedStatementValue.ofString("ll"),
+        PreparedStatementValue.ofLong(999L));
   }
 
   @Test
@@ -1328,26 +1716,29 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    String newValuesString = "{\"user_id\":\"101\",\"group_id\":\"5\",\"resource_id\":\"99\"}";
-    JSONObject newValuesJson = new JSONObject(newValuesString);
-    JSONObject keyValuesJson = new JSONObject(newValuesString);
+    JSONObject values =
+        new JSONObject().put("user_id", "101").put("group_id", "5").put("resource_id", "99");
 
-    DMLGeneratorResponse dmlGeneratorResponse =
+    DMLGeneratorResponse response =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
-                        "INSERT", "resource_access", newValuesJson, keyValuesJson, "+00:00")
+                        "INSERT", "resource_access", values, values, "+00:00")
                     .setSchemaMapper(schemaMapper)
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    String sql = dmlGeneratorResponse.getDmlStatement();
-    BoundDml bound = BoundDml.of(dmlGeneratorResponse);
 
-    assertThat(sql).contains("DO NOTHING");
-    assertThat(bound.value("user_id")).isEqualTo(101L);
-    assertThat(bound.value("group_id")).isEqualTo(5L);
-    assertThat(bound.value("resource_id")).isEqualTo(99L);
+    assertThat(response.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"resource_access\" (\"user_id\",\"group_id\",\"resource_id\")"
+                + " VALUES (?,?,?) ON CONFLICT (\"user_id\",\"group_id\",\"resource_id\")"
+                + " DO NOTHING");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofLong(101L),
+        PreparedStatementValue.ofLong(5L),
+        PreparedStatementValue.ofLong(99L));
   }
 
   @Test
@@ -1379,10 +1770,11 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
 
-    JSONObject newValuesJson = new JSONObject("{\"FirstName\":\"kk\",\"LastName\":null}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\"}");
+    JSONObject newValuesJson =
+        new JSONObject().put("FirstName", "kk").put("LastName", JSONObject.NULL);
+    JSONObject keyValuesJson = new JSONObject().put("SingerId", "999");
 
-    DMLGeneratorResponse dmlGeneratorResponse =
+    DMLGeneratorResponse response =
         new PostgreSQLDMLGenerator()
             .getDMLStatement(
                 new DMLGeneratorRequest.Builder(
@@ -1391,14 +1783,18 @@ public final class PostgreSQLDMLGeneratorTest {
                     .setDdl(ddl)
                     .setSourceSchema(sourceSchema)
                     .build());
-    String sql = dmlGeneratorResponse.getDmlStatement();
-    BoundDml bound = BoundDml.of(dmlGeneratorResponse);
 
-    assertThat(sql).doesNotContain("NULL");
-    assertThat(bound.placeholder("LastName")).isEqualTo("?");
-    assertThat(bound.param("LastName")).isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
-    assertThat(bound.value("FirstName")).isEqualTo("kk");
-    assertThat(bound.value("SingerId")).isEqualTo(999L);
+    assertThat(response.getDmlStatement())
+        .isEqualTo(
+            "INSERT INTO \"Singers\" (\"FirstName\",\"LastName\",\"SingerId\") VALUES (?,?,?)"
+                + " ON CONFLICT (\"SingerId\") DO UPDATE SET"
+                + " \"FirstName\" = EXCLUDED.\"FirstName\","
+                + "\"LastName\" = EXCLUDED.\"LastName\"");
+    assertParams(
+        response.getPreparedStatementParameters(),
+        PreparedStatementValue.ofString("kk"),
+        PreparedStatementValue.nullValue(Types.NULL),
+        PreparedStatementValue.ofLong(999L));
   }
 
   @Test
@@ -1418,28 +1814,25 @@ public final class PostgreSQLDMLGeneratorTest {
     return SourceColumn.builder(SourceDatabaseType.POSTGRESQL).name(name).type(type).build();
   }
 
-  private static ColumnBinding bind(Type spannerType, String sourceType, String valuesJson) {
+  private static ColumnBinding bind(Type spannerType, String pgType, Object value) {
     Column spannerCol = mock(Column.class);
-    when(spannerCol.name()).thenReturn("c");
+    when(spannerCol.name()).thenReturn("test_col");
     when(spannerCol.type()).thenReturn(spannerType);
-    SourceColumn sourceCol = mock(SourceColumn.class);
-    when(sourceCol.type()).thenReturn(sourceType);
+    SourceColumn sourceCol = srcCol("test_col", pgType);
     return PostgreSQLDMLGenerator.getMappedColumnBinding(
-        spannerCol, sourceCol, new JSONObject(valuesJson), "+00:00");
+        spannerCol, sourceCol, new JSONObject().put("test_col", value), "+00:00");
   }
 
-  private static PreparedStatementValue bindValue(
-      Type spannerType, String sourceType, String valuesJson) {
-    ColumnBinding binding = bind(spannerType, sourceType, valuesJson);
+  private static PreparedStatementValue bindValue(Type spannerType, String pgType, Object value) {
+    ColumnBinding binding = bind(spannerType, pgType, value);
     assertThat(binding.getPlaceholderSql()).isEqualTo("?");
     assertThat(binding.getParams()).hasSize(1);
     return binding.getParams().get(0);
   }
 
-  private static PreparedStatementValue customValue(String sourceType, Object value) {
-    SourceColumn sourceCol = mock(SourceColumn.class);
-    when(sourceCol.type()).thenReturn(sourceType);
-    ColumnBinding binding = PostgreSQLDMLGenerator.getCustomValueBinding(sourceCol, value);
+  private static PreparedStatementValue customValue(String pgType, Object value) {
+    ColumnBinding binding =
+        PostgreSQLDMLGenerator.getCustomValueBinding(srcCol("test_col", pgType), value);
     assertThat(binding.getPlaceholderSql()).isEqualTo("?");
     assertThat(binding.getParams()).hasSize(1);
     return binding.getParams().get(0);
@@ -1454,204 +1847,69 @@ public final class PostgreSQLDMLGeneratorTest {
     return mapper;
   }
 
-  private static byte[] base64(String encoded) {
-    return Base64.getDecoder().decode(encoded);
+  // PreparedStatementValue.toString() redacts values for PII safety; unpack them on failure.
+  private static void assertParams(@Nullable List<?> actual, PreparedStatementValue... expected) {
+    assertParams(actual, Arrays.asList(expected));
   }
 
-  /**
-   * Scanner-based parsed view of a parameterized PostgreSQL DML statement mapping each column to
-   * its SQL placeholder fragment (or {@code IS NULL}) and bound {@link PreparedStatementValue}s.
-   * Handles double-quoted identifiers with {@code ""} escapes and nested parentheses.
-   */
-  private static final class BoundDml {
-    private final Map<String, String> placeholders = new LinkedHashMap<>();
-    private final Map<String, List<PreparedStatementValue>> params = new LinkedHashMap<>();
+  private static void assertParams(@Nullable List<?> actual, List<?> expected) {
+    assertWithMessage(
+            "PreparedStatement parameters mismatch\n  actual:   %s\n  expected: %s",
+            describeParams(actual), describeParams(expected))
+        .that(actual)
+        .containsExactlyElementsIn(expected)
+        .inOrder();
+  }
 
-    static BoundDml of(DMLGeneratorResponse response) {
-      return new BoundDml(response.getDmlStatement(), response.getPreparedStatementParameters());
+  private static String describeParams(@Nullable List<?> params) {
+    if (params == null) {
+      return "null";
     }
-
-    private BoundDml(String sql, List<Object> allParams) {
-      assertThat(allParams).isNotNull();
-      int paramIdx = 0;
-      if (sql.startsWith("DELETE FROM ")) {
-        int pos = skipQuotedIdentifier(sql, "DELETE FROM ".length());
-        assertThat(sql.startsWith(" WHERE ", pos)).isTrue();
-        pos += " WHERE ".length();
-        while (pos < sql.length()) {
-          StringBuilder col = new StringBuilder();
-          pos = readQuotedIdentifier(sql, pos, col);
-          if (sql.startsWith(" IS NULL", pos)) {
-            pos += " IS NULL".length();
-            placeholders.put(col.toString(), "IS NULL");
-            params.put(col.toString(), ImmutableList.of());
-          } else {
-            assertThat(sql.startsWith(" = ", pos)).isTrue();
-            pos += " = ".length();
-            int end = findNextTopLevel(sql, pos, " AND ");
-            String placeholder = sql.substring(pos, end);
-            paramIdx = recordColumn(col.toString(), placeholder, allParams, paramIdx);
-            pos = end;
-          }
-          if (sql.startsWith(" AND ", pos)) {
-            pos += " AND ".length();
-          }
-        }
-      } else {
-        assertThat(sql).startsWith("INSERT INTO ");
-        int pos = skipQuotedIdentifier(sql, "INSERT INTO ".length());
-        assertThat(sql.startsWith(" (", pos)).isTrue();
-        pos += 2;
-
-        List<String> cols = new ArrayList<>();
-        while (pos < sql.length() && sql.charAt(pos) != ')') {
-          StringBuilder col = new StringBuilder();
-          pos = readQuotedIdentifier(sql, pos, col);
-          cols.add(col.toString());
-          if (pos < sql.length() && sql.charAt(pos) == ',') {
-            pos++;
-          }
-        }
-        assertThat(sql.startsWith(") VALUES (", pos)).isTrue();
-        pos += ") VALUES (".length();
-
-        int valsEnd = findMatchingParen(sql, pos - 1);
-        List<String> vals = splitTopLevelCommas(sql.substring(pos, valsEnd));
-        assertThat(cols.size()).isEqualTo(vals.size());
-        for (int i = 0; i < cols.size(); i++) {
-          paramIdx = recordColumn(cols.get(i), vals.get(i), allParams, paramIdx);
-        }
-      }
-      assertThat(paramIdx).isEqualTo(allParams.size());
-    }
-
-    private static int readQuotedIdentifier(String sql, int start, StringBuilder out) {
-      assertThat(sql.charAt(start)).isEqualTo('"');
-      int i = start + 1;
-      while (i < sql.length()) {
-        char c = sql.charAt(i);
-        if (c == '"') {
-          if (i + 1 < sql.length() && sql.charAt(i + 1) == '"') {
-            out.append('"');
-            i += 2;
-          } else {
-            return i + 1;
-          }
+    List<String> parts = new ArrayList<>(params.size());
+    for (Object item : params) {
+      if (item instanceof PreparedStatementValue) {
+        PreparedStatementValue psv = (PreparedStatementValue) item;
+        Object val = psv.getValue();
+        String formattedVal;
+        if (val instanceof byte[]) {
+          formattedVal = "bytes(0x" + DMLGeneratorUtils.bytesToHex((byte[]) val) + ")";
+        } else if (val instanceof String) {
+          formattedVal = "\"" + val + "\"";
         } else {
-          out.append(c);
-          i++;
+          formattedVal = String.valueOf(val);
         }
+        parts.add("(" + sqlTypeName(psv.getSqlType()) + ", " + formattedVal + ")");
+      } else {
+        parts.add(String.valueOf(item));
       }
-      throw new AssertionError("Unterminated quoted identifier in SQL: " + sql);
     }
+    return parts.toString();
+  }
 
-    private static int skipQuotedIdentifier(String sql, int start) {
-      return readQuotedIdentifier(sql, start, new StringBuilder());
+  private static String sqlTypeName(int sqlType) {
+    switch (sqlType) {
+      case Types.VARCHAR:
+        return "VARCHAR";
+      case Types.OTHER:
+        return "OTHER";
+      case Types.VARBINARY:
+        return "VARBINARY";
+      case Types.BOOLEAN:
+        return "BOOLEAN";
+      case Types.DECIMAL:
+        return "DECIMAL";
+      case Types.BIGINT:
+        return "BIGINT";
+      case Types.DOUBLE:
+        return "DOUBLE";
+      case Types.NULL:
+        return "NULL";
+      default:
+        return "sqlType=" + sqlType;
     }
+  }
 
-    private static int findMatchingParen(String sql, int openParenIdx) {
-      int depth = 0;
-      boolean inSingleQuote = false;
-      for (int i = openParenIdx; i < sql.length(); i++) {
-        char c = sql.charAt(i);
-        if (c == '\'') {
-          inSingleQuote = !inSingleQuote;
-        } else if (!inSingleQuote) {
-          if (c == '(') {
-            depth++;
-          } else if (c == ')') {
-            depth--;
-            if (depth == 0) {
-              return i;
-            }
-          }
-        }
-      }
-      throw new AssertionError("Unmatched '(' in SQL: " + sql);
-    }
-
-    private static int findNextTopLevel(String sql, int start, String delimiter) {
-      int depth = 0;
-      boolean inSingleQuote = false;
-      for (int i = start; i < sql.length(); i++) {
-        char c = sql.charAt(i);
-        if (c == '\'') {
-          inSingleQuote = !inSingleQuote;
-        } else if (!inSingleQuote) {
-          if (c == '(') {
-            depth++;
-          } else if (c == ')') {
-            depth--;
-          } else if (depth == 0 && sql.startsWith(delimiter, i)) {
-            return i;
-          }
-        }
-      }
-      return sql.length();
-    }
-
-    private static List<String> splitTopLevelCommas(String exprList) {
-      List<String> parts = new ArrayList<>();
-      int start = 0;
-      int depth = 0;
-      boolean inSingleQuote = false;
-      for (int i = 0; i < exprList.length(); i++) {
-        char c = exprList.charAt(i);
-        if (c == '\'') {
-          inSingleQuote = !inSingleQuote;
-        } else if (!inSingleQuote) {
-          if (c == '(') {
-            depth++;
-          } else if (c == ')') {
-            depth--;
-          } else if (c == ',' && depth == 0) {
-            parts.add(exprList.substring(start, i));
-            start = i + 1;
-          }
-        }
-      }
-      parts.add(exprList.substring(start));
-      return parts;
-    }
-
-    private int recordColumn(
-        String column, String placeholder, List<Object> allParams, int paramIdx) {
-      long count = placeholder.chars().filter(c -> c == '?').count();
-      List<PreparedStatementValue> bound = new ArrayList<>();
-      for (int i = 0; i < count; i++) {
-        bound.add((PreparedStatementValue) allParams.get(paramIdx++));
-      }
-      placeholders.put(column, placeholder);
-      params.put(column, bound);
-      return paramIdx;
-    }
-
-    String placeholder(String column) {
-      assertThat(placeholders).containsKey(column);
-      return placeholders.get(column);
-    }
-
-    PreparedStatementValue param(String column) {
-      assertThat(params).containsKey(column);
-      List<PreparedStatementValue> bound = params.get(column);
-      assertThat(bound).hasSize(1);
-      return bound.get(0);
-    }
-
-    Object value(String column) {
-      return param(column).getValue();
-    }
-
-    byte[] bytes(String column) {
-      Object value = value(column);
-      assertThat(value).isInstanceOf(byte[].class);
-      return (byte[]) value;
-    }
-
-    BigDecimal decimal(String column) {
-      Object value = value(column);
-      assertThat(value).isInstanceOf(BigDecimal.class);
-      return (BigDecimal) value;
-    }
+  private static byte[] decodeBase64(String encoded) {
+    return Base64.getDecoder().decode(encoded);
   }
 }
