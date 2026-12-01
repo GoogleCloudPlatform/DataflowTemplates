@@ -156,7 +156,7 @@ options:
           example, 'bucket(col, 4)', 'day(ts)'). Direction defaults to
           ascending; null order defaults to nulls-first for ascending and
           nulls-last for descending. For more information on sort orders, please
-          visit https://iceberg.apache.org/spec/#sort-orders.
+          visit https://iceberg.apache.org/spec/#sorting.
         example: '["id asc", "day(ts) desc nulls last"]'
         required: false
         type: text
