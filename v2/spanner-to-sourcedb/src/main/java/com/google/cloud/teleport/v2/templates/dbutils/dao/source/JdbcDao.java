@@ -17,19 +17,19 @@ package com.google.cloud.teleport.v2.templates.dbutils.dao.source;
 
 import com.google.cloud.teleport.v2.spanner.migrations.connection.IConnectionHelper;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ConnectionException;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.PreparedStatementValue;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
+import java.io.ByteArrayInputStream;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Statement;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.List;
 
 public class JdbcDao implements IDao {
-  private String sqlUrl;
-  private String sqlUser;
-
+  private final String sqlUrl;
+  private final String sqlUser;
   private final IConnectionHelper connectionHelper;
-
-  private static final Logger LOG = LoggerFactory.getLogger(JdbcDao.class);
 
   public JdbcDao(String sqlUrl, String sqlUser, IConnectionHelper connectionHelper) {
     this.sqlUrl = sqlUrl;
@@ -41,49 +41,67 @@ public class JdbcDao implements IDao {
   public void write(
       DMLGeneratorResponse dmlGeneratorResponse, TransactionalCheck transactionalCheck)
       throws Exception {
-    Connection connObj = null;
-    Statement statement = null;
-
     String dmlStatement = dmlGeneratorResponse.getDmlStatement();
 
-    try {
-      connObj = (Connection) connectionHelper.getConnection(this.sqlUrl + "/" + this.sqlUser);
+    // Try-with-resources ensures the pooled connection is always returned even if statement.close()
+    // throws on a broken socket or after a failed transactional check.
+    try (Connection connObj =
+        (Connection) connectionHelper.getConnection(this.sqlUrl + "/" + this.sqlUser)) {
       if (connObj == null) {
         throw new ConnectionException("Connection is null");
       }
       connObj.setAutoCommit(false);
-      java.util.List<Object> params = dmlGeneratorResponse.getPreparedStatementParameters();
-      if (params != null && !params.isEmpty()) {
-        java.sql.PreparedStatement pstmt = connObj.prepareStatement(dmlStatement);
-        statement = pstmt;
-        int paramIdx = 1;
-        for (Object param : params) {
-          if (param instanceof byte[]) {
-            byte[] bytes = (byte[]) param;
-            pstmt.setBlob(paramIdx++, new java.io.ByteArrayInputStream(bytes), bytes.length);
-          } else {
-            pstmt.setObject(paramIdx++, param);
+      try {
+        List<Object> params = dmlGeneratorResponse.getPreparedStatementParameters();
+        if (params != null && !params.isEmpty()) {
+          try (PreparedStatement pstmt = connObj.prepareStatement(dmlStatement)) {
+            int paramIdx = 1;
+            for (Object param : params) {
+              bindParameter(pstmt, paramIdx++, param);
+            }
+            pstmt.executeUpdate();
+          }
+        } else {
+          // Statements without bound parameters execute via plain Statement: currently every MySQL
+          // and SQL Server write, non-LOB Oracle writes, and parameterless PostgreSQL deletes (for
+          // example all-IS NULL predicates).
+          // TODO: Switch to PreparedStatement whenever params != null and remove raw Statement
+          // execution once MySQL, Oracle, and SQL Server migrate to PreparedStatement binding.
+          try (Statement statement = connObj.createStatement()) {
+            statement.executeUpdate(dmlStatement);
           }
         }
-        pstmt.executeUpdate();
-      } else {
-        statement = connObj.createStatement();
-        statement.executeUpdate(dmlStatement);
-      }
 
-      if (transactionalCheck != null) {
-        transactionalCheck.check();
+        if (transactionalCheck != null) {
+          transactionalCheck.check();
+        }
+        connObj.commit();
+      } catch (Exception e) {
+        // Explicitly roll back before returning the connection to the pool so drivers that do not
+        // auto-rollback on close (or non-HikariCP helpers) never commit partial writes.
+        try {
+          connObj.rollback();
+        } catch (Exception rollbackEx) {
+          e.addSuppressed(rollbackEx);
+        }
+        throw e;
       }
-      connObj.commit();
+    }
+  }
 
-    } finally {
+  private void bindParameter(PreparedStatement pstmt, int paramIdx, Object param)
+      throws SQLException {
+    if (param instanceof PreparedStatementValue) {
+      ((PreparedStatementValue) param).bindTo(pstmt, paramIdx);
+      return;
+    }
 
-      if (statement != null) {
-        statement.close();
-      }
-      if (connObj != null) {
-        connObj.close();
-      }
+    // Untyped parameters, currently only produced by OracleDMLGenerator (LOB bindings).
+    if (param instanceof byte[]) {
+      byte[] bytes = (byte[]) param;
+      pstmt.setBlob(paramIdx, new ByteArrayInputStream(bytes), bytes.length);
+    } else {
+      pstmt.setObject(paramIdx, param);
     }
   }
 }

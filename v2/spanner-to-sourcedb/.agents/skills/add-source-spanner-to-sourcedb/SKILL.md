@@ -60,6 +60,7 @@ Implement `ISpToSrcSourceConnector` in `com.google.cloud.teleport.v2.templates.s
 
 ### Step 2: Implement `<Source>DMLGenerator` and Source Processing Classes
 1. Implement `IDMLGenerator` (`<Source>DMLGenerator.java`) in `com.google.cloud.teleport.v2.templates.source.<source_type>` to generate dialect-specific DML statements (`INSERT`, `UPDATE`, `DELETE`) for the target database.
+   * For JDBC sources, **MUST** use `DMLGeneratorUtils.getColumnBindings` / `getPkColumnBindings`, `ColumnBinding`, and `PreparedStatementValue` so all record values, `NULL`s, and custom transformation outputs are bound as `PreparedStatement` parameters (never concatenated into SQL), and escape all table and column identifiers for the target dialect.
 2. Implement remaining source-specific change event context, schema scanning, type mapping, and DAO classes in package `com.google.cloud.teleport.v2.templates.source.<source_type>` similar to other existing source connectors.
 
 ### Step 3: Register Source in Constants & Processor Factory

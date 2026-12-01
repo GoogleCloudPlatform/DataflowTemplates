@@ -113,8 +113,8 @@ public class CustomTransformationForDLQIT implements ISpannerMigrationTransforme
     if (tableName.equalsIgnoreCase("Orders")) {
       Object sourceObj = requestRow.get("OrderSource");
       String source = (sourceObj != null) ? (String) sourceObj : "UNKNOWN_SYSTEM";
-      // Enclose in single quotes since DML generator injects custom responses directly as raw
-      // values
+      // Enclose in single quotes for MySQL/un-migrated JDBC dialects that still inject custom
+      // responses as raw SQL text (PostgreSQL binds raw values via PreparedStatement parameters).
       String legacySys = "'" + source + "_v1'";
       responseRow.put("LegacyOrderSystem", legacySys);
       return new MigrationTransformationResponse(responseRow, false);
