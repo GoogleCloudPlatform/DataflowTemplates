@@ -78,14 +78,14 @@ pipeline:
           output: errors
 
     - type: WindowInto
-      name: WindowInto
+      name: WindowGoodRecords
       input: ConvertToBigtableMutations
       config:
         windowing: {{ windowing }}
 
     - type: WriteToBigTable
       name: WriteToBigtable
-      input: WindowInto
+      input: WindowGoodRecords
       config:
         project: {{ projectId }}
         instance: {{ instanceId }}
