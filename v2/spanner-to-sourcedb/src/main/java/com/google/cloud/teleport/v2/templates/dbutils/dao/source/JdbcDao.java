@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.templates.dbutils.dao.source;
 
 import com.google.cloud.teleport.v2.spanner.migrations.connection.IConnectionHelper;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ConnectionException;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.PreparedStatementValue;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import java.io.ByteArrayInputStream;
 import java.sql.Connection;
@@ -61,8 +62,11 @@ public class JdbcDao implements IDao {
             pstmt.executeUpdate();
           }
         } else {
-          // Statements without bound parameters execute via plain Statement (for example non-LOB
-          // Oracle writes and existing raw-SQL dialects).
+          // Statements without bound parameters execute via plain Statement: currently every MySQL
+          // and SQL Server write, non-LOB Oracle writes, and parameterless PostgreSQL deletes (for
+          // example all-IS NULL predicates).
+          // TODO: Switch to PreparedStatement whenever params != null and remove raw Statement
+          // execution once MySQL, Oracle, and SQL Server migrate to PreparedStatement binding.
           try (Statement statement = connObj.createStatement()) {
             statement.executeUpdate(dmlStatement);
           }
@@ -87,6 +91,11 @@ public class JdbcDao implements IDao {
 
   private void bindParameter(PreparedStatement pstmt, int paramIdx, Object param)
       throws SQLException {
+    if (param instanceof PreparedStatementValue) {
+      ((PreparedStatementValue) param).bindTo(pstmt, paramIdx);
+      return;
+    }
+
     // Untyped parameters, currently only produced by OracleDMLGenerator (LOB bindings).
     if (param instanceof byte[]) {
       byte[] bytes = (byte[]) param;

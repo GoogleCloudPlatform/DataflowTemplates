@@ -33,12 +33,15 @@ import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ConnectionExce
 import com.google.cloud.teleport.v2.templates.dbutils.dao.source.JdbcDao;
 import com.google.cloud.teleport.v2.templates.dbutils.dao.source.TransactionalCheck;
 import com.google.cloud.teleport.v2.templates.dbutils.dao.source.TransactionalCheckException;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.PreparedStatementValue;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.Arrays;
 import java.util.Collections;
 import org.junit.Before;
@@ -108,6 +111,42 @@ public final class JdbcDaoTest {
   }
 
   @Test
+  public void testPreparedStatementWithTypedParameters() throws Exception {
+    when(mockConnectionHelper.getConnection("url/user")).thenReturn(mockConnection);
+    byte[] bytes = new byte[] {1, 2, 3};
+    DMLGeneratorResponse response = new DMLGeneratorResponse("sql ? ? ? ? ? ? ? ? ?");
+    response.setPreparedStatementParameters(
+        Arrays.asList(
+            PreparedStatementValue.ofString("a'b"),
+            PreparedStatementValue.ofUntypedString("{\"a\":1}"),
+            PreparedStatementValue.ofBytes(bytes),
+            PreparedStatementValue.ofBoolean(true),
+            PreparedStatementValue.ofBigDecimal(new BigDecimal("4.2")),
+            PreparedStatementValue.ofLong(7L),
+            PreparedStatementValue.ofDouble(1.7976931348623157E308),
+            PreparedStatementValue.nullValue(Types.NULL),
+            PreparedStatementValue.ofString(null)));
+
+    new JdbcDao("url", "user", mockConnectionHelper).write(response, null);
+
+    verify(mockConnection).prepareStatement(eq("sql ? ? ? ? ? ? ? ? ?"));
+    verify(mockPreparedStatement).setString(1, "a'b");
+    verify(mockPreparedStatement).setObject(2, "{\"a\":1}", Types.OTHER);
+    verify(mockPreparedStatement).setBytes(3, bytes);
+    verify(mockPreparedStatement).setBoolean(4, true);
+    verify(mockPreparedStatement).setBigDecimal(5, new BigDecimal("4.2"));
+    verify(mockPreparedStatement).setLong(6, 7L);
+    verify(mockPreparedStatement).setDouble(7, 1.7976931348623157E308);
+    verify(mockPreparedStatement).setNull(8, Types.NULL);
+    verify(mockPreparedStatement).setNull(9, Types.VARCHAR);
+    verify(mockPreparedStatement).executeUpdate();
+    verify(mockPreparedStatement).close();
+    verify(mockConnection).commit();
+    verify(mockConnection).close();
+    verify(mockConnection, never()).createStatement();
+  }
+
+  @Test
   public void testSuccessWithTransactionalCheckOrdering() throws Exception {
     when(mockConnectionHelper.getConnection("url/user")).thenReturn(mockConnection);
     TransactionalCheck check = mock(TransactionalCheck.class);
@@ -149,7 +188,8 @@ public final class JdbcDaoTest {
     doThrow(new SQLException("socket closed")).when(mockPreparedStatement).close();
 
     DMLGeneratorResponse response = new DMLGeneratorResponse("sql ?");
-    response.setPreparedStatementParameters(Collections.singletonList("val"));
+    response.setPreparedStatementParameters(
+        Collections.singletonList(PreparedStatementValue.ofString("val")));
 
     assertThrows(
         SQLException.class,
@@ -172,7 +212,8 @@ public final class JdbcDaoTest {
     doThrow(rollbackEx).when(mockConnection).rollback();
 
     DMLGeneratorResponse response = new DMLGeneratorResponse("sql ?");
-    response.setPreparedStatementParameters(Collections.singletonList("val"));
+    response.setPreparedStatementParameters(
+        Collections.singletonList(PreparedStatementValue.ofString("val")));
 
     SQLException thrown =
         assertThrows(
@@ -183,6 +224,29 @@ public final class JdbcDaoTest {
     assertEquals(2, thrown.getSuppressed().length);
     assertEquals(closeEx, thrown.getSuppressed()[0]);
     assertEquals(rollbackEx, thrown.getSuppressed()[1]);
+    verify(mockConnection).close();
+  }
+
+  @Test
+  public void testBindParameterThrowsPartWayRollsBackAndClosesResources() throws Exception {
+    when(mockConnectionHelper.getConnection("url/user")).thenReturn(mockConnection);
+    SQLException bindEx = new SQLException("bind failed on param 2");
+    doThrow(bindEx).when(mockPreparedStatement).setLong(2, 99L);
+
+    DMLGeneratorResponse response = new DMLGeneratorResponse("sql ? ?");
+    response.setPreparedStatementParameters(
+        Arrays.asList(PreparedStatementValue.ofString("ok"), PreparedStatementValue.ofLong(99L)));
+
+    SQLException thrown =
+        assertThrows(
+            SQLException.class,
+            () -> new JdbcDao("url", "user", mockConnectionHelper).write(response, null));
+
+    assertEquals(bindEx, thrown);
+    verify(mockPreparedStatement, never()).executeUpdate();
+    verify(mockPreparedStatement).close();
+    verify(mockConnection).rollback();
+    verify(mockConnection, never()).commit();
     verify(mockConnection).close();
   }
 
@@ -290,7 +354,8 @@ public final class JdbcDaoTest {
     doThrow(rollbackEx).when(mockConnection).rollback();
 
     DMLGeneratorResponse response = new DMLGeneratorResponse("sql ?");
-    response.setPreparedStatementParameters(Collections.singletonList("val"));
+    response.setPreparedStatementParameters(
+        Collections.singletonList(PreparedStatementValue.ofString("val")));
 
     TransactionalCheckException thrown =
         assertThrows(
