@@ -28,13 +28,28 @@ import com.google.cloud.teleport.v2.spanner.ddl.Table;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceColumn;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
+import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.common.collect.ImmutableList;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
 
+/** Unit tests for {@link DMLGeneratorUtils}. */
+@RunWith(JUnit4.class)
 public class DMLGeneratorUtilsTest {
+
+  @Test
+  public void testBytesToHex() {
+    assertEquals("", DMLGeneratorUtils.bytesToHex(new byte[0]));
+    assertEquals(
+        "00ff8048656c6c6f",
+        DMLGeneratorUtils.bytesToHex(
+            new byte[] {0x00, (byte) 0xFF, (byte) 0x80, 'H', 'e', 'l', 'l', 'o'}));
+  }
 
   @Test
   public void testConvertBase64ToRawHex_Null() {
@@ -318,5 +333,101 @@ public class DMLGeneratorUtilsTest {
     assertEquals(1, response.size());
     assertEquals("mapped_val1", response.get("col1"));
     assertFalse(response.containsKey("col2"));
+  }
+
+  @Test
+  public void testNonFiniteHelpers() {
+    JSONObject json =
+        new JSONObject()
+            .put("nan_str", "NaN")
+            .put("inf_str", " Infinity ")
+            .put("pinf_str", "+Infinity")
+            .put("ninf_str", "-Infinity")
+            .put("finite_num", 42.5)
+            .put("normal_str", "hello");
+
+    assertEquals("NaN", DMLGeneratorUtils.getNonFiniteText(json, "nan_str"));
+    assertEquals("Infinity", DMLGeneratorUtils.getNonFiniteText(json, "inf_str"));
+    assertEquals("+Infinity", DMLGeneratorUtils.getNonFiniteText(json, "pinf_str"));
+    assertEquals("-Infinity", DMLGeneratorUtils.getNonFiniteText(json, "ninf_str"));
+    assertNull(DMLGeneratorUtils.getNonFiniteText(json, "finite_num"));
+    assertNull(DMLGeneratorUtils.getNonFiniteText(json, "normal_str"));
+
+    assertTrue(DMLGeneratorUtils.isNonFiniteLiteral(" -Infinity "));
+    assertTrue(DMLGeneratorUtils.isNonFiniteLiteral("+Infinity"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteLiteral("nan"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteLiteral("42"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteLiteral(null));
+    assertTrue(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.NUMERIC));
+    assertTrue(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.PG_NUMERIC));
+    assertTrue(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.FLOAT32));
+    assertTrue(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.FLOAT64));
+    assertTrue(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.PG_FLOAT4));
+    assertTrue(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.PG_FLOAT8));
+    assertFalse(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.INT64));
+    assertFalse(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.STRING));
+    assertFalse(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.BOOL));
+    assertFalse(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.DATE));
+    assertFalse(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.BYTES));
+    assertFalse(DMLGeneratorUtils.isFloatOrNumeric(Type.Code.UUID));
+  }
+
+  @Test
+  public void testGetSpannerStringValue_PreservesNumericDecimalTextAndFormatsTypes() {
+    // Parse raw JSON so org.json produces BigDecimal for decimal numbers (matching live streams).
+    JSONObject parsedJson =
+        new JSONObject("{\"parsed_small_num\": 0.0000001, \"parsed_flt\": 42.5}");
+    JSONObject json =
+        new JSONObject()
+            .put("small_num_str", "0.0000001")
+            .put("small_num_json", 0.0000001d)
+            .put("float_num_json", 1.1f)
+            .put("nan_str", "NaN")
+            .put("finite_float", 42.5)
+            .put("bool_col", true)
+            .put("json_num", 42)
+            .put("str_arr", new JSONArray(new String[] {"a", "b"}))
+            .put("int_arr", new JSONArray(new int[] {1, 2}))
+            .put("pg_str_arr", new JSONArray(new String[] {"x", "y"}));
+
+    // GoogleSQL NUMERIC and PG_NUMERIC string values preserve exact text (never reformatted to
+    // 1E-7); parsed BigDecimal and programmatic Double/Float use plain decimal representation.
+    assertEquals(
+        "0.0000001",
+        DMLGeneratorUtils.getSpannerStringValue(Type.numeric(), json, "small_num_str"));
+    assertEquals(
+        "0.0000001",
+        DMLGeneratorUtils.getSpannerStringValue(Type.pgNumeric(), json, "small_num_str"));
+    assertEquals(
+        "0.0000001",
+        DMLGeneratorUtils.getSpannerStringValue(Type.numeric(), parsedJson, "parsed_small_num"));
+    assertEquals(
+        "0.0000001",
+        DMLGeneratorUtils.getSpannerStringValue(Type.numeric(), json, "small_num_json"));
+    assertEquals(
+        "1.1", DMLGeneratorUtils.getSpannerStringValue(Type.numeric(), json, "float_num_json"));
+    assertEquals("NaN", DMLGeneratorUtils.getSpannerStringValue(Type.pgNumeric(), json, "nan_str"));
+
+    assertEquals("NaN", DMLGeneratorUtils.getSpannerStringValue(Type.float64(), json, "nan_str"));
+    assertEquals(
+        "42.5", DMLGeneratorUtils.getSpannerStringValue(Type.float64(), json, "finite_float"));
+    assertEquals(
+        "42.5", DMLGeneratorUtils.getSpannerStringValue(Type.float64(), parsedJson, "parsed_flt"));
+    assertEquals("true", DMLGeneratorUtils.getSpannerStringValue(Type.bool(), json, "bool_col"));
+    assertEquals("42", DMLGeneratorUtils.getSpannerStringValue(Type.int64(), json, "json_num"));
+    assertEquals(
+        "a,b", DMLGeneratorUtils.getSpannerStringValue(Type.array(Type.string()), json, "str_arr"));
+    assertEquals(
+        "[1,2]",
+        DMLGeneratorUtils.getSpannerStringValue(Type.array(Type.int64()), json, "int_arr"));
+    assertEquals(
+        "x,y",
+        DMLGeneratorUtils.getSpannerStringValue(
+            Type.pgArray(Type.pgVarchar()), json, "pg_str_arr"));
+    assertEquals(
+        "x,y",
+        DMLGeneratorUtils.getSpannerStringValue(Type.pgArray(Type.pgText()), json, "pg_str_arr"));
+    assertEquals("ab", DMLGeneratorUtils.removeNullBytes("a\u0000b"));
+    assertNull(DMLGeneratorUtils.removeNullBytes(null));
   }
 }
