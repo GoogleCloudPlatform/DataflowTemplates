@@ -24,6 +24,9 @@ import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.common.collect.ImmutableSet;
 import java.math.BigDecimal;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,6 +57,21 @@ public class DMLGeneratorUtils {
         JSONObject valuesJson,
         String sourceDbTimezoneOffset,
         List<Object> preparedStatementParameters);
+  }
+
+  @FunctionalInterface
+  private interface GenericColumnMapper<V> {
+    V mapValue(Column spannerColDef, SourceColumn sourceColDef, JSONObject valuesJson);
+  }
+
+  @FunctionalInterface
+  private interface GenericCustomMapper<V> {
+    V mapCustom(SourceColumn sourceColDef, @Nullable Object customValue);
+  }
+
+  @FunctionalInterface
+  private interface GenericNullMapper<V> {
+    V mapNull(SourceColumn sourceColDef);
   }
 
   /** Encodes {@code bytes} as lowercase hexadecimal characters. */
@@ -93,69 +111,22 @@ public class DMLGeneratorUtils {
       Map<String, Object> customTransformationResponse,
       ColumnValueMapper columnValueMapper,
       List<Object> preparedStatementParameters) {
-    Map<String, String> response = new java.util.LinkedHashMap<>();
-
-    List<String> sourcePKs = sourceTable.primaryKeyColumns();
-    Set<String> customTransformColumns = null;
-    if (customTransformationResponse != null) {
-      customTransformColumns = customTransformationResponse.keySet();
-    }
-    for (SourceColumn sourceColDef : sourceTable.columns()) {
-      String colName = sourceColDef.name();
-      if (sourcePKs.contains(colName)) {
-        continue; // we only need non-primary keys
-      }
-      if (sourceColDef.isGenerated()) {
-        continue;
-      }
-      if (customTransformColumns != null && customTransformColumns.contains(colName)) {
-        response.put(colName, customTransformationResponse.get(colName).toString());
-        continue;
-      }
-      String spannerColumnName = "";
-      try {
-        spannerColumnName = schemaMapper.getSpannerColumnName("", sourceTable.name(), colName);
-      } catch (NoSuchElementException e) {
-        continue;
-      }
-      Column spannerColDef = spannerTable.column(spannerColumnName);
-      if (spannerColDef == null) {
-        continue;
-      }
-      String columnValue = "";
-      String actualColName = spannerColDef.name();
-      if (keyValuesJson.has(actualColName)) {
-        if (keyValuesJson.isNull(actualColName)) {
-          response.put(colName, null);
-          continue;
-        }
-        columnValue =
+    return resolveNonPkColumns(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        (spannerColDef, sourceColDef, valuesJson) ->
             columnValueMapper.getMappedColumnValue(
                 spannerColDef,
                 sourceColDef,
-                keyValuesJson,
+                valuesJson,
                 sourceDbTimezoneOffset,
-                preparedStatementParameters);
-      } else if (newValuesJson.has(actualColName)) {
-        if (newValuesJson.isNull(actualColName)) {
-          response.put(colName, null);
-          continue;
-        }
-        columnValue =
-            columnValueMapper.getMappedColumnValue(
-                spannerColDef,
-                sourceColDef,
-                newValuesJson,
-                sourceDbTimezoneOffset,
-                preparedStatementParameters);
-      } else {
-        continue;
-      }
-
-      response.put(colName, columnValue);
-    }
-
-    return response;
+                preparedStatementParameters),
+        (sourceColDef, customVal) -> customVal == null ? null : customVal.toString(),
+        sourceColDef -> null);
   }
 
   public static Map<String, String> getPkColumnValues(
@@ -168,18 +139,92 @@ public class DMLGeneratorUtils {
       Map<String, Object> customTransformationResponse,
       ColumnValueMapper columnValueMapper,
       List<Object> preparedStatementParameters) {
-    Map<String, String> response = new java.util.LinkedHashMap<>();
+    return resolvePkColumns(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        (spannerColDef, sourceColDef, valuesJson) ->
+            columnValueMapper.getMappedColumnValue(
+                spannerColDef,
+                sourceColDef,
+                valuesJson,
+                sourceDbTimezoneOffset,
+                preparedStatementParameters),
+        (sourceColDef, customVal) -> customVal == null ? null : customVal.toString(),
+        sourceColDef -> null);
+  }
 
-    List<String> sourcePKs = sourceTable.primaryKeyColumns();
-    Set<String> customTransformColumns = null;
-    if (customTransformationResponse != null) {
-      customTransformColumns = customTransformationResponse.keySet();
+  private static <V> Map<String, V> resolveNonPkColumns(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      @Nullable JSONObject newValuesJson,
+      @Nullable JSONObject keyValuesJson,
+      @Nullable Map<String, Object> customTransformationResponse,
+      GenericColumnMapper<V> columnMapper,
+      GenericCustomMapper<V> customMapper,
+      GenericNullMapper<V> nullMapper) {
+    Map<String, V> response = new LinkedHashMap<>();
+    Set<String> sourcePKs =
+        sourceTable.primaryKeyColumns() == null
+            ? Collections.emptySet()
+            : new HashSet<>(sourceTable.primaryKeyColumns());
+    boolean warnIfMissingInSpanner = false;
+
+    for (SourceColumn sourceColDef : sourceTable.columns()) {
+      String colName = sourceColDef.name();
+      // Non-PK pass excludes primary keys (resolved separately) and database-generated columns.
+      if (sourcePKs.contains(colName) || sourceColDef.isGenerated()) {
+        continue;
+      }
+      // Custom transformation overrides take precedence even when the transformed value is null.
+      if (customTransformationResponse != null
+          && customTransformationResponse.containsKey(colName)) {
+        response.put(
+            colName,
+            customMapper.mapCustom(sourceColDef, customTransformationResponse.get(colName)));
+        continue;
+      }
+      Column spannerColDef =
+          resolveSpannerColumn(
+              schemaMapper, spannerTable, sourceTable.name(), colName, warnIfMissingInSpanner);
+      if (spannerColDef == null) {
+        continue;
+      }
+      JSONObject valuesJson = selectValuesJson(spannerColDef.name(), newValuesJson, keyValuesJson);
+      if (valuesJson == null) {
+        continue;
+      }
+      V resolved =
+          valuesJson.isNull(spannerColDef.name())
+              ? nullMapper.mapNull(sourceColDef)
+              : columnMapper.mapValue(spannerColDef, sourceColDef, valuesJson);
+      response.put(colName, resolved);
     }
 
-    boolean doesGeneratedColumnExist = false;
+    return response;
+  }
 
-    for (int i = 0; i < sourcePKs.size(); i++) {
-      String sourceColName = sourcePKs.get(i);
+  @Nullable
+  private static <V> Map<String, V> resolvePkColumns(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      @Nullable JSONObject newValuesJson,
+      @Nullable JSONObject keyValuesJson,
+      @Nullable Map<String, Object> customTransformationResponse,
+      GenericColumnMapper<V> columnMapper,
+      GenericCustomMapper<V> customMapper,
+      GenericNullMapper<V> nullMapper) {
+    Map<String, V> response = new LinkedHashMap<>();
+    List<String> sourcePKs = sourceTable.primaryKeyColumns();
+    boolean doesGeneratedColumnExist = false;
+    boolean warnIfMissingInSpanner = true;
+
+    for (String sourceColName : sourcePKs) {
       SourceColumn sourceColDef = sourceTable.column(sourceColName);
       if (sourceColDef == null) {
         LOG.warn(
@@ -187,81 +232,110 @@ public class DMLGeneratorUtils {
         return null;
       }
 
+      // Generated PK columns cannot be written directly; record that a generated PK exists so
+      // non-PK columns are appended below to identify and compute the row.
       if (sourceColDef.isGenerated()) {
         doesGeneratedColumnExist = true;
         continue;
       }
 
-      if (customTransformColumns != null && customTransformColumns.contains(sourceColName)) {
-        response.put(sourceColName, customTransformationResponse.get(sourceColName).toString());
+      if (customTransformationResponse != null
+          && customTransformationResponse.containsKey(sourceColName)) {
+        response.put(
+            sourceColName,
+            customMapper.mapCustom(sourceColDef, customTransformationResponse.get(sourceColName)));
         continue;
       }
 
-      String spannerColName = "";
-      try {
-        spannerColName = schemaMapper.getSpannerColumnName("", sourceTable.name(), sourceColName);
-      } catch (NoSuchElementException e) {
-        continue;
-      }
-      if (spannerColName == null) {
-        continue;
-      }
-      Column spannerColDef = spannerTable.column(spannerColName);
+      // Source-only PK columns with no Spanner mapping are skipped (consistent with legacy
+      // getPkColumnValues), whereas a mapped PK column absent from both JSON payloads aborts the
+      // record by returning null.
+      // TODO: Evaluate returning null when a non-generated composite PK column has no Spanner
+      // mapping so DELETE cannot execute with a partial primary key predicate.
+      Column spannerColDef =
+          resolveSpannerColumn(
+              schemaMapper,
+              spannerTable,
+              sourceTable.name(),
+              sourceColName,
+              warnIfMissingInSpanner);
       if (spannerColDef == null) {
-        LOG.warn(
-            "The spanner column definition for {} was not found in spanner schema", spannerColName);
         continue;
       }
-      String columnValue = "";
-      String actualColName = spannerColDef.name();
-      if (keyValuesJson.has(actualColName)) {
-        if (keyValuesJson.isNull(actualColName)) {
-          response.put(sourceColName, null);
-          continue;
-        }
-        columnValue =
-            columnValueMapper.getMappedColumnValue(
-                spannerColDef,
-                sourceColDef,
-                keyValuesJson,
-                sourceDbTimezoneOffset,
-                preparedStatementParameters);
-      } else if (newValuesJson.has(actualColName)) {
-        if (newValuesJson.isNull(actualColName)) {
-          response.put(sourceColName, null);
-          continue;
-        }
-        columnValue =
-            columnValueMapper.getMappedColumnValue(
-                spannerColDef,
-                sourceColDef,
-                newValuesJson,
-                sourceDbTimezoneOffset,
-                preparedStatementParameters);
-      } else {
-        LOG.warn("The column {} was not found in input record", actualColName);
+      JSONObject valuesJson = selectValuesJson(spannerColDef.name(), newValuesJson, keyValuesJson);
+      if (valuesJson == null) {
+        LOG.warn("The column {} was not found in input record", spannerColDef.name());
         return null;
       }
-
-      response.put(sourceColName, columnValue);
+      V resolved =
+          valuesJson.isNull(spannerColDef.name())
+              ? nullMapper.mapNull(sourceColDef)
+              : columnMapper.mapValue(spannerColDef, sourceColDef, valuesJson);
+      response.put(sourceColName, resolved);
     }
 
+    // When a PK includes a generated column, the database derives the PK from non-PK columns, so
+    // include all non-PK columns in the returned map as well.
     if (doesGeneratedColumnExist) {
-      Map<String, String> generatedColumnValues =
-          getColumnValues(
+      response.putAll(
+          resolveNonPkColumns(
               schemaMapper,
               spannerTable,
               sourceTable,
               newValuesJson,
               keyValuesJson,
-              sourceDbTimezoneOffset,
               customTransformationResponse,
-              columnValueMapper,
-              preparedStatementParameters);
-      response.putAll(generatedColumnValues);
+              columnMapper,
+              customMapper,
+              nullMapper));
     }
 
     return response;
+  }
+
+  @Nullable
+  private static Column resolveSpannerColumn(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      String sourceTableName,
+      String sourceColName,
+      boolean warnIfMissingInSpanner) {
+    String spannerColName;
+    try {
+      spannerColName = schemaMapper.getSpannerColumnName("", sourceTableName, sourceColName);
+    } catch (NoSuchElementException e) {
+      // Source-only columns without a Spanner mapping are skipped unless populated by a custom
+      // transformation (handled prior to this lookup).
+      return null;
+    }
+    if (spannerColName == null) {
+      return null;
+    }
+    Column spannerColDef = spannerTable.column(spannerColName);
+    if (spannerColDef == null && warnIfMissingInSpanner) {
+      LOG.warn(
+          "The spanner column definition for {} was not found in spanner schema", spannerColName);
+    }
+    return spannerColDef;
+  }
+
+  /**
+   * Selects the JSON object containing {@code spannerColName}, preferring {@code keyValuesJson}
+   * over {@code newValuesJson} because Spanner always places primary key values in {@code
+   * keyValuesJson}. Returns {@code null} if the column is absent from both.
+   */
+  @Nullable
+  private static JSONObject selectValuesJson(
+      String spannerColName,
+      @Nullable JSONObject newValuesJson,
+      @Nullable JSONObject keyValuesJson) {
+    if (keyValuesJson != null && keyValuesJson.has(spannerColName)) {
+      return keyValuesJson;
+    }
+    if (newValuesJson != null && newValuesJson.has(spannerColName)) {
+      return newValuesJson;
+    }
+    return null;
   }
 
   private static boolean isFloat(Type.Code code) {

@@ -24,12 +24,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.spanner.ddl.Column;
+import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
 import com.google.cloud.teleport.v2.spanner.ddl.Table;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceColumn;
+import com.google.cloud.teleport.v2.spanner.sourceddl.SourceDatabaseType;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
 import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.common.collect.ImmutableList;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import org.json.JSONArray;
@@ -336,6 +339,65 @@ public class DMLGeneratorUtilsTest {
   }
 
   @Test
+  public void testLegacyGetColumnAndPkValues_HandleNullCustomTransformationWithoutNpe() {
+    Table spannerTable =
+        Ddl.builder()
+            .createTable("t")
+            .column("pk")
+            .string()
+            .max()
+            .endColumn()
+            .column("c1")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("pk")
+            .end()
+            .endTable()
+            .build()
+            .table("t");
+    SourceTable sourceTable =
+        SourceTable.builder(SourceDatabaseType.POSTGRESQL)
+            .name("t")
+            .columns(ImmutableList.of(pgCol("pk", "text", false), pgCol("c1", "text", false)))
+            .primaryKeyColumns(ImmutableList.of("pk"))
+            .build();
+    ISchemaMapper mapper = identityMapper("t", "pk", "c1");
+    Map<String, Object> customResp = new HashMap<>();
+    customResp.put("pk", null);
+    customResp.put("c1", null);
+
+    Map<String, String> nonPk =
+        DMLGeneratorUtils.getColumnValues(
+            mapper,
+            spannerTable,
+            sourceTable,
+            new JSONObject(),
+            new JSONObject(),
+            "+00:00",
+            customResp,
+            null,
+            null);
+    Map<String, String> pk =
+        DMLGeneratorUtils.getPkColumnValues(
+            mapper,
+            spannerTable,
+            sourceTable,
+            new JSONObject(),
+            new JSONObject(),
+            "+00:00",
+            customResp,
+            null,
+            null);
+
+    assertTrue(nonPk.containsKey("c1"));
+    assertNull(nonPk.get("c1"));
+    assertTrue(pk.containsKey("pk"));
+    assertNull(pk.get("pk"));
+  }
+
+  @Test
   public void testNonFiniteHelpers() {
     JSONObject json =
         new JSONObject()
@@ -429,5 +491,21 @@ public class DMLGeneratorUtilsTest {
         DMLGeneratorUtils.getSpannerStringValue(Type.pgArray(Type.pgText()), json, "pg_str_arr"));
     assertEquals("ab", DMLGeneratorUtils.removeNullBytes("a\u0000b"));
     assertNull(DMLGeneratorUtils.removeNullBytes(null));
+  }
+
+  private static SourceColumn pgCol(String name, String type, boolean isGenerated) {
+    return SourceColumn.builder(SourceDatabaseType.POSTGRESQL)
+        .name(name)
+        .type(type)
+        .isGenerated(isGenerated)
+        .build();
+  }
+
+  private static ISchemaMapper identityMapper(String tableName, String... columns) {
+    ISchemaMapper mapper = mock(ISchemaMapper.class);
+    for (String col : columns) {
+      when(mapper.getSpannerColumnName("", tableName, col)).thenReturn(col);
+    }
+    return mapper;
   }
 }
