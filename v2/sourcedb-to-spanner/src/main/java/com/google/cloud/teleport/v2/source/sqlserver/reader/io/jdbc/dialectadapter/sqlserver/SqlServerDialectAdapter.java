@@ -608,6 +608,7 @@ public class SqlServerDialectAdapter implements DialectAdapter {
    * split points computed in Java sort like SQL Server sorts the column.
    */
   @Override
+  @Nullable
   public byte[] extractBinaryBoundary(ResultSet rs, int index, PartitionColumn partitionColumn)
       throws SQLException {
     if (!UNIQUEIDENTIFIER_TYPE.equalsIgnoreCase(partitionColumn.columnTypeName())) {

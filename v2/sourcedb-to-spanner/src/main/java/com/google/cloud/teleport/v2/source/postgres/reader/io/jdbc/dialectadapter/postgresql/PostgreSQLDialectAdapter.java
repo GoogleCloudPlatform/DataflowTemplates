@@ -740,6 +740,7 @@ public class PostgreSQLDialectAdapter implements DialectAdapter {
    * rs.getBytes()} returns the 36 characters of its text form, which would corrupt split points.
    */
   @Override
+  @Nullable
   public byte[] extractBinaryBoundary(ResultSet rs, int index, PartitionColumn partitionColumn)
       throws SQLException {
     if (!UUID_TYPE.equalsIgnoreCase(partitionColumn.columnTypeName())) {

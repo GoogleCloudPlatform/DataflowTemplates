@@ -40,7 +40,7 @@ public final class SqlServerUniqueIdentifier {
    * significant. For example, in SQL Server {@code '01000000-0000-0000-0000-000000000000'} sorts
    * before {@code '00000001-0000-0000-0000-000000000000'}.
    */
-  public static final int[] BYTE_ORDER = {10, 11, 12, 13, 14, 15, 8, 9, 7, 6, 5, 4, 3, 2, 1, 0};
+  private static final int[] BYTE_ORDER = {10, 11, 12, 13, 14, 15, 8, 9, 7, 6, 5, 4, 3, 2, 1, 0};
 
   private SqlServerUniqueIdentifier() {}
 

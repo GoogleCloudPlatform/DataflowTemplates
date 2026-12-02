@@ -126,7 +126,11 @@ public class BoundaryExtractorFactory {
           .build();
 
   /**
-   * Create a {@link BoundaryExtractor} for the required class.
+   * Create a {@link BoundaryExtractor} for the required class, without dialect-specific logic.
+   *
+   * <p>Binary columns are read as raw bytes. Types whose boundaries need dialect handling (for
+   * example Postgres {@code uuid} or SQL Server {@code uniqueidentifier}) must use {@link
+   * #create(Class, UniformSplitterDBAdapter)}.
    *
    * @param c class of the column.
    * @return boundary extractor.

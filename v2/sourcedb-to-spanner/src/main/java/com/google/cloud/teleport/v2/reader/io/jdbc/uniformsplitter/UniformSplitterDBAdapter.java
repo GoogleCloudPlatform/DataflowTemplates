@@ -127,6 +127,7 @@ public interface UniformSplitterDBAdapter extends Serializable {
    * @param partitionColumn the partition column.
    * @return boundary bytes, or null.
    */
+  @Nullable
   default byte[] extractBinaryBoundary(ResultSet rs, int index, PartitionColumn partitionColumn)
       throws SQLException {
     return rs.getBytes(index);

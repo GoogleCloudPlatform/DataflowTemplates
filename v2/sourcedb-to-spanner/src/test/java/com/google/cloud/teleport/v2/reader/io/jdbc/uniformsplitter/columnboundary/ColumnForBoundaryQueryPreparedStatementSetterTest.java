@@ -42,13 +42,16 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalTime;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.postgresql.util.PGobject;
 
 /** Test class for {@link ColumnForBoundaryQueryPreparedStatementSetter}. */
 @RunWith(MockitoJUnitRunner.class)
@@ -762,15 +765,107 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
 
   /** Mirrors the extraction performed by {@code SqlServerDialectAdapter} for uniqueidentifier. */
   private static byte[] sqlServerSortableBytes(String guid) {
-    java.util.UUID uuid = java.util.UUID.fromString(guid);
-    java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(new byte[16]);
-    bb.putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits());
-    byte[] raw = bb.array();
-    byte[] sorted = new byte[16];
-    for (int i = 0; i < 16; i++) {
-      sorted[i] = raw[SqlServerUniqueIdentifier.BYTE_ORDER[i]];
-    }
-    return sorted;
+    return SqlServerUniqueIdentifier.toSortableBytes(guid);
+  }
+
+  /**
+   * Composite key whose leading column is a Postgres {@code time}: a parent range ending at {@link
+   * LocalTime#MAX} (the stand-in for 24:00:00) must be bound as a PGobject with "24:00:00".
+   */
+  @Test
+  public void testSetParameters_withPostgresTimeParentColumnAtEndOfDay() throws Exception {
+    PGobject end =
+        (PGobject)
+            boundParentEnd(
+                PartitionColumn.builder()
+                    .setColumnName("time_col")
+                    .setColumnClass(LocalTime.class)
+                    .setColumnTypeName("time")
+                    .setDatetimePrecision(6)
+                    .build(),
+                Range.builder()
+                    .setBoundarySplitter(BoundarySplitterFactory.create(LocalTime.class))
+                    .setColClass(LocalTime.class)
+                    .setStart(LocalTime.NOON)
+                    .setEnd(LocalTime.MAX));
+
+    assertThat(end.getType()).isEqualTo("time");
+    assertThat(end.getValue()).isEqualTo("24:00:00");
+  }
+
+  /**
+   * Composite key whose leading column is a Postgres {@code bit}: parent range values must be bound
+   * as PGobjects of type bit, not as varchar.
+   */
+  @Test
+  public void testSetParameters_withPostgresBitParentColumn() throws Exception {
+    PGobject end =
+        (PGobject)
+            boundParentEnd(
+                PartitionColumn.builder()
+                    .setColumnName("bit_col")
+                    .setColumnClass(String.class)
+                    .setColumnTypeName("bit")
+                    .build(),
+                Range.builder()
+                    .setBoundarySplitter(BoundarySplitterFactory.createBitSplitter())
+                    .setColClass(String.class)
+                    .setStart("0001")
+                    .setEnd("1110"));
+
+    assertThat(end.getType()).isEqualTo("bit");
+    assertThat(end.getValue()).isEqualTo("1110");
+  }
+
+  /**
+   * Builds a boundary query on {@code int_col} under a parent range on {@code parentColumn}, binds
+   * it with the Postgres adapter, and returns the object bound for the parent range's end
+   * (parameters 3 and 5 must match).
+   */
+  private static Object boundParentEnd(PartitionColumn parentColumn, Range.Builder parentRange)
+      throws Exception {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("test_ds").setTableName("test_pg_table").build();
+    PartitionColumn intCol =
+        PartitionColumn.builder()
+            .setColumnName("int_col")
+            .setColumnClass(Integer.class)
+            .setColumnTypeName("int")
+            .build();
+    TableSplitSpecification splitSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of(parentColumn, intCol))
+            .setApproxRowCount(1000L)
+            .build();
+    ColumnForBoundaryQuery query =
+        ColumnForBoundaryQuery.builder()
+            .setColumnTypeName("int")
+            .setTableIdentifier(tableId)
+            .setColumnName("int_col")
+            .setColumnClass(Integer.class)
+            .setParentRange(
+                parentRange
+                    .setTableIdentifier(tableId)
+                    .setColName(parentColumn.columnName())
+                    .setColumnTypeName(parentColumn.columnTypeName())
+                    .setIsFirst(true)
+                    .setIsLast(false)
+                    .build())
+            .build();
+    PreparedStatement mockStatement = mock(PreparedStatement.class);
+
+    new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(splitSpec), new PostgreSQLDialectAdapter(PostgreSQLVersion.DEFAULT))
+        .setParameters(query, mockStatement);
+
+    ArgumentCaptor<Object> end = ArgumentCaptor.forClass(Object.class);
+    ArgumentCaptor<Object> endAgain = ArgumentCaptor.forClass(Object.class);
+    verify(mockStatement).setObject(eq(3), end.capture());
+    verify(mockStatement).setObject(eq(5), endAgain.capture());
+    assertThat(end.getValue()).isInstanceOf(PGobject.class);
+    assertThat(endAgain.getValue()).isEqualTo(end.getValue());
+    return end.getValue();
   }
 
   @After
