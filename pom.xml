@@ -99,7 +99,7 @@
          version is decided by nearest-wins and can be dragged backwards. -->
     <opentelemetry.version>1.62.0</opentelemetry.version>
     <parquet.version>1.17.0</parquet.version>
-    <protobuf.version>4.34.0</protobuf.version>
+    <protobuf.version>4.36.2</protobuf.version>
     <protoc.version>4.29.4</protoc.version>
     <re2j.version>1.8</re2j.version>
     <slf4j.version>2.0.20</slf4j.version>
