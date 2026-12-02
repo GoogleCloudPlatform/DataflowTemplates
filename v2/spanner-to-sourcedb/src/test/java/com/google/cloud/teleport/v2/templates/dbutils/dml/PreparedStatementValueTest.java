@@ -109,6 +109,43 @@ public final class PreparedStatementValueTest {
   }
 
   @Test
+  public void testOfUntypedStringDirectBindAndAccessors() throws Exception {
+    PreparedStatementValue val = PreparedStatementValue.ofUntypedString("{\"a\":1}");
+    assertEquals(Types.OTHER, val.getSqlType());
+    assertEquals("{\"a\":1}", val.getValue());
+    assertFalse(val.isNull());
+    val.bind(mockPreparedStatement, 1);
+    verify(mockPreparedStatement).setObject(1, "{\"a\":1}", Types.OTHER);
+    verify(mockPreparedStatement, never()).setString(eq(1), any());
+
+    PreparedStatementValue nullVal = PreparedStatementValue.ofUntypedString(null);
+    assertTrue(nullVal.isNull());
+    assertEquals(Types.OTHER, nullVal.getSqlType());
+    assertEquals(null, nullVal.getValue());
+    assertEquals(PreparedStatementValue.nullValue(Types.OTHER), nullVal);
+    nullVal.bind(mockPreparedStatement, 2);
+    verify(mockPreparedStatement).setNull(2, Types.OTHER);
+    verify(mockPreparedStatement, never()).setObject(eq(2), any(), eq(Types.OTHER));
+  }
+
+  @Test
+  public void testJdbcDaoBindsUntypedStringWithTypesOther() throws Exception {
+    DMLGeneratorResponse response = new DMLGeneratorResponse("sql ? ?");
+    response.setPreparedStatementParameters(
+        Arrays.asList(
+            PreparedStatementValue.ofUntypedString("{\"a\":1}"),
+            PreparedStatementValue.ofUntypedString(null)));
+
+    new JdbcDao("url", "user", mockConnectionHelper).write(response, null);
+
+    verify(mockPreparedStatement).setObject(1, "{\"a\":1}", Types.OTHER);
+    verify(mockPreparedStatement, never()).setString(eq(1), any());
+    verify(mockPreparedStatement).setNull(2, Types.OTHER);
+    verify(mockPreparedStatement).executeUpdate();
+    verify(mockConnection).commit();
+  }
+
+  @Test
   public void testFromObjectKeepsJavaType() {
     assertEquals(PreparedStatementValue.ofLong(5L), PreparedStatementValue.fromObject(5));
     assertEquals(PreparedStatementValue.ofLong(3L), PreparedStatementValue.fromObject((short) 3));
@@ -130,6 +167,7 @@ public final class PreparedStatementValueTest {
   @Test
   public void testTypedNullFactories() {
     assertEquals(Types.VARCHAR, PreparedStatementValue.ofString(null).getSqlType());
+    assertEquals(Types.OTHER, PreparedStatementValue.ofUntypedString(null).getSqlType());
     assertEquals(Types.VARBINARY, PreparedStatementValue.ofBytes(null).getSqlType());
     assertEquals(Types.BOOLEAN, PreparedStatementValue.ofBoolean(null).getSqlType());
     assertEquals(Types.DECIMAL, PreparedStatementValue.ofBigDecimal(null).getSqlType());
@@ -160,5 +198,13 @@ public final class PreparedStatementValueTest {
     assertEquals(
         "PreparedStatementValue{value=a, sqlType=12}",
         PreparedStatementValue.ofString("a").toString());
+
+    PreparedStatementValue untyped = PreparedStatementValue.ofUntypedString("x");
+    PreparedStatementValue typed = PreparedStatementValue.ofString("x");
+    assertFalse(untyped.equals(typed));
+    assertFalse(typed.equals(untyped));
+    assertEquals(untyped, PreparedStatementValue.ofUntypedString("x"));
+    assertEquals(untyped.hashCode(), PreparedStatementValue.ofUntypedString("x").hashCode());
+    assertEquals("PreparedStatementValue{value=x, sqlType=1111}", untyped.toString());
   }
 }
