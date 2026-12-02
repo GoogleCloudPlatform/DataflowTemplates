@@ -23,10 +23,14 @@ import com.google.cloud.teleport.v2.options.CommonTemplateOptions;
 import com.google.cloud.teleport.v2.utils.GCSUtils;
 import com.google.common.annotations.VisibleForTesting;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.Security;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLServerSocketFactory;
@@ -49,6 +53,10 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
   private static final Pattern DEFAULT_SECRET_MANAGER_PATTERN =
       Pattern.compile(
           "^projects\\/[^\\n\\r\\/]+\\/secrets\\/[^\\n\\r\\/]+\\/versions\\/[^\\n\\r\\/]+$");
+  private static final Set<PosixFilePermission> OWNER_ONLY_DIRECTORY =
+      PosixFilePermissions.fromString("rwx------");
+  private static final Set<PosixFilePermission> OWNER_ONLY_FILE =
+      PosixFilePermissions.fromString("rw-------");
   private Pattern gcsPattern = DEFAULT_GCS_PATTERN;
   private Pattern secretManagerPattern = DEFAULT_SECRET_MANAGER_PATTERN;
   private String destinationDirectory = "/extra_files";
@@ -86,9 +94,11 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
    * extraFilesToStage will be stored.
    */
   private void createDestinationDirectory() {
-    File destRoot = new File(destinationDirectory);
-    if (!destRoot.mkdir()) {
-      throw new RuntimeException("Could not create destination folder for extraFilesToStage.");
+    try {
+      Path destRoot = Files.createDirectories(Paths.get(destinationDirectory));
+      setPermissionsIfSupported(destRoot, OWNER_ONLY_DIRECTORY);
+    } catch (IOException e) {
+      throw new RuntimeException("Could not create destination folder for extraFilesToStage.", e);
     }
   }
 
@@ -156,16 +166,24 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
 
   /** Extract secret payload from a secret manager secret. */
   private byte[] getSecretPayload(SecretVersionName secretVersionName) throws IOException {
-    SecretManagerServiceClient client = SecretManagerServiceClient.create();
-    AccessSecretVersionResponse response = client.accessSecretVersion(secretVersionName);
-    return response.getPayload().getData().toByteArray();
+    try (SecretManagerServiceClient client = SecretManagerServiceClient.create()) {
+      AccessSecretVersionResponse response = client.accessSecretVersion(secretVersionName);
+      return response.getPayload().getData().toByteArray();
+    }
   }
 
-  /** Copies the byte array into the file. */
+  /** Copies the byte array into the file, replacing any existing content. */
   private void copy(byte[] data, File destFile) throws IOException {
-    FileOutputStream outputStream = new FileOutputStream(destFile);
-    outputStream.write(data);
-    outputStream.close();
+    Path destPath = Files.write(destFile.toPath(), data);
+    setPermissionsIfSupported(destPath, OWNER_ONLY_FILE);
+  }
+
+  /** Sets POSIX permissions on the path when its file system supports them. */
+  private static void setPermissionsIfSupported(Path path, Set<PosixFilePermission> permissions)
+      throws IOException {
+    if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+      Files.setPosixFilePermissions(path, permissions);
+    }
   }
 
   /** Only to be used by tests. */

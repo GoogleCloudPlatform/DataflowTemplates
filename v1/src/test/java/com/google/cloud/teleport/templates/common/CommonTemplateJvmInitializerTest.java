@@ -16,10 +16,15 @@
 package com.google.cloud.teleport.templates.common;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assume.assumeTrue;
 
 import com.google.cloud.teleport.options.CommonTemplateOptions;
 import com.google.cloud.teleport.util.GCSUtils;
 import java.io.IOException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermissions;
 import org.apache.beam.sdk.options.ValueProvider;
 import org.apache.beam.sdk.testing.TestPipeline;
 import org.junit.Before;
@@ -73,5 +78,36 @@ public final class CommonTemplateJvmInitializerTest {
         ValueProvider.StaticValueProvider.of("hdfs://hadoop-file,gs://bucket/file"));
     // Act
     jvmInitializer.beforeProcessing(options);
+  }
+
+  @Test
+  public void testBeforeProcessingExtraFilesToStage_succeedsWhenDestinationDirectoryExists()
+      throws IOException {
+    CommonTemplateOptions options =
+        TestPipeline.testingPipelineOptions().as(CommonTemplateOptions.class);
+    options.setDisabledAlgorithms(null);
+    options.setExtraFilesToStage(ValueProvider.StaticValueProvider.of(filePath));
+    // Act: staging twice reuses the directory and overwrites the file.
+    jvmInitializer.beforeProcessing(options);
+    jvmInitializer.beforeProcessing(options);
+    // Assert
+    assertThat(GCSUtils.getGcsFileAsBytes(destinationDirectory + "/RootCA.crt"))
+        .isEqualTo(GCSUtils.getGcsFileAsBytes(filePath));
+  }
+
+  @Test
+  public void testBeforeProcessingExtraFilesToStage_setsOwnerOnlyPermissions() throws IOException {
+    assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+    CommonTemplateOptions options =
+        TestPipeline.testingPipelineOptions().as(CommonTemplateOptions.class);
+    options.setDisabledAlgorithms(null);
+    options.setExtraFilesToStage(ValueProvider.StaticValueProvider.of(filePath));
+    // Act
+    jvmInitializer.beforeProcessing(options);
+    // Assert
+    assertThat(Files.getPosixFilePermissions(Paths.get(destinationDirectory)))
+        .isEqualTo(PosixFilePermissions.fromString("rwx------"));
+    assertThat(Files.getPosixFilePermissions(Paths.get(destinationDirectory, "RootCA.crt")))
+        .isEqualTo(PosixFilePermissions.fromString("rw-------"));
   }
 }
