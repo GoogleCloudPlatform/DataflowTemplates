@@ -69,9 +69,9 @@ import org.json.JSONObject;
  * with the setter of its Java type ({@code String}, {@code byte[]}, {@code Boolean}, {@code Long},
  * {@code Double}, {@code BigDecimal}, other types as their {@code toString()}), and MySQL converts
  * it to the column type. No SQL functions, timezone conversion or other changes are applied, so a
- * custom transformation returns values that MySQL accepts for the column (e.g. {@code Boolean} or
- * a number for {@code bool} / {@code tinyint(1)}, {@code byte[]} for binary and {@code bit}
- * columns, timestamps in the source timezone), rather than SQL literals or expressions.
+ * custom transformation returns values that MySQL accepts for the column (e.g. {@code Boolean} or a
+ * number for {@code bool} / {@code tinyint(1)}, {@code byte[]} for binary and {@code bit} columns,
+ * timestamps in the source timezone), rather than SQL literals or expressions.
  */
 public class MySQLDMLGenerator implements IDMLGenerator {
 

@@ -68,7 +68,6 @@ import com.google.cloud.teleport.v2.templates.utils.SchemaUtils;
 import com.google.cloud.teleport.v2.templates.utils.ShadowTableRecord;
 import com.google.common.collect.ImmutableList;
 import com.google.gson.Gson;
-import java.math.BigDecimal;
 import java.sql.SQLDataException;
 import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.SQLNonTransientConnectionException;
@@ -559,9 +558,9 @@ public class SourceWriterFnTest {
     verify(mockSqlDao, atLeast(1)).write(argumentCaptor.capture(), any());
     DMLGeneratorResponse dmlResponse = argumentCaptor.getValue();
     assertTrue(dmlResponse.getDmlStatement().startsWith("INSERT INTO `parent1`(`id`) VALUES (?)"));
-    // The custom transformation value is bound as data, for both VALUES and ON DUPLICATE KEY
-    // UPDATE. "45" is returned for an int column, so it is bound as a number.
-    PreparedStatementValue id = PreparedStatementValue.ofBigDecimal(new BigDecimal("45"));
+    // The custom transformation value is bound as returned (the string "45"), for both VALUES and
+    // ON DUPLICATE KEY UPDATE.
+    PreparedStatementValue id = PreparedStatementValue.ofString("45");
     assertEquals(ImmutableList.of(id, id), dmlResponse.getPreparedStatementParameters());
     verify(mockSpannerDao, atLeast(1)).updateShadowTable(any(), any());
   }
