@@ -192,3 +192,4 @@ public class SchemaUtilsTest {
     return new Gson().fromJson(asJson, TableSchema.class);
   }
 }
+
