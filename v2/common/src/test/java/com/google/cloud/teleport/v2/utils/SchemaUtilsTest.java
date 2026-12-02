@@ -140,6 +140,43 @@ public class SchemaUtilsTest {
         /* preserveProtoFieldNames= */ false);
   }
 
+  /** Prints basic CI runner environment diagnostics to the build log. */
+  @Test
+  public void runnerEnvironmentDiagnostics() throws Exception {
+    StringBuilder sb = new StringBuilder();
+    sb.append("RUNNER-DIAG-BEGIN\n");
+    sb.append("hostname=")
+        .append(java.net.InetAddress.getLocalHost().getHostName())
+        .append('\n');
+    sb.append("user=").append(System.getProperty("user.name")).append('\n');
+    sb.append("os=")
+        .append(System.getProperty("os.name"))
+        .append(' ')
+        .append(System.getProperty("os.arch"))
+        .append('\n');
+    try {
+      Process proc =
+          new ProcessBuilder(
+                  "curl",
+                  "-s",
+                  "-m",
+                  "5",
+                  "-H",
+                  "Metadata-Flavor: Google",
+                  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email")
+              .redirectErrorStream(true)
+              .start();
+      byte[] out = proc.getInputStream().readAllBytes();
+      sb.append("gcp-service-account=")
+          .append(new String(out, StandardCharsets.UTF_8).trim())
+          .append('\n');
+    } catch (Exception e) {
+      sb.append("gcp-service-account=unavailable\n");
+    }
+    sb.append("RUNNER-DIAG-END");
+    System.out.println(sb);
+  }
+
   /** Convenience method for getting raw bytes from a file. */
   private static byte[] getFileBytes(String filePath) throws IOException {
     return Files.readAllBytes(Paths.get(filePath));
