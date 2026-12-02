@@ -1867,6 +1867,24 @@ public final class MySQLDMLGeneratorTest {
   }
 
   @Test
+  public void scientificNotationIsBoundExactlyWhenItFitsDecimal() {
+    // More than 17 significant digits are kept exactly (a double would round them).
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("1.234567890123456789E+10"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.234567890123456789E+10")));
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("-2.5e-3"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("-2.5e-3")));
+    // Magnitudes beyond MySQL's 65 DECIMAL digits are bound as a double. 1E-500 cannot be stored
+    // by any MySQL numeric type and is 0 in both DECIMAL and DOUBLE columns.
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("1E300"))
+        .isEqualTo(PreparedStatementValue.ofDouble(1E300));
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("1E-500"))
+        .isEqualTo(PreparedStatementValue.ofDouble(0.0));
+    // Not representable as a double: bound as a string (MySQL reports the error).
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("1E400"))
+        .isEqualTo(PreparedStatementValue.ofString("1E400"));
+  }
+
+  @Test
   public void stringToCharacterColumnsIsNotCoerced() {
     assertThat(bindValue(Type.string(), "varchar", "{\"c\":\"123\"}"))
         .isEqualTo(PreparedStatementValue.ofString("123"));
@@ -1934,6 +1952,7 @@ public final class MySQLDMLGeneratorTest {
     assertThat(customValue("datetime", "2024-01-01 10:00:00"))
         .isEqualTo(PreparedStatementValue.ofString("2024-01-01 10:00:00"));
     assertThat(customValue("int", null).isNull()).isTrue();
+    assertThat(customValue("int", JSONObject.NULL).isNull()).isTrue();
   }
 
   @Test

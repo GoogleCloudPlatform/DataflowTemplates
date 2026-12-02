@@ -211,7 +211,7 @@ public class DMLGeneratorUtils {
   public static String getSpannerValueAsString(
       Type colType, JSONObject valuesJson, String colName) {
     Type.Code code = colType.getCode();
-    if (isFloatOrNumeric(code)) {
+    if (isFloatOrPgNumeric(code)) {
       String nonFiniteText = getNonFiniteText(valuesJson, colName);
       return (nonFiniteText != null) ? nonFiniteText : valuesJson.getBigDecimal(colName).toString();
     }
@@ -247,10 +247,11 @@ public class DMLGeneratorUtils {
   }
 
   /**
-   * Returns true for the Spanner float types and PostgreSQL numeric, whose change stream values are
-   * JSON numbers (or {@code NaN} / {@code Infinity} strings).
+   * Returns true for the Spanner float types and PostgreSQL {@code NUMERIC}, whose change stream
+   * values are JSON numbers (or {@code NaN} / {@code Infinity} strings). GoogleSQL {@code NUMERIC}
+   * is not included: its change stream values are strings, which are used as is.
    */
-  public static boolean isFloatOrNumeric(Type.Code code) {
+  public static boolean isFloatOrPgNumeric(Type.Code code) {
     return code.equals(Type.Code.FLOAT64)
         || code.equals(Type.Code.FLOAT32)
         || code.equals(Type.Code.PG_FLOAT4)

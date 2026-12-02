@@ -15,18 +15,23 @@
  */
 package com.google.cloud.teleport.v2.templates.dbutils.dao;
 
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.cloud.teleport.v2.spanner.migrations.connection.IConnectionHelper;
 import com.google.cloud.teleport.v2.spanner.migrations.connection.JdbcConnectionHelper;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ConnectionException;
 import com.google.cloud.teleport.v2.templates.dbutils.dao.source.JdbcDao;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HashMap;
 import java.util.Map;
@@ -68,5 +73,19 @@ public final class JdbcDaoTest {
     JdbcDao sqlDao = new JdbcDao("url", "user", jdbcConnectionHelper);
     sqlDao.write(new DMLGeneratorResponse("sql"), null);
     verify(mockStatement).executeUpdate(eq("sql"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testConnectionClosedWhenStatementCloseFails() throws Exception {
+    IConnectionHelper<Connection> connectionHelper = mock(IConnectionHelper.class);
+    when(connectionHelper.getConnection("url/user")).thenReturn(mockConnection);
+    doThrow(new SQLException("close failed")).when(mockStatement).close();
+    JdbcDao sqlDao = new JdbcDao("url", "user", connectionHelper);
+
+    assertThrows(SQLException.class, () -> sqlDao.write(new DMLGeneratorResponse("sql"), null));
+
+    verify(mockConnection).commit();
+    verify(mockConnection).close();
   }
 }

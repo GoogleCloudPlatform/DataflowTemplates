@@ -73,12 +73,16 @@ public class JdbcDao implements IDao {
       connObj.commit();
 
     } finally {
-
-      if (statement != null) {
-        statement.close();
-      }
-      if (connObj != null) {
-        connObj.close();
+      // Close the connection even if closing the statement fails, so that the pooled connection
+      // (and its uncommitted transaction) is always released.
+      try {
+        if (statement != null) {
+          statement.close();
+        }
+      } finally {
+        if (connObj != null) {
+          connObj.close();
+        }
       }
     }
   }

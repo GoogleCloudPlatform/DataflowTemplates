@@ -23,6 +23,7 @@ import java.sql.Types;
 import java.util.Arrays;
 import java.util.Objects;
 import javax.annotation.Nullable;
+import org.json.JSONObject;
 
 /**
  * A typed value to be bound to a {@link PreparedStatement} placeholder by {@link
@@ -85,11 +86,11 @@ public final class PreparedStatementValue {
 
   /**
    * Converts an arbitrary Java object (for example a value returned by a custom transformation) to
-   * a typed value, preserving its Java type where possible. Values are always treated as data,
-   * never as SQL.
+   * a typed value, preserving its Java type where possible. {@code null} and {@link
+   * JSONObject#NULL} are bound as {@code NULL}. Values are always treated as data, never as SQL.
    */
   public static PreparedStatementValue fromObject(@Nullable Object value) {
-    if (value == null) {
+    if (value == null || JSONObject.NULL.equals(value)) {
       return nullValue(Types.NULL);
     }
     if (value instanceof byte[]) {

@@ -19,22 +19,19 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.google.cloud.teleport.v2.spanner.migrations.connection.JdbcConnectionHelper;
+import com.google.cloud.teleport.v2.spanner.migrations.connection.IConnectionHelper;
 import com.google.cloud.teleport.v2.templates.dbutils.dao.source.JdbcDao;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
-import com.zaxxer.hikari.HikariDataSource;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.Types;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
+import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -49,21 +46,16 @@ import org.mockito.junit.MockitoRule;
 public final class PreparedStatementValueTest {
   @Rule public final MockitoRule mockito = MockitoJUnit.rule();
 
-  @Mock private HikariDataSource mockHikariDataSource;
+  @Mock private IConnectionHelper<Connection> mockConnectionHelper;
   @Mock private Connection mockConnection;
   @Mock private PreparedStatement mockPreparedStatement;
 
-  private JdbcConnectionHelper jdbcConnectionHelper;
-
   @Before
   public void setUp() throws Exception {
-    when(mockHikariDataSource.getConnection()).thenReturn(mockConnection);
+    // A mocked connection helper is used (instead of JdbcConnectionHelper's JVM wide static
+    // connection pool map), so that this test does not affect other tests.
+    when(mockConnectionHelper.getConnection("url/user")).thenReturn(mockConnection);
     when(mockConnection.prepareStatement(any())).thenReturn(mockPreparedStatement);
-    doNothing().when(mockConnection).close();
-    Map<String, HikariDataSource> connectionPoolMap = new HashMap<>();
-    connectionPoolMap.put("url/user", mockHikariDataSource);
-    jdbcConnectionHelper = new JdbcConnectionHelper();
-    jdbcConnectionHelper.setConnectionPoolMap(connectionPoolMap);
   }
 
   @Test
@@ -80,7 +72,7 @@ public final class PreparedStatementValueTest {
             PreparedStatementValue.ofString(null),
             PreparedStatementValue.ofDouble(1.7976931348623157E308)));
 
-    new JdbcDao("url", "user", jdbcConnectionHelper).write(response, null);
+    new JdbcDao("url", "user", mockConnectionHelper).write(response, null);
 
     verify(mockConnection).prepareStatement(eq("sql ? ? ? ? ? ? ?"));
     verify(mockPreparedStatement).setString(1, "a'b");
@@ -100,7 +92,7 @@ public final class PreparedStatementValueTest {
     DMLGeneratorResponse response = new DMLGeneratorResponse("sql ?");
     response.setPreparedStatementParameters(Arrays.asList((Object) "plain"));
 
-    new JdbcDao("url", "user", jdbcConnectionHelper).write(response, null);
+    new JdbcDao("url", "user", mockConnectionHelper).write(response, null);
 
     verify(mockPreparedStatement).setObject(1, "plain");
     verify(mockPreparedStatement).executeUpdate();
@@ -126,5 +118,6 @@ public final class PreparedStatementValueTest {
         PreparedStatementValue.fromObject(new java.math.BigInteger("12")));
     assertEquals(PreparedStatementValue.ofString("x"), PreparedStatementValue.fromObject("x"));
     assertTrue(PreparedStatementValue.fromObject(null).isNull());
+    assertTrue(PreparedStatementValue.fromObject(JSONObject.NULL).isNull());
   }
 }

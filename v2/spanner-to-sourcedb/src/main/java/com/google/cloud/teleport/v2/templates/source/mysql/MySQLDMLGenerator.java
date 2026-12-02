@@ -285,6 +285,10 @@ public class MySQLDMLGenerator implements IDMLGenerator {
 
   private static final Pattern INTEGER_LITERAL = Pattern.compile("[+-]?\\d+");
   private static final Pattern DECIMAL_LITERAL = Pattern.compile("[+-]?(\\d+\\.\\d*|\\.\\d+)");
+
+  /** Maximum number of digits of a MySQL DECIMAL value. */
+  private static final int MAX_DECIMAL_DIGITS = 65;
+
   private static final Pattern SCIENTIFIC_LITERAL =
       Pattern.compile("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)[eE][+-]?\\d+");
 
@@ -393,9 +397,10 @@ public class MySQLDMLGenerator implements IDMLGenerator {
 
   /**
    * Binds a string written to a numeric / {@code bit} / {@code bool} column the way MySQL evaluated
-   * the unquoted literal previously generated for it: integers and plain decimals as {@link
-   * BigDecimal}, scientific notation as {@link Double}, {@code true} / {@code false} as {@link
-   * Boolean}. Any other string is bound as a string (it is never interpreted as SQL).
+   * the unquoted literal previously generated for it: integers, plain decimals and scientific
+   * notation that fits MySQL's DECIMAL precision as {@link BigDecimal}, other scientific notation
+   * as {@link Double}, {@code true} / {@code false} as {@link Boolean}. Any other string is bound
+   * as a string (it is never interpreted as SQL).
    */
   @VisibleForTesting
   static PreparedStatementValue toNumericLiteralValue(String value) {
@@ -404,7 +409,17 @@ public class MySQLDMLGenerator implements IDMLGenerator {
       return PreparedStatementValue.ofBigDecimal(new BigDecimal(trimmed));
     }
     if (SCIENTIFIC_LITERAL.matcher(trimmed).matches()) {
-      double d = Double.parseDouble(trimmed);
+      // Bound as an exact BigDecimal (no loss of precision for DECIMAL columns) when its plain
+      // notation fits MySQL's DECIMAL precision. Larger / smaller magnitudes cannot be stored
+      // exactly by any MySQL numeric type, so they are bound as a double, like the approximate
+      // value
+      // MySQL computed for the unquoted literal previously generated for them.
+      BigDecimal decimal = new BigDecimal(trimmed);
+      if (Math.max(decimal.precision() - decimal.scale(), 0) + Math.max(decimal.scale(), 0)
+          <= MAX_DECIMAL_DIGITS) {
+        return PreparedStatementValue.ofBigDecimal(decimal);
+      }
+      double d = decimal.doubleValue();
       if (Double.isFinite(d)) {
         return PreparedStatementValue.ofDouble(d);
       }
