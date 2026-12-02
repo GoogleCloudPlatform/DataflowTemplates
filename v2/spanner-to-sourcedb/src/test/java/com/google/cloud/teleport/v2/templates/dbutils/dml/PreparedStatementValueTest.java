@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.templates.dbutils.dml;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -110,6 +111,11 @@ public final class PreparedStatementValueTest {
   @Test
   public void testFromObjectKeepsJavaType() {
     assertEquals(PreparedStatementValue.ofLong(5L), PreparedStatementValue.fromObject(5));
+    assertEquals(PreparedStatementValue.ofLong(3L), PreparedStatementValue.fromObject((short) 3));
+    assertEquals(PreparedStatementValue.ofLong(4L), PreparedStatementValue.fromObject((byte) 4));
+    assertEquals(PreparedStatementValue.ofLong(6L), PreparedStatementValue.fromObject(6L));
+    assertEquals(
+        PreparedStatementValue.ofBoolean(true), PreparedStatementValue.fromObject(Boolean.TRUE));
     assertEquals(PreparedStatementValue.ofDouble(1.1), PreparedStatementValue.fromObject(1.1f));
     assertEquals(
         PreparedStatementValue.ofString("NaN"), PreparedStatementValue.fromObject(Double.NaN));
@@ -119,5 +125,40 @@ public final class PreparedStatementValueTest {
     assertEquals(PreparedStatementValue.ofString("x"), PreparedStatementValue.fromObject("x"));
     assertTrue(PreparedStatementValue.fromObject(null).isNull());
     assertTrue(PreparedStatementValue.fromObject(JSONObject.NULL).isNull());
+  }
+
+  @Test
+  public void testTypedNullFactories() {
+    assertEquals(Types.VARCHAR, PreparedStatementValue.ofString(null).getSqlType());
+    assertEquals(Types.VARBINARY, PreparedStatementValue.ofBytes(null).getSqlType());
+    assertEquals(Types.BOOLEAN, PreparedStatementValue.ofBoolean(null).getSqlType());
+    assertEquals(Types.DECIMAL, PreparedStatementValue.ofBigDecimal(null).getSqlType());
+    assertEquals(Types.BIGINT, PreparedStatementValue.ofLong(null).getSqlType());
+    assertEquals(Types.DOUBLE, PreparedStatementValue.ofDouble(null).getSqlType());
+    assertTrue(PreparedStatementValue.ofDouble(null).isNull());
+    assertEquals(null, PreparedStatementValue.ofLong(null).getValue());
+    assertEquals(7L, PreparedStatementValue.ofLong(7L).getValue());
+  }
+
+  @Test
+  public void testEqualsHashCodeAndToString() {
+    PreparedStatementValue bytes = PreparedStatementValue.ofBytes(new byte[] {1, 2});
+    PreparedStatementValue sameBytes = PreparedStatementValue.ofBytes(new byte[] {1, 2});
+    assertEquals(bytes, bytes);
+    assertEquals(bytes, sameBytes);
+    assertEquals(bytes.hashCode(), sameBytes.hashCode());
+    assertFalse(bytes.equals(PreparedStatementValue.ofBytes(new byte[] {3})));
+    assertFalse(bytes.equals("not a value"));
+    // Same value, different SQL type.
+    assertFalse(
+        PreparedStatementValue.nullValue(Types.BIGINT)
+            .equals(PreparedStatementValue.nullValue(Types.VARCHAR)));
+    assertEquals(
+        PreparedStatementValue.ofString("a").hashCode(),
+        PreparedStatementValue.ofString("a").hashCode());
+    assertEquals("PreparedStatementValue{value=[1, 2], sqlType=-3}", bytes.toString());
+    assertEquals(
+        "PreparedStatementValue{value=a, sqlType=12}",
+        PreparedStatementValue.ofString("a").toString());
   }
 }

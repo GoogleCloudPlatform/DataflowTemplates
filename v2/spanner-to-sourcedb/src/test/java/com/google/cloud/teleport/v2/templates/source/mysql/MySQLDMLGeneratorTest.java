@@ -1867,6 +1867,19 @@ public final class MySQLDMLGeneratorTest {
   }
 
   @Test
+  public void int64OutOfLongRangeIsBoundByLiteral() {
+    // Not parsable as a long: bound like the unquoted literal previously generated for it.
+    assertThat(bindValue(Type.int64(), "decimal", "{\"c\":\"12345678901234567890\"}"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("12345678901234567890")));
+  }
+
+  @Test
+  public void unknownSourceTypeIsNumericLiteralType() {
+    assertThat(MySQLDMLGenerator.isNumericLiteralType(null)).isTrue();
+    assertThat(MySQLDMLGenerator.isNumericLiteralType("VARCHAR")).isFalse();
+  }
+
+  @Test
   public void scientificNotationIsBoundExactlyWhenItFitsDecimal() {
     // More than 17 significant digits are kept exactly (a double would round them).
     assertThat(MySQLDMLGenerator.toNumericLiteralValue("1.234567890123456789E+10"))

@@ -490,6 +490,40 @@ public class DMLGeneratorUtilsTest {
   }
 
   @Test
+  public void testGetSpannerValueAsStringPostgresTypes() {
+    JSONObject values =
+        new JSONObject(
+            "{\"f4\":1.25,\"f8\":\"Infinity\",\"b\":false,\"v\":[\"x\",\"y\"],"
+                + "\"t\":[\"z\"],\"i\":[1,2]}");
+    assertEquals("1.25", DMLGeneratorUtils.getSpannerValueAsString(Type.pgFloat4(), values, "f4"));
+    assertEquals(
+        "Infinity", DMLGeneratorUtils.getSpannerValueAsString(Type.pgFloat8(), values, "f8"));
+    assertEquals("false", DMLGeneratorUtils.getSpannerValueAsString(Type.pgBool(), values, "b"));
+    assertEquals(
+        "x,y",
+        DMLGeneratorUtils.getSpannerValueAsString(Type.pgArray(Type.pgVarchar()), values, "v"));
+    assertEquals(
+        "z", DMLGeneratorUtils.getSpannerValueAsString(Type.pgArray(Type.pgText()), values, "t"));
+    // Non-string arrays are not joined.
+    assertFalse(DMLGeneratorUtils.isStringArray(Type.array(Type.int64())));
+    assertFalse(DMLGeneratorUtils.isStringArray(Type.pgArray(Type.pgInt8())));
+    assertFalse(DMLGeneratorUtils.isFloatOrPgNumeric(Type.numeric().getCode()));
+    assertFalse(DMLGeneratorUtils.isFloatOrPgNumeric(Type.int64().getCode()));
+  }
+
+  @Test
+  public void testGetNonFiniteTextForDoubleAndFloatValues() {
+    // JSONObject rejects non-finite numbers in put(), so the values are returned by a mock.
+    JSONObject values = mock(JSONObject.class);
+    when(values.get("d")).thenReturn(Double.NEGATIVE_INFINITY);
+    when(values.get("f")).thenReturn(Float.NaN);
+    when(values.get("finite")).thenReturn(1.5d);
+    assertEquals("-Infinity", DMLGeneratorUtils.getNonFiniteText(values, "d"));
+    assertEquals("NaN", DMLGeneratorUtils.getNonFiniteText(values, "f"));
+    assertNull(DMLGeneratorUtils.getNonFiniteText(values, "finite"));
+  }
+
+  @Test
   public void testTrimUtcSuffix() {
     assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56Z"));
     assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56z"));

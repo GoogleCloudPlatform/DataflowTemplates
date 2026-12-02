@@ -151,10 +151,9 @@ public final class PreparedStatementValue {
       statement.setBigDecimal(paramIdx, (BigDecimal) value);
     } else if (value instanceof Long) {
       statement.setLong(paramIdx, (Long) value);
-    } else if (value instanceof Double) {
-      statement.setDouble(paramIdx, (Double) value);
     } else {
-      statement.setObject(paramIdx, value, sqlType);
+      // The factories only create the value types above and Double.
+      statement.setDouble(paramIdx, (Double) value);
     }
   }
 
