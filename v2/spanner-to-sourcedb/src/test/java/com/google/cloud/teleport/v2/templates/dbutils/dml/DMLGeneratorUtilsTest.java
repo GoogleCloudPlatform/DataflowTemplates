@@ -28,7 +28,10 @@ import com.google.cloud.teleport.v2.spanner.ddl.Table;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceColumn;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
+import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.common.collect.ImmutableList;
+import java.sql.Types;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import org.json.JSONObject;
@@ -318,5 +321,258 @@ public class DMLGeneratorUtilsTest {
     assertEquals(1, response.size());
     assertEquals("mapped_val1", response.get("col1"));
     assertFalse(response.containsKey("col2"));
+  }
+
+  @Test
+  public void testGetColumnValuesNullCustomValue() {
+    ISchemaMapper schemaMapper = mock(ISchemaMapper.class);
+    Table spannerTable = mock(Table.class);
+    SourceTable sourceTable = mock(SourceTable.class);
+    SourceColumn customCol = mockSourceColumn("legacy");
+    when(sourceTable.name()).thenReturn("t");
+    when(sourceTable.primaryKeyColumns()).thenReturn(ImmutableList.of());
+    when(sourceTable.columns()).thenReturn(ImmutableList.of(customCol));
+    Map<String, Object> customValues = new HashMap<>();
+    customValues.put("legacy", null);
+
+    Map<String, String> response =
+        DMLGeneratorUtils.getColumnValues(
+            schemaMapper,
+            spannerTable,
+            sourceTable,
+            new JSONObject(),
+            new JSONObject(),
+            "+00:00",
+            customValues,
+            (spannerColDef, sourceColDef, valuesJson, offset, params) -> "unused",
+            null);
+
+    // A null custom transformation value is returned as a null (NULL) column value.
+    assertTrue(response.containsKey("legacy"));
+    assertNull(response.get("legacy"));
+  }
+
+  @Test
+  public void testGetColumnBindings() {
+    ISchemaMapper schemaMapper = mock(ISchemaMapper.class);
+    Table spannerTable = mock(Table.class);
+    SourceTable sourceTable = mock(SourceTable.class);
+    SourceColumn pkCol = mockSourceColumn("id");
+    SourceColumn valueCol = mockSourceColumn("name");
+    SourceColumn nullCol = mockSourceColumn("nickname");
+    SourceColumn customCol = mockSourceColumn("full_name");
+    SourceColumn customNullCol = mockSourceColumn("legacy");
+    SourceColumn generatedCol = mockSourceColumn("gen");
+    when(generatedCol.isGenerated()).thenReturn(true);
+    SourceColumn unmappedCol = mockSourceColumn("unmapped");
+
+    when(sourceTable.name()).thenReturn("t");
+    when(sourceTable.primaryKeyColumns()).thenReturn(ImmutableList.of("id"));
+    when(sourceTable.columns())
+        .thenReturn(
+            ImmutableList.of(
+                pkCol, valueCol, nullCol, customCol, customNullCol, generatedCol, unmappedCol));
+    Column nameCol = mockSpannerColumn(schemaMapper, spannerTable, "name");
+    mockSpannerColumn(schemaMapper, spannerTable, "nickname");
+    when(schemaMapper.getSpannerColumnName("", "t", "unmapped"))
+        .thenThrow(new NoSuchElementException());
+
+    JSONObject newValuesJson = new JSONObject("{\"name\":\"a'b\",\"nickname\":null}");
+    Map<String, Object> customValues = new HashMap<>();
+    customValues.put("full_name", "x y");
+    customValues.put("legacy", null);
+
+    Map<String, ColumnBinding> bindings =
+        DMLGeneratorUtils.getColumnBindings(
+            schemaMapper,
+            spannerTable,
+            sourceTable,
+            newValuesJson,
+            new JSONObject(),
+            "+05:30",
+            customValues,
+            (spannerColDef, sourceColDef, valuesJson, offset) -> {
+              assertEquals(nameCol, spannerColDef);
+              assertEquals("+05:30", offset);
+              return ColumnBinding.of(
+                  PreparedStatementValue.ofString(valuesJson.getString(spannerColDef.name())));
+            },
+            (sourceColDef, customValue) ->
+                ColumnBinding.of(
+                    "F(?)",
+                    ImmutableList.of(
+                        PreparedStatementValue.ofString(
+                            customValue == null ? null : customValue.toString()))));
+
+    assertEquals(
+        ImmutableList.of("name", "nickname", "full_name", "legacy"),
+        ImmutableList.copyOf(bindings.keySet()));
+    assertEquals(ColumnBinding.of(PreparedStatementValue.ofString("a'b")), bindings.get("name"));
+    // NULL values use the default NULL binding of the mapper.
+    assertEquals(
+        ColumnBinding.of(PreparedStatementValue.nullValue(Types.NULL)), bindings.get("nickname"));
+    assertEquals(
+        ColumnBinding.of("F(?)", ImmutableList.of(PreparedStatementValue.ofString("x y"))),
+        bindings.get("full_name"));
+    assertEquals(
+        ColumnBinding.of("F(?)", ImmutableList.of(PreparedStatementValue.ofString(null))),
+        bindings.get("legacy"));
+    assertFalse(bindings.containsKey("gen"));
+    assertFalse(bindings.containsKey("unmapped"));
+  }
+
+  @Test
+  public void testGetPkColumnBindings() {
+    ISchemaMapper schemaMapper = mock(ISchemaMapper.class);
+    Table spannerTable = mock(Table.class);
+    SourceTable sourceTable = mock(SourceTable.class);
+    SourceColumn idCol = mockSourceColumn("id");
+    SourceColumn tenantCol = mockSourceColumn("tenant");
+    when(sourceTable.name()).thenReturn("t");
+    when(sourceTable.primaryKeyColumns()).thenReturn(ImmutableList.of("tenant", "id"));
+    when(sourceTable.column("id")).thenReturn(idCol);
+    when(sourceTable.column("tenant")).thenReturn(tenantCol);
+    mockSpannerColumn(schemaMapper, spannerTable, "id");
+    mockSpannerColumn(schemaMapper, spannerTable, "tenant");
+
+    DMLGeneratorUtils.ColumnBindingMapper mapper =
+        new DMLGeneratorUtils.ColumnBindingMapper() {
+          @Override
+          public ColumnBinding getColumnBinding(
+              Column spannerColDef,
+              SourceColumn sourceColDef,
+              JSONObject valuesJson,
+              String offset) {
+            return ColumnBinding.of(
+                PreparedStatementValue.ofLong(valuesJson.getLong(spannerColDef.name())));
+          }
+
+          @Override
+          public ColumnBinding getNullColumnBinding(
+              Column spannerColDef, SourceColumn sourceColDef) {
+            return ColumnBinding.of(PreparedStatementValue.nullValue(Types.BIGINT));
+          }
+        };
+
+    Map<String, ColumnBinding> bindings =
+        DMLGeneratorUtils.getPkColumnBindings(
+            schemaMapper,
+            spannerTable,
+            sourceTable,
+            new JSONObject(),
+            new JSONObject("{\"id\":7,\"tenant\":null}"),
+            "+00:00",
+            null,
+            mapper,
+            (sourceColDef, customValue) -> {
+              throw new AssertionError("no custom values");
+            });
+
+    assertEquals(ImmutableList.of("tenant", "id"), ImmutableList.copyOf(bindings.keySet()));
+    assertEquals(
+        ColumnBinding.of(PreparedStatementValue.nullValue(Types.BIGINT)), bindings.get("tenant"));
+    assertEquals(ColumnBinding.of(PreparedStatementValue.ofLong(7L)), bindings.get("id"));
+
+    // A primary key column missing from the record cannot be resolved.
+    assertNull(
+        DMLGeneratorUtils.getPkColumnBindings(
+            schemaMapper,
+            spannerTable,
+            sourceTable,
+            new JSONObject(),
+            new JSONObject("{\"id\":7}"),
+            "+00:00",
+            null,
+            mapper,
+            (sourceColDef, customValue) -> null));
+  }
+
+  @Test
+  public void testGetSpannerValueAsString() {
+    JSONObject values =
+        new JSONObject(
+            "{\"f\":1.5E-7,\"n\":\"NaN\",\"inf\":\"-Infinity\",\"num\":\"123.450\","
+                + "\"b\":true,\"arr\":[\"x\",\"y\"],\"s\":\"text\"}");
+    assertEquals("1.5E-7", DMLGeneratorUtils.getSpannerValueAsString(Type.float64(), values, "f"));
+    assertEquals("NaN", DMLGeneratorUtils.getSpannerValueAsString(Type.float64(), values, "n"));
+    assertEquals(
+        "-Infinity", DMLGeneratorUtils.getSpannerValueAsString(Type.float32(), values, "inf"));
+    assertEquals(
+        "123.450", DMLGeneratorUtils.getSpannerValueAsString(Type.pgNumeric(), values, "num"));
+    // GoogleSQL NUMERIC values are written as the change stream string.
+    assertEquals(
+        "123.450", DMLGeneratorUtils.getSpannerValueAsString(Type.numeric(), values, "num"));
+    assertEquals("true", DMLGeneratorUtils.getSpannerValueAsString(Type.bool(), values, "b"));
+    assertEquals(
+        "x,y", DMLGeneratorUtils.getSpannerValueAsString(Type.array(Type.string()), values, "arr"));
+    assertEquals("text", DMLGeneratorUtils.getSpannerValueAsString(Type.string(), values, "s"));
+  }
+
+  @Test
+  public void testGetNonFiniteText() {
+    JSONObject values =
+        new JSONObject("{\"a\":\"NaN\",\"b\":\" infinity \",\"c\":\"1.5\",\"d\":2.5}");
+    assertEquals("NaN", DMLGeneratorUtils.getNonFiniteText(values, "a"));
+    assertEquals("infinity", DMLGeneratorUtils.getNonFiniteText(values, "b"));
+    assertNull(DMLGeneratorUtils.getNonFiniteText(values, "c"));
+    assertNull(DMLGeneratorUtils.getNonFiniteText(values, "d"));
+  }
+
+  @Test
+  public void testGetSpannerValueAsStringPostgresTypes() {
+    JSONObject values =
+        new JSONObject(
+            "{\"f4\":1.25,\"f8\":\"Infinity\",\"b\":false,\"v\":[\"x\",\"y\"],"
+                + "\"t\":[\"z\"],\"i\":[1,2]}");
+    assertEquals("1.25", DMLGeneratorUtils.getSpannerValueAsString(Type.pgFloat4(), values, "f4"));
+    assertEquals(
+        "Infinity", DMLGeneratorUtils.getSpannerValueAsString(Type.pgFloat8(), values, "f8"));
+    assertEquals("false", DMLGeneratorUtils.getSpannerValueAsString(Type.pgBool(), values, "b"));
+    assertEquals(
+        "x,y",
+        DMLGeneratorUtils.getSpannerValueAsString(Type.pgArray(Type.pgVarchar()), values, "v"));
+    assertEquals(
+        "z", DMLGeneratorUtils.getSpannerValueAsString(Type.pgArray(Type.pgText()), values, "t"));
+    // Non-string arrays are not joined.
+    assertFalse(DMLGeneratorUtils.isStringArray(Type.array(Type.int64())));
+    assertFalse(DMLGeneratorUtils.isStringArray(Type.pgArray(Type.pgInt8())));
+    assertFalse(DMLGeneratorUtils.isFloatOrPgNumeric(Type.numeric().getCode()));
+    assertFalse(DMLGeneratorUtils.isFloatOrPgNumeric(Type.int64().getCode()));
+  }
+
+  @Test
+  public void testGetNonFiniteTextForDoubleAndFloatValues() {
+    // JSONObject rejects non-finite numbers in put(), so the values are returned by a mock.
+    JSONObject values = mock(JSONObject.class);
+    when(values.get("d")).thenReturn(Double.NEGATIVE_INFINITY);
+    when(values.get("f")).thenReturn(Float.NaN);
+    when(values.get("finite")).thenReturn(1.5d);
+    assertEquals("-Infinity", DMLGeneratorUtils.getNonFiniteText(values, "d"));
+    assertEquals("NaN", DMLGeneratorUtils.getNonFiniteText(values, "f"));
+    assertNull(DMLGeneratorUtils.getNonFiniteText(values, "finite"));
+  }
+
+  @Test
+  public void testTrimUtcSuffix() {
+    assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56Z"));
+    assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56z"));
+    assertEquals("2024-01-01 12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01 12:34:56"));
+    assertEquals("", DMLGeneratorUtils.trimUtcSuffix(""));
+  }
+
+  private static SourceColumn mockSourceColumn(String name) {
+    SourceColumn column = mock(SourceColumn.class);
+    when(column.name()).thenReturn(name);
+    when(column.isGenerated()).thenReturn(false);
+    return column;
+  }
+
+  private static Column mockSpannerColumn(
+      ISchemaMapper schemaMapper, Table spannerTable, String name) {
+    Column column = mock(Column.class);
+    when(column.name()).thenReturn(name);
+    when(schemaMapper.getSpannerColumnName("", "t", name)).thenReturn(name);
+    when(spannerTable.column(name)).thenReturn(column);
+    return column;
   }
 }

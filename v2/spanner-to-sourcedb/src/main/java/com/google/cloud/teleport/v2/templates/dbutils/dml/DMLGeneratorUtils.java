@@ -20,11 +20,18 @@ import com.google.cloud.teleport.v2.spanner.ddl.Table;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceColumn;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
+import com.google.cloud.teleport.v2.spanner.type.Type;
+import com.google.common.collect.ImmutableSet;
+import java.sql.Types;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -34,6 +41,10 @@ import org.slf4j.LoggerFactory;
 public class DMLGeneratorUtils {
   private static final Logger LOG = LoggerFactory.getLogger(DMLGeneratorUtils.class);
 
+  /** Lower-cased text of non-finite float / numeric values in the change stream. */
+  private static final ImmutableSet<String> NON_FINITE_VALUES =
+      ImmutableSet.of("nan", "infinity", "+infinity", "-infinity");
+
   @FunctionalInterface
   public interface ColumnValueMapper {
     String getMappedColumnValue(
@@ -42,6 +53,44 @@ public class DMLGeneratorUtils {
         JSONObject valuesJson,
         String sourceDbTimezoneOffset,
         List<Object> preparedStatementParameters);
+  }
+
+  /**
+   * Maps a column value to the {@link ColumnBinding} written for it in a parameterized DML
+   * statement. Implemented by each JDBC source for its column types.
+   */
+  @FunctionalInterface
+  public interface ColumnBindingMapper {
+    /** Returns the binding of the non-null value of {@code spannerColDef} in {@code valuesJson}. */
+    ColumnBinding getColumnBinding(
+        Column spannerColDef,
+        SourceColumn sourceColDef,
+        JSONObject valuesJson,
+        String sourceDbTimezoneOffset);
+
+    /** Returns the binding of a {@code NULL} column value. Defaults to a {@code NULL} parameter. */
+    default ColumnBinding getNullColumnBinding(Column spannerColDef, SourceColumn sourceColDef) {
+      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.NULL));
+    }
+  }
+
+  /** Maps a custom transformation value (possibly {@code null}) to its {@link ColumnBinding}. */
+  @FunctionalInterface
+  public interface CustomValueBindingMapper {
+    ColumnBinding getCustomValueBinding(SourceColumn sourceColDef, @Nullable Object customValue);
+  }
+
+  /**
+   * Produces the value of each source column for {@link #resolveColumnValues} and {@link
+   * #resolvePkColumnValues}, so that SQL literal and parameter binding based DML generation select
+   * the same columns.
+   */
+  private interface ColumnValueResolver<T> {
+    T mapValue(Column spannerColDef, SourceColumn sourceColDef, JSONObject valuesJson);
+
+    T nullValue(Column spannerColDef, SourceColumn sourceColDef);
+
+    T customValue(SourceColumn sourceColDef, @Nullable Object customValue);
   }
 
   public static String convertBase64ToRawHex(String base64EncodedString) {
@@ -74,7 +123,223 @@ public class DMLGeneratorUtils {
       Map<String, Object> customTransformationResponse,
       ColumnValueMapper columnValueMapper,
       List<Object> preparedStatementParameters) {
-    Map<String, String> response = new java.util.LinkedHashMap<>();
+    return resolveColumnValues(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        literalResolver(columnValueMapper, sourceDbTimezoneOffset, preparedStatementParameters));
+  }
+
+  public static Map<String, String> getPkColumnValues(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      JSONObject newValuesJson,
+      JSONObject keyValuesJson,
+      String sourceDbTimezoneOffset,
+      Map<String, Object> customTransformationResponse,
+      ColumnValueMapper columnValueMapper,
+      List<Object> preparedStatementParameters) {
+    return resolvePkColumnValues(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        literalResolver(columnValueMapper, sourceDbTimezoneOffset, preparedStatementParameters));
+  }
+
+  /**
+   * Returns the {@link ColumnBinding} of each non-primary-key source column, in source column
+   * order. The columns are selected like {@link #getColumnValues}.
+   */
+  public static Map<String, ColumnBinding> getColumnBindings(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      JSONObject newValuesJson,
+      JSONObject keyValuesJson,
+      String sourceDbTimezoneOffset,
+      Map<String, Object> customTransformationResponse,
+      ColumnBindingMapper columnBindingMapper,
+      CustomValueBindingMapper customValueBindingMapper) {
+    return resolveColumnValues(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        bindingResolver(columnBindingMapper, customValueBindingMapper, sourceDbTimezoneOffset));
+  }
+
+  /**
+   * Returns the {@link ColumnBinding} of each primary key source column (plus all non-primary-key
+   * columns if the primary key contains a generated column), or {@code null} if a primary key
+   * column could not be resolved. The columns are selected like {@link #getPkColumnValues}.
+   */
+  public static Map<String, ColumnBinding> getPkColumnBindings(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      JSONObject newValuesJson,
+      JSONObject keyValuesJson,
+      String sourceDbTimezoneOffset,
+      Map<String, Object> customTransformationResponse,
+      ColumnBindingMapper columnBindingMapper,
+      CustomValueBindingMapper customValueBindingMapper) {
+    return resolvePkColumnValues(
+        schemaMapper,
+        spannerTable,
+        sourceTable,
+        newValuesJson,
+        keyValuesJson,
+        customTransformationResponse,
+        bindingResolver(columnBindingMapper, customValueBindingMapper, sourceDbTimezoneOffset));
+  }
+
+  /**
+   * Returns the text of a non-BYTES Spanner change stream value: numeric values in plain decimal
+   * notation (or {@code NaN} / {@code Infinity} as written by the change stream), booleans as
+   * {@code true} / {@code false}, string arrays comma separated and everything else as the JSON
+   * string.
+   */
+  public static String getSpannerValueAsString(
+      Type colType, JSONObject valuesJson, String colName) {
+    Type.Code code = colType.getCode();
+    if (isFloatOrPgNumeric(code)) {
+      String nonFiniteText = getNonFiniteText(valuesJson, colName);
+      return (nonFiniteText != null) ? nonFiniteText : valuesJson.getBigDecimal(colName).toString();
+    }
+    if (code.equals(Type.Code.BOOL) || code.equals(Type.Code.PG_BOOL)) {
+      return Boolean.toString(valuesJson.getBoolean(colName));
+    }
+    if (isStringArray(colType)) {
+      return valuesJson.getJSONArray(colName).toList().stream()
+          .map(String::valueOf)
+          .collect(Collectors.joining(","));
+    }
+    return valuesJson.getString(colName);
+  }
+
+  /**
+   * Returns the text of a non-finite float / numeric value ({@code NaN}, {@code Infinity}, {@code
+   * -Infinity}), which the change stream writes as a JSON string, or {@code null} otherwise.
+   */
+  @Nullable
+  public static String getNonFiniteText(JSONObject valuesJson, String colName) {
+    Object value = valuesJson.get(colName);
+    if (value instanceof String) {
+      String text = ((String) value).trim();
+      if (NON_FINITE_VALUES.contains(text.toLowerCase(Locale.ROOT))) {
+        return text;
+      }
+    } else if (value instanceof Double || value instanceof Float) {
+      if (!Double.isFinite(((Number) value).doubleValue())) {
+        return value.toString();
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns true for the Spanner float types and PostgreSQL {@code NUMERIC}, whose change stream
+   * values are JSON numbers (or {@code NaN} / {@code Infinity} strings). GoogleSQL {@code NUMERIC}
+   * is not included: its change stream values are strings, which are used as is.
+   */
+  public static boolean isFloatOrPgNumeric(Type.Code code) {
+    return code.equals(Type.Code.FLOAT64)
+        || code.equals(Type.Code.FLOAT32)
+        || code.equals(Type.Code.PG_FLOAT4)
+        || code.equals(Type.Code.PG_FLOAT8)
+        || code.equals(Type.Code.PG_NUMERIC);
+  }
+
+  /** Returns true for Spanner string array types. */
+  public static boolean isStringArray(Type colType) {
+    return (colType.getCode().equals(Type.Code.ARRAY)
+            && colType.getArrayElementType().getCode().equals(Type.Code.STRING))
+        || (colType.getCode().equals(Type.Code.PG_ARRAY)
+            && (colType.getArrayElementType().getCode().equals(Type.Code.PG_VARCHAR)
+                || colType.getArrayElementType().getCode().equals(Type.Code.PG_TEXT)));
+  }
+
+  /**
+   * Removes the trailing {@code Z} (UTC designator) of a Spanner timestamp. Values without it (e.g.
+   * from a Spanner STRING column) are returned as is.
+   */
+  public static String trimUtcSuffix(String timestamp) {
+    return (timestamp.endsWith("Z") || timestamp.endsWith("z"))
+        ? timestamp.substring(0, timestamp.length() - 1)
+        : timestamp;
+  }
+
+  /** Resolver producing SQL literals with a {@link ColumnValueMapper}. */
+  private static ColumnValueResolver<String> literalResolver(
+      ColumnValueMapper columnValueMapper,
+      String sourceDbTimezoneOffset,
+      List<Object> preparedStatementParameters) {
+    return new ColumnValueResolver<String>() {
+      @Override
+      public String mapValue(Column spannerColDef, SourceColumn sourceColDef, JSONObject values) {
+        return columnValueMapper.getMappedColumnValue(
+            spannerColDef,
+            sourceColDef,
+            values,
+            sourceDbTimezoneOffset,
+            preparedStatementParameters);
+      }
+
+      @Override
+      public String nullValue(Column spannerColDef, SourceColumn sourceColDef) {
+        return null;
+      }
+
+      @Override
+      public String customValue(SourceColumn sourceColDef, @Nullable Object customValue) {
+        return customValue == null ? null : customValue.toString();
+      }
+    };
+  }
+
+  /** Resolver producing {@link ColumnBinding}s. */
+  private static ColumnValueResolver<ColumnBinding> bindingResolver(
+      ColumnBindingMapper columnBindingMapper,
+      CustomValueBindingMapper customValueBindingMapper,
+      String sourceDbTimezoneOffset) {
+    return new ColumnValueResolver<ColumnBinding>() {
+      @Override
+      public ColumnBinding mapValue(
+          Column spannerColDef, SourceColumn sourceColDef, JSONObject values) {
+        return columnBindingMapper.getColumnBinding(
+            spannerColDef, sourceColDef, values, sourceDbTimezoneOffset);
+      }
+
+      @Override
+      public ColumnBinding nullValue(Column spannerColDef, SourceColumn sourceColDef) {
+        return columnBindingMapper.getNullColumnBinding(spannerColDef, sourceColDef);
+      }
+
+      @Override
+      public ColumnBinding customValue(SourceColumn sourceColDef, Object customValue) {
+        return customValueBindingMapper.getCustomValueBinding(sourceColDef, customValue);
+      }
+    };
+  }
+
+  private static <T> Map<String, T> resolveColumnValues(
+      ISchemaMapper schemaMapper,
+      Table spannerTable,
+      SourceTable sourceTable,
+      JSONObject newValuesJson,
+      JSONObject keyValuesJson,
+      Map<String, Object> customTransformationResponse,
+      ColumnValueResolver<T> resolver) {
+    Map<String, T> response = new LinkedHashMap<>();
 
     List<String> sourcePKs = sourceTable.primaryKeyColumns();
     Set<String> customTransformColumns = null;
@@ -90,7 +355,8 @@ public class DMLGeneratorUtils {
         continue;
       }
       if (customTransformColumns != null && customTransformColumns.contains(colName)) {
-        response.put(colName, customTransformationResponse.get(colName).toString());
+        response.put(
+            colName, resolver.customValue(sourceColDef, customTransformationResponse.get(colName)));
         continue;
       }
       String spannerColumnName = "";
@@ -103,53 +369,26 @@ public class DMLGeneratorUtils {
       if (spannerColDef == null) {
         continue;
       }
-      String columnValue = "";
       String actualColName = spannerColDef.name();
       if (keyValuesJson.has(actualColName)) {
-        if (keyValuesJson.isNull(actualColName)) {
-          response.put(colName, null);
-          continue;
-        }
-        columnValue =
-            columnValueMapper.getMappedColumnValue(
-                spannerColDef,
-                sourceColDef,
-                keyValuesJson,
-                sourceDbTimezoneOffset,
-                preparedStatementParameters);
+        response.put(colName, resolveValue(spannerColDef, sourceColDef, keyValuesJson, resolver));
       } else if (newValuesJson.has(actualColName)) {
-        if (newValuesJson.isNull(actualColName)) {
-          response.put(colName, null);
-          continue;
-        }
-        columnValue =
-            columnValueMapper.getMappedColumnValue(
-                spannerColDef,
-                sourceColDef,
-                newValuesJson,
-                sourceDbTimezoneOffset,
-                preparedStatementParameters);
-      } else {
-        continue;
+        response.put(colName, resolveValue(spannerColDef, sourceColDef, newValuesJson, resolver));
       }
-
-      response.put(colName, columnValue);
     }
 
     return response;
   }
 
-  public static Map<String, String> getPkColumnValues(
+  private static <T> Map<String, T> resolvePkColumnValues(
       ISchemaMapper schemaMapper,
       Table spannerTable,
       SourceTable sourceTable,
       JSONObject newValuesJson,
       JSONObject keyValuesJson,
-      String sourceDbTimezoneOffset,
       Map<String, Object> customTransformationResponse,
-      ColumnValueMapper columnValueMapper,
-      List<Object> preparedStatementParameters) {
-    Map<String, String> response = new java.util.LinkedHashMap<>();
+      ColumnValueResolver<T> resolver) {
+    Map<String, T> response = new LinkedHashMap<>();
 
     List<String> sourcePKs = sourceTable.primaryKeyColumns();
     Set<String> customTransformColumns = null;
@@ -174,7 +413,9 @@ public class DMLGeneratorUtils {
       }
 
       if (customTransformColumns != null && customTransformColumns.contains(sourceColName)) {
-        response.put(sourceColName, customTransformationResponse.get(sourceColName).toString());
+        response.put(
+            sourceColName,
+            resolver.customValue(sourceColDef, customTransformationResponse.get(sourceColName)));
         continue;
       }
 
@@ -193,55 +434,43 @@ public class DMLGeneratorUtils {
             "The spanner column definition for {} was not found in spanner schema", spannerColName);
         continue;
       }
-      String columnValue = "";
       String actualColName = spannerColDef.name();
       if (keyValuesJson.has(actualColName)) {
-        if (keyValuesJson.isNull(actualColName)) {
-          response.put(sourceColName, null);
-          continue;
-        }
-        columnValue =
-            columnValueMapper.getMappedColumnValue(
-                spannerColDef,
-                sourceColDef,
-                keyValuesJson,
-                sourceDbTimezoneOffset,
-                preparedStatementParameters);
+        response.put(
+            sourceColName, resolveValue(spannerColDef, sourceColDef, keyValuesJson, resolver));
       } else if (newValuesJson.has(actualColName)) {
-        if (newValuesJson.isNull(actualColName)) {
-          response.put(sourceColName, null);
-          continue;
-        }
-        columnValue =
-            columnValueMapper.getMappedColumnValue(
-                spannerColDef,
-                sourceColDef,
-                newValuesJson,
-                sourceDbTimezoneOffset,
-                preparedStatementParameters);
+        response.put(
+            sourceColName, resolveValue(spannerColDef, sourceColDef, newValuesJson, resolver));
       } else {
         LOG.warn("The column {} was not found in input record", actualColName);
         return null;
       }
-
-      response.put(sourceColName, columnValue);
     }
 
     if (doesGeneratedColumnExist) {
-      Map<String, String> generatedColumnValues =
-          getColumnValues(
+      response.putAll(
+          resolveColumnValues(
               schemaMapper,
               spannerTable,
               sourceTable,
               newValuesJson,
               keyValuesJson,
-              sourceDbTimezoneOffset,
               customTransformationResponse,
-              columnValueMapper,
-              preparedStatementParameters);
-      response.putAll(generatedColumnValues);
+              resolver));
     }
 
     return response;
+  }
+
+  /** Value of a column present in {@code valuesJson}. */
+  private static <T> T resolveValue(
+      Column spannerColDef,
+      SourceColumn sourceColDef,
+      JSONObject valuesJson,
+      ColumnValueResolver<T> resolver) {
+    if (valuesJson.isNull(spannerColDef.name())) {
+      return resolver.nullValue(spannerColDef, sourceColDef);
+    }
+    return resolver.mapValue(spannerColDef, sourceColDef, valuesJson);
   }
 }

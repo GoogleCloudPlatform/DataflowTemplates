@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.templates.dbutils.dao.source;
 
 import com.google.cloud.teleport.v2.spanner.migrations.connection.IConnectionHelper;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ConnectionException;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.PreparedStatementValue;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import java.sql.Connection;
 import java.sql.Statement;
@@ -72,12 +73,16 @@ public class JdbcDao implements IDao {
       connObj.commit();
 
     } finally {
-
-      if (statement != null) {
-        statement.close();
-      }
-      if (connObj != null) {
-        connObj.close();
+      // Close the connection even if closing the statement fails, so that the pooled connection
+      // (and its uncommitted transaction) is always released.
+      try {
+        if (statement != null) {
+          statement.close();
+        }
+      } finally {
+        if (connObj != null) {
+          connObj.close();
+        }
       }
     }
   }
@@ -85,7 +90,9 @@ public class JdbcDao implements IDao {
   /** Binds a prepared statement parameter. Sources can override this for type specific binding. */
   protected void bindParameter(java.sql.PreparedStatement pstmt, int paramIdx, Object param)
       throws java.sql.SQLException {
-    if (param instanceof byte[]) {
+    if (param instanceof PreparedStatementValue) {
+      ((PreparedStatementValue) param).bind(pstmt, paramIdx);
+    } else if (param instanceof byte[]) {
       byte[] bytes = (byte[]) param;
       pstmt.setBlob(paramIdx, new java.io.ByteArrayInputStream(bytes), bytes.length);
     } else {
