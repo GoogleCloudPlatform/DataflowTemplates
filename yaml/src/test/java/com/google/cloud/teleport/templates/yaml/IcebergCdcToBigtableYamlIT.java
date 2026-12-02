@@ -204,8 +204,8 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
 
     Map<String, Row> rowMap = readBigtableRows(tableId);
     assertThat(rowMap.keySet()).containsExactly("1", "3");
-    assertCell(rowMap.get("1"), "Alicia", 10000L);
-    assertCell(rowMap.get("3"), "Charlie", CELL_TIMESTAMP_MICROS);
+    assertCell(rowMap.get("1"), "Alicia", 10000L, 2);
+    assertCell(rowMap.get("3"), "Charlie", CELL_TIMESTAMP_MICROS, 1);
 
     List<Artifact> errorArtifacts =
         gcsClient.listArtifacts("errors/", Pattern.compile(".*error\\.json.*"));
@@ -236,8 +236,9 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
     return row.getCells().get(0).getValue().toStringUtf8();
   }
 
-  private void assertCell(Row row, String expectedValue, long expectedTimestamp) {
-    assertThat(row.getCells()).hasSize(1);
+  private void assertCell(
+      Row row, String expectedValue, long expectedTimestamp, int expectedCellCount) {
+    assertThat(row.getCells()).hasSize(expectedCellCount);
     assertThat(row.getCells().get(0).getFamily()).isEqualTo("cf1");
     assertThat(row.getCells().get(0).getQualifier().toStringUtf8()).isEqualTo("cq1");
     assertThat(cellValue(row)).isEqualTo(expectedValue);
