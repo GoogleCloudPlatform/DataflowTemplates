@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.spanner.testutils.sharedcontainers;
 
 import java.nio.file.Paths;
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -35,7 +36,6 @@ import org.apache.beam.it.common.TestProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.JdbcDatabaseContainer;
-import org.testcontainers.shaded.org.apache.commons.lang3.RandomStringUtils;
 
 /**
  * A database server container that is started once and shared by all integration tests running in
@@ -66,6 +66,9 @@ public final class SharedDatabaseServer {
   // How often the current number of connections is sampled to track the peak (for engines without
   // a built-in peak counter) and logged.
   private static final long SAMPLE_INTERVAL_SECONDS = 30;
+
+  private static final String ALPHANUMERIC = "abcdefghijklmnopqrstuvwxyz0123456789";
+  private static final SecureRandom RANDOM = new SecureRandom();
 
   /**
    * Name of the test module running this JVM (e.g. {@code sourcedb-to-spanner}), added to usage
@@ -192,7 +195,7 @@ public final class SharedDatabaseServer {
         TimeUnit.SECONDS);
   }
 
-  private void sampleConnections() {
+  void sampleConnections() {
     try (Connection connection = connect();
         Statement statement = connection.createStatement();
         ResultSet resultSet = statement.executeQuery(engine.currentConnectionsQuery())) {
@@ -265,6 +268,7 @@ public final class SharedDatabaseServer {
     usage.put("peakSampledConnections", String.valueOf(peakSampledConnections.get()));
     try (Connection connection = connect();
         Statement statement = connection.createStatement()) {
+      // Each query is read on its own, so one failing query does not hide the others.
       for (Map.Entry<String, String> query : engine.usageQueries().entrySet()) {
         try (ResultSet resultSet = statement.executeQuery(query.getValue())) {
           usage.put(
@@ -272,6 +276,9 @@ public final class SharedDatabaseServer {
               resultSet.next()
                   ? resultSet.getString(resultSet.getMetaData().getColumnCount())
                   : "n/a");
+        } catch (SQLException | RuntimeException e) {
+          usage.put(query.getKey(), "error");
+          LOG.warn("Failed to read {} of shared {} container", query.getKey(), engine.name(), e);
         }
       }
     } catch (SQLException | RuntimeException e) {
@@ -281,13 +288,22 @@ public final class SharedDatabaseServer {
   }
 
   private String databaseNameFor(String testName) {
-    String suffix = "_" + RandomStringUtils.randomAlphanumeric(8).toLowerCase(Locale.ROOT);
+    String suffix = "_" + randomAlphanumeric(8);
     String base = testName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
     int maxBaseLength = engine.maxDatabaseNameLength() - suffix.length();
     if (base.length() > maxBaseLength) {
       base = base.substring(0, maxBaseLength);
     }
     return base + suffix;
+  }
+
+  /** Returns a random string of lower case letters and digits, e.g. for passwords and names. */
+  static String randomAlphanumeric(int length) {
+    StringBuilder sb = new StringBuilder(length);
+    for (int i = 0; i < length; i++) {
+      sb.append(ALPHANUMERIC.charAt(RANDOM.nextInt(ALPHANUMERIC.length())));
+    }
+    return sb.toString();
   }
 
   private void execute(String sql) {

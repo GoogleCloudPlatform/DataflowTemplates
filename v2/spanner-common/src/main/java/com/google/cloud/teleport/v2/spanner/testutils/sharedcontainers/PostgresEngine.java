@@ -19,7 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.shaded.org.apache.commons.lang3.RandomStringUtils;
 import org.testcontainers.utility.DockerImageName;
 
 /** {@link SharedDatabaseServer.Engine} for PostgreSQL. */
@@ -51,7 +50,7 @@ public final class PostgresEngine implements SharedDatabaseServer.Engine {
     // the Testcontainers default command, kept because withCommand replaces it.
     return new PostgreSQLContainer<>(DockerImageName.parse(IMAGE).withTag(TAG))
         .withUsername("root")
-        .withPassword(RandomStringUtils.randomAlphanumeric(16))
+        .withPassword(SharedDatabaseServer.randomAlphanumeric(16))
         .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=" + MAX_CONNECTIONS);
   }
 

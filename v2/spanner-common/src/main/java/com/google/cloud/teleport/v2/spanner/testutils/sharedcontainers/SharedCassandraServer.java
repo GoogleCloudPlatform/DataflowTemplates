@@ -27,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.apache.beam.it.common.TestProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,15 +73,15 @@ public final class SharedCassandraServer {
   /** Returns the shared Cassandra server, starting it on first use. */
   public static synchronized SharedCassandraServer get() {
     if (instance == null) {
-      instance = start();
+      instance = start(SharedCassandraServer::newContainer);
     }
     return instance;
   }
 
-  private static SharedCassandraServer start() {
+  static SharedCassandraServer start(Supplier<GenericContainer<?>> containers) {
     RuntimeException lastFailure = null;
     for (int attempt = 1; attempt <= STARTUP_ATTEMPTS; attempt++) {
-      GenericContainer<?> container = newContainer();
+      GenericContainer<?> container = containers.get();
       try {
         container.start();
         SharedCassandraServer server = new SharedCassandraServer(container);
@@ -110,7 +111,7 @@ public final class SharedCassandraServer {
         lastFailure);
   }
 
-  private static GenericContainer<?> newContainer() {
+  static GenericContainer<?> newContainer() {
     // Environment as in org.testcontainers.containers.CassandraContainer, with a larger heap
     // because several tests use the same node at once.
     return new GenericContainer<>(DockerImageName.parse(IMAGE).withTag(TAG))
@@ -147,27 +148,34 @@ public final class SharedCassandraServer {
             .addContactPoint(new InetSocketAddress(container.getHost(), getPort()))
             .withLocalDatacenter("datacenter1")
             .build()) {
-      int keyspaces = 0;
-      for (Row row : session.execute("SELECT keyspace_name FROM system_schema.keyspaces")) {
-        String name = row.getString("keyspace_name");
-        if (!name.startsWith("system")) {
-          keyspaces++;
-          keyspacesSeen.add(name);
-        }
-      }
-      // Minus 1: this session's own connection.
-      int clients = session.execute("SELECT * FROM system_views.clients").all().size() - 1;
-      peakKeyspaces.accumulateAndGet(keyspaces, Math::max);
-      peakClients.accumulateAndGet(clients, Math::max);
-      usage.put("keyspacesSeen", String.valueOf(keyspacesSeen.size()));
-      usage.put("keyspacesLeft", String.valueOf(keyspaces));
-      usage.put("peakKeyspaces", String.valueOf(peakKeyspaces.get()));
-      usage.put("currentConnections", String.valueOf(clients));
-      usage.put("peakSampledConnections", String.valueOf(peakClients.get()));
+      usage = readUsage(session);
     } catch (RuntimeException e) {
       LOG.warn("Failed to read usage of shared cassandra container", e);
     }
     LOG.info("Shared cassandra container usage [{}]: {}", SharedDatabaseServer.OWNER, usage);
+  }
+
+  /** Reads keyspaces (test keyspaces only) and connected clients, current and peak so far. */
+  Map<String, String> readUsage(CqlSession session) {
+    Map<String, String> usage = new LinkedHashMap<>();
+    int keyspaces = 0;
+    for (Row row : session.execute("SELECT keyspace_name FROM system_schema.keyspaces")) {
+      String name = row.getString("keyspace_name");
+      if (!name.startsWith("system")) {
+        keyspaces++;
+        keyspacesSeen.add(name);
+      }
+    }
+    // Minus 1: this session's own connection.
+    int clients = session.execute("SELECT * FROM system_views.clients").all().size() - 1;
+    peakKeyspaces.accumulateAndGet(keyspaces, Math::max);
+    peakClients.accumulateAndGet(clients, Math::max);
+    usage.put("keyspacesSeen", String.valueOf(keyspacesSeen.size()));
+    usage.put("keyspacesLeft", String.valueOf(keyspaces));
+    usage.put("peakKeyspaces", String.valueOf(peakKeyspaces.get()));
+    usage.put("currentConnections", String.valueOf(clients));
+    usage.put("peakSampledConnections", String.valueOf(peakClients.get()));
+    return usage;
   }
 
   /**

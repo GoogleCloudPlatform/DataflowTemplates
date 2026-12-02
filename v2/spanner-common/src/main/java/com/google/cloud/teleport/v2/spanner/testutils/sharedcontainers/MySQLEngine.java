@@ -19,7 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.shaded.org.apache.commons.lang3.RandomStringUtils;
 import org.testcontainers.utility.DockerImageName;
 
 /** {@link SharedDatabaseServer.Engine} for MySQL. */
@@ -49,7 +48,7 @@ public final class MySQLEngine implements SharedDatabaseServer.Engine {
   public JdbcDatabaseContainer<?> newContainer() {
     return new MySQLContainer<>(DockerImageName.parse(IMAGE).withTag(TAG))
         .withUsername("root")
-        .withPassword(RandomStringUtils.randomAlphanumeric(16))
+        .withPassword(SharedDatabaseServer.randomAlphanumeric(16))
         .withCommand("--max_connections=" + MAX_CONNECTIONS);
   }
 
