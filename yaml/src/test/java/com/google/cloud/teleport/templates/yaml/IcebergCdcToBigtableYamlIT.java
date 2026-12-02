@@ -74,6 +74,7 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
   private static final String CATALOG_NAME = "hadoop_catalog";
   private static final String ICEBERG_TABLE_NAME = "source_table";
   private static final long CELL_TIMESTAMP_MICROS = 5000L;
+  private static final long BAD_ROW_ID = 999L;
 
   private final String namespace =
       "iceberg_cdc_bigtable_ns_" + UUID.randomUUID().toString().replace("-", "");
@@ -118,10 +119,12 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
     icebergResourceManager.createNamespace(namespace);
     LOG.info("Namespace '{}' created/verified successfully", namespace);
 
+    // LONG identifier: Beam 2.78.0 fails on STRING identifiers when snapshots overlap. Switch back
+    // to STRING once the pinned Beam version includes the fix.
     Schema sourceSchema =
         new Schema(
             List.of(
-                Types.NestedField.required(1, "id", Types.StringType.get()),
+                Types.NestedField.required(1, "id", Types.LongType.get()),
                 Types.NestedField.optional(2, "name", Types.StringType.get())),
             Set.of(1));
     icebergResourceManager
@@ -135,16 +138,16 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
     // Seed INSERT, UPDATE, and DELETE before launch. The streaming CDC source catches up from
     // earliest; snapshot order keeps mutations sequenced (INSERT then UPDATE/DELETE).
     Table sourceTable = icebergResourceManager.loadTable(icebergTableIdentifier);
-    DataFile aliceFile = appendRecord(sourceTable, Map.of("id", "row1", "name", "Alice"));
-    DataFile bobFile = appendRecord(sourceTable, Map.of("id", "row2", "name", "Bob"));
-    appendRecord(sourceTable, Map.of("id", "row3", "name", "Charlie"));
+    DataFile aliceFile = appendRecord(sourceTable, Map.of("id", 1L, "name", "Alice"));
+    DataFile bobFile = appendRecord(sourceTable, Map.of("id", 2L, "name", "Bob"));
+    appendRecord(sourceTable, Map.of("id", 3L, "name", "Charlie"));
     // Missing 'name' (null), which fails the MapToFields transformation and is routed to the
     // error output
-    appendRecord(sourceTable, Map.of("id", "bad_row"));
+    appendRecord(sourceTable, Map.of("id", BAD_ROW_ID));
     sourceTable
         .newOverwrite()
         .deleteFile(aliceFile)
-        .addFile(writeDataFile(sourceTable, Map.of("id", "row1", "name", "Alicia")))
+        .addFile(writeDataFile(sourceTable, Map.of("id", 1L, "name", "Alicia")))
         .commit();
     sourceTable.newDelete().deleteFile(bobFile).commit();
     LOG.info("Iceberg source table seeded with INSERT, UPDATE, and DELETE snapshots");
@@ -166,7 +169,7 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
             .addParameter(
                 "fields",
                 "{"
-                    + "\"key\": {\"expression\": \"id.encode('utf-8')\", \"output_type\": \"bytes\"},"
+                    + "\"key\": {\"expression\": \"str(id).encode('utf-8')\", \"output_type\": \"bytes\"},"
                     + "\"type\": {\"expression\": \"'DeleteFromRow' if _change_type == 'DELETE' else 'SetCell'\", \"output_type\": \"string\"},"
                     + "\"family_name\": {\"expression\": \"'cf1'\", \"output_type\": \"string\"},"
                     + "\"column_qualifier\": {\"expression\": \"b'cq1'\", \"output_type\": \"bytes\"},"
@@ -191,18 +194,18 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
                 () -> {
                   Map<String, Row> rows = readBigtableRows(tableId);
                   return rows.size() >= 2
-                      && rows.containsKey("row1")
-                      && !rows.containsKey("row2")
-                      && "Alicia".equals(cellValue(rows.get("row1")));
+                      && rows.containsKey("1")
+                      && !rows.containsKey("2")
+                      && "Alicia".equals(cellValue(rows.get("1")));
                 });
 
     // Assert
     assertThatResult(result).meetsConditions();
 
     Map<String, Row> rowMap = readBigtableRows(tableId);
-    assertThat(rowMap.keySet()).containsExactly("row1", "row3");
-    assertCell(rowMap.get("row1"), "Alicia", 10000L);
-    assertCell(rowMap.get("row3"), "Charlie", CELL_TIMESTAMP_MICROS);
+    assertThat(rowMap.keySet()).containsExactly("1", "3");
+    assertCell(rowMap.get("1"), "Alicia", 10000L);
+    assertCell(rowMap.get("3"), "Charlie", CELL_TIMESTAMP_MICROS);
 
     List<Artifact> errorArtifacts =
         gcsClient.listArtifacts("errors/", Pattern.compile(".*error\\.json.*"));
@@ -212,7 +215,7 @@ public final class IcebergCdcToBigtableYamlIT extends TemplateTestBase {
     for (Artifact artifact : errorArtifacts) {
       errorContent.append(new String(artifact.contents(), StandardCharsets.UTF_8));
     }
-    assertThat(errorContent.toString()).contains("bad_row");
+    assertThat(errorContent.toString()).contains("\"id\":" + BAD_ROW_ID);
   }
 
   @Override
