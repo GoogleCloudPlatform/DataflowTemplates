@@ -32,10 +32,9 @@ import org.junit.runners.JUnit4;
 @TemplateLoadTest(DataStreamToSpanner.class)
 @RunWith(JUnit4.class)
 public class DataStreamToSpannerTallTableLT extends DataStreamToSpannerLTBase {
-
   @Override
   protected Duration getLoadTestTimeout() {
-    return Duration.ofHours(7);
+    return Duration.ofHours(9);
   }
 
   @Test

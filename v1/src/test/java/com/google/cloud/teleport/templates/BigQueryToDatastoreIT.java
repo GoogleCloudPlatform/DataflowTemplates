@@ -92,6 +92,10 @@ public final class BigQueryToDatastoreIT extends TemplateTestBase {
 
     LaunchConfig.Builder options =
         LaunchConfig.builder(testName, specPath)
+            // Explicitly set tempLocation in RuntimeEnvironment so BigQueryIO export reads use
+            // this test project's GCS bucket rather than the staging bucket serialized into
+            // pre-staged Classic Templates.
+            .addEnvironment("tempLocation", getGcsPath("temp"))
             .addParameter("readQuery", "SELECT * FROM `" + toTableSpecStandard(table) + "`")
             .addParameter("readIdColumn", BIGQUERY_ID_COL)
             .addParameter("datastoreWriteProjectId", PROJECT)
