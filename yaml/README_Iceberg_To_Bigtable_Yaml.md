@@ -35,6 +35,9 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **keep**: A list of field names to keep. Mutually exclusive with 'drop' and 'only'. For example, `["field_to_keep_1", "field_to_keep_2"]`.
 * **filter**: A filter expression to apply to records from the Iceberg table. For example, `age > 18`.
 * **language**: The language used to define (and execute) the expressions and/or  callables in fields. Defaults to python. For example, `python`.
+* **append**: Whether to append the created fields to the set of fields already present, outputting a union of both the new fields and the original fields for each record. Defaults to false. For example, `false`.
+* **dropFields**: If append is true, enumerates a subset of fields from the original record that should not be kept. For example, `["field_to_drop_1", "field_to_drop_2"]`.
+* **dependencies**: An optional list of extra dependencies that are needed for these UDFs. The interpretation of these strings is language-dependent. For example, `["pkg1==1.0.0"]`.
 
 
 
@@ -142,6 +145,9 @@ export DROP=<drop>
 export KEEP=<keep>
 export FILTER=<filter>
 export LANGUAGE=python
+export APPEND=<append>
+export DROP_FIELDS=<dropFields>
+export DEPENDENCIES=<dependencies>
 
 gcloud dataflow flex-template run "iceberg-to-bigtable-yaml-job" \
   --project "$PROJECT" \
@@ -156,6 +162,9 @@ gcloud dataflow flex-template run "iceberg-to-bigtable-yaml-job" \
   --parameters "filter=$FILTER" \
   --parameters "language=$LANGUAGE" \
   --parameters "fields=$FIELDS" \
+  --parameters "append=$APPEND" \
+  --parameters "dropFields=$DROP_FIELDS" \
+  --parameters "dependencies=$DEPENDENCIES" \
   --parameters "projectId=$PROJECT_ID" \
   --parameters "instanceId=$INSTANCE_ID" \
   --parameters "tableId=$TABLE_ID" \
@@ -193,6 +202,9 @@ export DROP=<drop>
 export KEEP=<keep>
 export FILTER=<filter>
 export LANGUAGE=python
+export APPEND=<append>
+export DROP_FIELDS=<dropFields>
+export DEPENDENCIES=<dependencies>
 
 mvn clean package -PtemplatesRun \
 -DskipTests \
@@ -201,7 +213,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="iceberg-to-bigtable-yaml-job" \
 -DtemplateName="Iceberg_To_Bigtable_Yaml" \
--Dparameters="table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,filter=$FILTER,language=$LANGUAGE,fields=$FIELDS,projectId=$PROJECT_ID,instanceId=$INSTANCE_ID,tableId=$TABLE_ID,errorPath=$ERROR_PATH" \
+-Dparameters="table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,filter=$FILTER,language=$LANGUAGE,fields=$FIELDS,append=$APPEND,dropFields=$DROP_FIELDS,dependencies=$DEPENDENCIES,projectId=$PROJECT_ID,instanceId=$INSTANCE_ID,tableId=$TABLE_ID,errorPath=$ERROR_PATH" \
 -f yaml
 ```
 
@@ -259,6 +271,9 @@ resource "google_dataflow_flex_template_job" "iceberg_to_bigtable_yaml" {
     # keep = "<keep>"
     # filter = "<filter>"
     # language = "python"
+    # append = "<append>"
+    # dropFields = "<dropFields>"
+    # dependencies = "<dependencies>"
   }
 }
 ```

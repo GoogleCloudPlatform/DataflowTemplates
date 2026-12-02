@@ -21,6 +21,7 @@ import com.google.cloud.teleport.v2.spanner.utils.MigrationTransformationRequest
 import com.google.cloud.teleport.v2.spanner.utils.MigrationTransformationResponse;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -48,18 +49,12 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
     return new CustomTransformationWithShardForLiveIT().toSpannerRow(request);
   }
 
-  private String bytesToHex(byte[] bytes) {
-    StringBuilder hexString = new StringBuilder();
-    for (byte b : bytes) {
-      String hex = Integer.toHexString(0xFF & b);
-      if (hex.length() == 1) {
-        hexString.append('0');
-      }
-      hexString.append(hex);
-    }
-    return hexString.toString().toUpperCase();
-  }
-
+  /**
+   * Oracle binds custom transformation values exactly as returned (no conversion), so {@code
+   * toSourceRow} returns objects that Oracle accepts for the column (e.g. {@code Long}, {@code
+   * BigDecimal}, {@code byte[]}, {@code java.sql.Date}, {@code java.sql.Timestamp}) instead of SQL
+   * literals or expressions.
+   */
   @Override
   public MigrationTransformationResponse toSourceRow(MigrationTransformationRequest request)
       throws InvalidTransformationException {
@@ -86,35 +81,24 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
       Long yearColumn = Long.parseLong((String) requestRow.get("year_column")) + 1;
       BigDecimal floatColumn = (BigDecimal) requestRow.get("float_column");
       BigDecimal doubleColumn = (BigDecimal) requestRow.get("double_column");
-      responseRow.put("source_only_pk", sourceOnlyPk.toString());
-      responseRow.put("tinyint_column", tinyIntColumn.toString());
-      responseRow.put("text_column", "\'" + requestRow.get("text_column") + " append\'");
-      responseRow.put("int_column", intColumn.toString());
-      responseRow.put("bigint_column", bigIntColumn.toString());
-      responseRow.put("float_column", floatColumn.add(BigDecimal.ONE).toString());
-      responseRow.put("double_column", doubleColumn.add(BigDecimal.ONE).toString());
+      responseRow.put("source_only_pk", sourceOnlyPk);
+      responseRow.put("tinyint_column", tinyIntColumn);
+      responseRow.put("text_column", requestRow.get("text_column") + " append");
+      responseRow.put("int_column", intColumn);
+      responseRow.put("bigint_column", bigIntColumn);
+      responseRow.put("float_column", floatColumn.add(BigDecimal.ONE));
+      responseRow.put("double_column", doubleColumn.add(BigDecimal.ONE));
       Double value = Double.parseDouble((String) requestRow.get("decimal_column"));
-      responseRow.put("decimal_column", String.valueOf(value - 1));
-      responseRow.put("bool_column", "0"); // Oracle uses 1/0 usually, mapped from false
-      responseRow.put("enum_column", "\'3\'");
+      responseRow.put("decimal_column", BigDecimal.valueOf(value - 1));
+      responseRow.put("bool_column", 0); // Oracle uses 1/0 usually, mapped from false
+      responseRow.put("enum_column", "3");
 
-      // Oracle HEXTORAW formatting
-      responseRow.put(
-          "blob_column",
-          "HEXTORAW('"
-              + bytesToHex("blob_column_appended".getBytes(StandardCharsets.UTF_8))
-              + "')");
+      // Binary values are returned as byte arrays.
+      responseRow.put("blob_column", "blob_column_appended".getBytes(StandardCharsets.UTF_8));
+      responseRow.put("binary_column", "binary_column_appended".getBytes(StandardCharsets.UTF_8));
+      responseRow.put("bit_column", "5".getBytes(StandardCharsets.UTF_8));
 
-      responseRow.put(
-          "binary_column",
-          "HEXTORAW('"
-              + bytesToHex("binary_column_appended".getBytes(StandardCharsets.UTF_8))
-              + "')");
-
-      responseRow.put(
-          "bit_column", "HEXTORAW('" + bytesToHex("5".getBytes(StandardCharsets.UTF_8)) + "')");
-
-      responseRow.put("year_column", "\'" + yearColumn + "\'");
+      responseRow.put("year_column", yearColumn);
       try {
         SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd");
         SimpleDateFormat dateTimeFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX");
@@ -123,36 +107,24 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
         Calendar calendar = Calendar.getInstance();
         calendar.setTime(date);
         calendar.add(Calendar.DAY_OF_MONTH, 1);
-        responseRow.put(
-            "date_column",
-            "TO_DATE('" + dateFormat.format(calendar.getTime()) + "', 'YYYY-MM-DD')");
+        responseRow.put("date_column", new java.sql.Date(calendar.getTimeInMillis()));
 
+        // Date / time values are returned as java.sql types, which are written as is.
         Date dateTime = dateTimeFormat.parse((String) requestRow.get("datetime_column"));
         calendar.setTime(dateTime);
         calendar.add(Calendar.SECOND, -1);
-        String dateTimeColumn = dateTimeFormat.format(calendar.getTime());
-        // Oracle TO_TIMESTAMP
-        responseRow.put(
-            "datetime_column",
-            "CAST(FROM_TZ(CAST(TO_TIMESTAMP('"
-                + dateTimeColumn.substring(0, dateTimeColumn.length() - 1)
-                + "', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS TIMESTAMP), 'UTC') AT TIME ZONE '+00:00' AS TIMESTAMP)");
+        responseRow.put("datetime_column", new Timestamp(calendar.getTimeInMillis()));
 
         dateTime = dateTimeFormat.parse((String) requestRow.get("timestamp_column"));
         calendar.setTime(dateTime);
         calendar.add(Calendar.SECOND, -1);
-        String timestampColumn = dateTimeFormat.format(calendar.getTime());
-        responseRow.put(
-            "timestamp_column",
-            "CAST(FROM_TZ(CAST(TO_TIMESTAMP('"
-                + timestampColumn.substring(0, timestampColumn.length() - 1)
-                + "', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS TIMESTAMP), 'UTC') AT TIME ZONE '+00:00' AS TIMESTAMP)");
+        responseRow.put("timestamp_column", new Timestamp(calendar.getTimeInMillis()));
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("HH:mm:ss");
         LocalTime time = LocalTime.parse((String) requestRow.get("time_column"), formatter);
 
         LocalTime newTime = time.plusMinutes(10);
-        responseRow.put("time_column", "\'" + newTime.format(formatter) + "\'");
+        responseRow.put("time_column", newTime.format(formatter));
 
       } catch (Exception e) {
         throw new InvalidTransformationException(e);
@@ -170,9 +142,9 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
       String lastName2 = requestRow.get("last_name2").toString();
       String firstName3 = requestRow.get("first_name3").toString();
       String lastName3 = requestRow.get("last_name3").toString();
-      responseRow.put("full_name1", "\'" + firstName1 + " " + lastName1 + "\'");
-      responseRow.put("full_name2", "\'" + firstName2 + " " + lastName2 + "\'");
-      responseRow.put("full_name3", "\'" + firstName3 + " " + lastName3 + "\'");
+      responseRow.put("full_name1", firstName1 + " " + lastName1);
+      responseRow.put("full_name2", firstName2 + " " + lastName2);
+      responseRow.put("full_name3", firstName3 + " " + lastName3);
       MigrationTransformationResponse response =
           new MigrationTransformationResponse(responseRow, false);
       return response;
@@ -181,8 +153,8 @@ public class CustomTransformationWithOracleForIT implements ISpannerMigrationTra
       Map<String, Object> requestRow = request.getRequestRow();
       String name = requestRow.get("name").toString();
       String[] nameArray = name.split(" ");
-      responseRow.put("first_name", "\'" + nameArray[0] + "\'");
-      responseRow.put("last_name", "\'" + nameArray[1] + "\'");
+      responseRow.put("first_name", nameArray[0]);
+      responseRow.put("last_name", nameArray[1]);
       MigrationTransformationResponse response =
           new MigrationTransformationResponse(responseRow, false);
       return response;
