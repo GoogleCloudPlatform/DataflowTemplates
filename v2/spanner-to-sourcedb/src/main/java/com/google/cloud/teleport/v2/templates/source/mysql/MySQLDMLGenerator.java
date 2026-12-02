@@ -34,7 +34,6 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import java.math.BigDecimal;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -66,11 +65,13 @@ import org.json.JSONObject;
  *       byte {@code 0x35}.
  * </ul>
  *
- * <p>Custom transformation values are bound as returned ({@code byte[]} as bytes, {@code Boolean},
- * {@code Long}, {@code Double}, {@code BigDecimal} with their type), except that strings returned
- * for numeric / {@code bit} / {@code bool} columns are bound as numbers or booleans when they are
- * numeric / boolean literals. Custom values are never interpreted as SQL and no timezone conversion
- * is applied to them.
+ * <p>Custom transformation values are written as returned: each value is bound to a plain {@code ?}
+ * with the setter of its Java type ({@code String}, {@code byte[]}, {@code Boolean}, {@code Long},
+ * {@code Double}, {@code BigDecimal}, other types as their {@code toString()}), and MySQL converts
+ * it to the column type. No SQL functions, timezone conversion or other changes are applied, so a
+ * custom transformation returns values that MySQL accepts for the column (e.g. {@code Boolean} or
+ * a number for {@code bool} / {@code tinyint(1)}, {@code byte[]} for binary and {@code bit}
+ * columns, timestamps in the source timezone), rather than SQL literals or expressions.
  */
 public class MySQLDMLGenerator implements IDMLGenerator {
 
@@ -347,18 +348,12 @@ public class MySQLDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Maps a custom transformation value of a source column to a {@link ColumnBinding}. Values are
-   * bound as data with their Java type, except that strings for numeric / {@code bit} / {@code
-   * bool} columns are bound as numbers or booleans when they are numeric / boolean literals.
+   * Maps a custom transformation value of a source column to a {@link ColumnBinding}. The value is
+   * written as returned: bound to a plain {@code ?} with the setter of its Java type, without any
+   * conversion.
    */
   @VisibleForTesting
   static ColumnBinding getCustomValueBinding(SourceColumn sourceColDef, Object customValue) {
-    if (customValue == null) {
-      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.NULL));
-    }
-    if (customValue instanceof String && isNumericLiteralType(sourceColDef.type())) {
-      return ColumnBinding.of(toNumericLiteralValue((String) customValue));
-    }
     return ColumnBinding.of(PreparedStatementValue.fromObject(customValue));
   }
 

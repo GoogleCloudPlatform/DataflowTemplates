@@ -134,36 +134,6 @@ public class CustomTransformationForDLQITTest {
     assertNotNull(response);
   }
 
-  // TODO: Remove the rawValues tests once all sources bind custom transformation values with
-  // prepared statements.
-  @Test
-  public void testToSourceRow_Orders_ReturnsSqlLiteralByDefault() throws Exception {
-    transformer.init("mode=bad");
-    Map<String, Object> requestRow = new HashMap<>();
-    requestRow.put("OrderSource", "WEB");
-    MigrationTransformationRequest request =
-        new MigrationTransformationRequest("Orders", requestRow, "shard1", "INSERT");
-
-    MigrationTransformationResponse response = transformer.toSourceRow(request);
-    assertEquals("'WEB_v1'", response.getResponseRow().get("LegacyOrderSystem"));
-
-    transformer.init("mode=bad,rawValues=false");
-    response = transformer.toSourceRow(request);
-    assertEquals("'WEB_v1'", response.getResponseRow().get("LegacyOrderSystem"));
-  }
-
-  @Test
-  public void testToSourceRow_Orders_RawValues() throws Exception {
-    transformer.init("mode=bad,rawValues=true");
-    Map<String, Object> requestRow = new HashMap<>();
-    requestRow.put("OrderSource", "WEB");
-    MigrationTransformationRequest request =
-        new MigrationTransformationRequest("Orders", requestRow, "shard1", "INSERT");
-
-    MigrationTransformationResponse response = transformer.toSourceRow(request);
-    assertEquals("WEB_v1", response.getResponseRow().get("LegacyOrderSystem"));
-  }
-
   @Test
   public void testToSourceRow_Orders_ReturnsPlainValue() throws Exception {
     Map<String, Object> requestRow = new HashMap<>();

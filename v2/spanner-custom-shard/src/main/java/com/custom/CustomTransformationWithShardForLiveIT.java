@@ -150,7 +150,8 @@ public class CustomTransformationWithShardForLiveIT implements ISpannerMigration
       responseRow.put("double_column", doubleColumn.add(BigDecimal.ONE).toString());
       Double value = Double.parseDouble((String) requestRow.get("decimal_column"));
       responseRow.put("decimal_column", String.valueOf(value - 1));
-      responseRow.put("bool_column", "false");
+      // Values are bound as returned, so a boolean is returned for the TINYINT(1) column.
+      responseRow.put("bool_column", Boolean.FALSE);
       responseRow.put("enum_column", "3");
       // Binary values are returned as byte arrays.
       responseRow.put("blob_column", "blob_column_appended".getBytes(StandardCharsets.UTF_8));

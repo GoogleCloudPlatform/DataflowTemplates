@@ -1272,7 +1272,8 @@ public final class MySQLDMLGeneratorTest {
 
     assertThat(sql.contains("ON DUPLICATE KEY UPDATE"));
     assertThat(bound.value("FullName")).isEqualTo("kk ll");
-    assertThat(bound.value("SingerId")).isEqualTo(new BigDecimal("1"));
+    // Bound as returned (a string); MySQL converts it to the column type.
+    assertThat(bound.value("SingerId")).isEqualTo("1");
     assertEquals(2, countInSQL(sql, "FullName"));
     assertEquals(2, countInSQL(sql, "SingerId"));
   }
@@ -1907,23 +1908,19 @@ public final class MySQLDMLGeneratorTest {
   }
 
   @Test
-  public void customValuesForNumericColumnsAreBoundByLiteral() {
-    assertThat(customValue("tinyint", "false")).isEqualTo(PreparedStatementValue.ofBoolean(false));
-    assertThat(customValue("bit", "5"))
-        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("5")));
-    assertThat(customValue("int", "42"))
-        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("42")));
-    assertThat(customValue("double", "1e300")).isEqualTo(PreparedStatementValue.ofDouble(1e300));
+  public void customValuesAreBoundAsReturned() {
+    // Strings are bound as strings for all column types (MySQL converts them), never as SQL.
+    assertThat(customValue("int", "42")).isEqualTo(PreparedStatementValue.ofString("42"));
+    assertThat(customValue("tinyint", "false")).isEqualTo(PreparedStatementValue.ofString("false"));
+    assertThat(customValue("bit", "5")).isEqualTo(PreparedStatementValue.ofString("5"));
     assertThat(customValue("int", "x'; DROP TABLE t; --"))
         .isEqualTo(PreparedStatementValue.ofString("x'; DROP TABLE t; --"));
-  }
-
-  @Test
-  public void customValuesAreBoundWithTheirJavaType() {
-    assertThat(customValue("varchar", "42")).isEqualTo(PreparedStatementValue.ofString("42"));
     assertThat(customValue("varchar", "'quoted'"))
         .isEqualTo(PreparedStatementValue.ofString("'quoted'"));
+    assertThat(customValue("varchar", "NULL")).isEqualTo(PreparedStatementValue.ofString("NULL"));
+    // Other values are bound with the setter of their Java type.
     assertThat(customValue("bit", 5L)).isEqualTo(PreparedStatementValue.ofLong(5L));
+    assertThat(customValue("int", 42)).isEqualTo(PreparedStatementValue.ofLong(42L));
     assertThat(customValue("double", 1e300)).isEqualTo(PreparedStatementValue.ofDouble(1e300));
     assertThat(customValue("float", 1.1f)).isEqualTo(PreparedStatementValue.ofDouble(1.1));
     assertThat(customValue("tinyint", Boolean.TRUE))
@@ -1932,7 +1929,6 @@ public final class MySQLDMLGeneratorTest {
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.25")));
     byte[] bytes = "blob".getBytes(StandardCharsets.UTF_8);
     assertThat(customValue("blob", bytes)).isEqualTo(PreparedStatementValue.ofBytes(bytes));
-    // Strings for binary columns are stored as text, as quoted literals were previously.
     assertThat(customValue("blob", "YWJj")).isEqualTo(PreparedStatementValue.ofString("YWJj"));
     // Timestamps are bound as returned, without timezone conversion.
     assertThat(customValue("datetime", "2024-01-01 10:00:00"))

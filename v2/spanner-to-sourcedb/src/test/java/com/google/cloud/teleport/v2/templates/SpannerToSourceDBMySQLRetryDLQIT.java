@@ -120,10 +120,7 @@ public class SpannerToSourceDBMySQLRetryDLQIT extends SpannerToSourceDbITBase {
         CustomTransformation customTransformation =
             CustomTransformation.builder(
                     "input/customShard.jar", "com.custom.CustomTransformationForDLQIT")
-                // TODO: Remove rawValues once all sources bind custom transformation values with
-                // prepared statements. MySQL writes them into the SQL text, so it needs SQL
-                // literals (rawValues=false).
-                .setCustomParameters("mode=bad,rawValues=false")
+                .setCustomParameters("mode=bad")
                 .build();
 
         gcsResourceManager.uploadArtifact("input/customShard.jar", getCustomShardJarPath());
@@ -274,11 +271,8 @@ public class SpannerToSourceDBMySQLRetryDLQIT extends SpannerToSourceDbITBase {
             null,
             CustomTransformation.builder(
                     "input/customShard.jar", "com.custom.CustomTransformationForDLQIT")
-                // TODO: Remove rawValues once all sources bind custom transformation values with
-                // prepared statements. MySQL writes them into the SQL text, so it needs SQL
-                // literals (rawValues=false).
                 // mode=semi-fixed fixes one of the simulated severe errors.
-                .setCustomParameters("mode=semi-fixed,rawValues=false")
+                .setCustomParameters("mode=semi-fixed")
                 .build(),
             MYSQL_SOURCE_TYPE,
             retryParams);
