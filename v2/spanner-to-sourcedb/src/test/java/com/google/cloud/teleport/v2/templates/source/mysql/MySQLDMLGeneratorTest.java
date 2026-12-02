@@ -1898,6 +1898,46 @@ public final class MySQLDMLGeneratorTest {
   }
 
   @Test
+  public void scientificNotationWithExtremeExponents() {
+    // precision - scale would overflow an int: must not be bound as a (huge) BigDecimal.
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("1e2147483647"))
+        .isEqualTo(PreparedStatementValue.ofString("1e2147483647"));
+    // Exponents outside the BigDecimal (int) range.
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("1e9999999999"))
+        .isEqualTo(PreparedStatementValue.ofString("1e9999999999"));
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("1e-2147483648"))
+        .isEqualTo(PreparedStatementValue.ofDouble(0.0));
+    assertThat(MySQLDMLGenerator.toNumericLiteralValue("-1E-9999999999"))
+        .isEqualTo(PreparedStatementValue.ofDouble(-0.0));
+  }
+
+  @Test
+  public void deleteStatementUsesIsNullForNullKeyValues() {
+    Map<String, ColumnBinding> keys = new LinkedHashMap<>();
+    keys.put("id", ColumnBinding.of(PreparedStatementValue.ofLong(1L)));
+    keys.put("name", ColumnBinding.of(PreparedStatementValue.nullValue(java.sql.Types.NULL)));
+    keys.put(
+        "ts",
+        ColumnBinding.of(
+            MySQLDMLGenerator.CONVERT_TZ_PLACEHOLDER,
+            ImmutableList.of(
+                PreparedStatementValue.ofString("2024-01-01T00:00:00"),
+                PreparedStatementValue.ofString("+00:00"))));
+
+    DMLGeneratorResponse response = MySQLDMLGenerator.getDeleteStatement("t", keys);
+
+    assertEquals(
+        "DELETE FROM `t` WHERE `id` = ? AND `name` IS NULL AND `ts` = CONVERT_TZ(?, '+00:00', ?)",
+        response.getDmlStatement());
+    assertEquals(
+        ImmutableList.of(
+            PreparedStatementValue.ofLong(1L),
+            PreparedStatementValue.ofString("2024-01-01T00:00:00"),
+            PreparedStatementValue.ofString("+00:00")),
+        response.getPreparedStatementParameters());
+  }
+
+  @Test
   public void stringToCharacterColumnsIsNotCoerced() {
     assertThat(bindValue(Type.string(), "varchar", "{\"c\":\"123\"}"))
         .isEqualTo(PreparedStatementValue.ofString("123"));

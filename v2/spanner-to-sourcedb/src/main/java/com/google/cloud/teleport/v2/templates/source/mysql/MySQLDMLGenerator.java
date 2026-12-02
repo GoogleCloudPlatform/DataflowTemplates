@@ -201,19 +201,33 @@ public class MySQLDMLGenerator implements IDMLGenerator {
     return newResponse(sql, params);
   }
 
-  /** Builds {@code DELETE FROM `t` WHERE `pk1` = ? AND ...}. */
-  private static DMLGeneratorResponse getDeleteStatement(
+  /** Builds {@code DELETE FROM `t` WHERE `pk1` = ? AND ...} ({@code IS NULL} for NULL values). */
+  @VisibleForTesting
+  static DMLGeneratorResponse getDeleteStatement(
       String tableName, Map<String, ColumnBinding> pkColumnBindings) {
     List<String> conditions = new ArrayList<>();
     List<Object> params = new ArrayList<>();
     for (Map.Entry<String, ColumnBinding> entry : pkColumnBindings.entrySet()) {
       ColumnBinding binding = entry.getValue();
-      conditions.add(quoteIdentifier(entry.getKey()) + " = " + binding.getPlaceholderSql());
-      params.addAll(binding.getParams());
+      if (isNullBinding(binding)) {
+        // "col = NULL" never matches. The key columns include all non-primary-key columns (which
+        // can be NULL) when the primary key contains a generated column.
+        conditions.add(quoteIdentifier(entry.getKey()) + " IS NULL");
+      } else {
+        conditions.add(quoteIdentifier(entry.getKey()) + " = " + binding.getPlaceholderSql());
+        params.addAll(binding.getParams());
+      }
     }
     String sql =
         "DELETE FROM " + quoteIdentifier(tableName) + " WHERE " + String.join(" AND ", conditions);
     return newResponse(sql, params);
+  }
+
+  /** Returns true for a plain {@code ?} binding of a {@code NULL} value. */
+  private static boolean isNullBinding(ColumnBinding binding) {
+    return ColumnBinding.PLACEHOLDER.equals(binding.getPlaceholderSql())
+        && binding.getParams().size() == 1
+        && binding.getParams().get(0).isNull();
   }
 
   private static DMLGeneratorResponse newResponse(String sql, List<Object> params) {
@@ -410,16 +424,15 @@ public class MySQLDMLGenerator implements IDMLGenerator {
     }
     if (SCIENTIFIC_LITERAL.matcher(trimmed).matches()) {
       // Bound as an exact BigDecimal (no loss of precision for DECIMAL columns) when its plain
-      // notation fits MySQL's DECIMAL precision. Larger / smaller magnitudes cannot be stored
-      // exactly by any MySQL numeric type, so they are bound as a double, like the approximate
-      // value
-      // MySQL computed for the unquoted literal previously generated for them.
-      BigDecimal decimal = new BigDecimal(trimmed);
-      if (Math.max(decimal.precision() - decimal.scale(), 0) + Math.max(decimal.scale(), 0)
-          <= MAX_DECIMAL_DIGITS) {
+      // notation fits MySQL's DECIMAL precision. Larger / smaller magnitudes (including exponents
+      // outside the BigDecimal range) cannot be stored exactly by any MySQL numeric type, so they
+      // are bound as a double, like the approximate value MySQL computed for the unquoted literal
+      // previously generated for them.
+      BigDecimal decimal = parseBigDecimal(trimmed);
+      if (decimal != null && plainDigits(decimal) <= MAX_DECIMAL_DIGITS) {
         return PreparedStatementValue.ofBigDecimal(decimal);
       }
-      double d = decimal.doubleValue();
+      double d = Double.parseDouble(trimmed);
       if (Double.isFinite(d)) {
         return PreparedStatementValue.ofDouble(d);
       }
@@ -431,6 +444,24 @@ public class MySQLDMLGenerator implements IDMLGenerator {
       return PreparedStatementValue.ofBoolean(false);
     }
     return PreparedStatementValue.ofString(value);
+  }
+
+  /** Parses {@code value}, or returns {@code null} if its exponent is outside the int range. */
+  private static BigDecimal parseBigDecimal(String value) {
+    try {
+      return new BigDecimal(value);
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
+  /**
+   * Number of digits of the plain notation of {@code decimal} (integer plus fractional digits),
+   * computed with longs so that extreme exponents do not overflow.
+   */
+  private static long plainDigits(BigDecimal decimal) {
+    long scale = decimal.scale();
+    return Math.max(decimal.precision() - scale, 0L) + Math.max(scale, 0L);
   }
 
   /**

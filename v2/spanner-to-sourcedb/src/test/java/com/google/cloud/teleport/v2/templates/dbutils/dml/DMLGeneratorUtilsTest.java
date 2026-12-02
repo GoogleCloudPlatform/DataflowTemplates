@@ -324,6 +324,35 @@ public class DMLGeneratorUtilsTest {
   }
 
   @Test
+  public void testGetColumnValuesNullCustomValue() {
+    ISchemaMapper schemaMapper = mock(ISchemaMapper.class);
+    Table spannerTable = mock(Table.class);
+    SourceTable sourceTable = mock(SourceTable.class);
+    SourceColumn customCol = mockSourceColumn("legacy");
+    when(sourceTable.name()).thenReturn("t");
+    when(sourceTable.primaryKeyColumns()).thenReturn(ImmutableList.of());
+    when(sourceTable.columns()).thenReturn(ImmutableList.of(customCol));
+    Map<String, Object> customValues = new HashMap<>();
+    customValues.put("legacy", null);
+
+    Map<String, String> response =
+        DMLGeneratorUtils.getColumnValues(
+            schemaMapper,
+            spannerTable,
+            sourceTable,
+            new JSONObject(),
+            new JSONObject(),
+            "+00:00",
+            customValues,
+            (spannerColDef, sourceColDef, valuesJson, offset, params) -> "unused",
+            null);
+
+    // A null custom transformation value is returned as a null (NULL) column value.
+    assertTrue(response.containsKey("legacy"));
+    assertNull(response.get("legacy"));
+  }
+
+  @Test
   public void testGetColumnBindings() {
     ISchemaMapper schemaMapper = mock(ISchemaMapper.class);
     Table spannerTable = mock(Table.class);

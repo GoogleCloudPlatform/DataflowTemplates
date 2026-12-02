@@ -300,8 +300,8 @@ public class DMLGeneratorUtils {
       }
 
       @Override
-      public String customValue(SourceColumn sourceColDef, Object customValue) {
-        return customValue.toString();
+      public String customValue(SourceColumn sourceColDef, @Nullable Object customValue) {
+        return customValue == null ? null : customValue.toString();
       }
     };
   }
