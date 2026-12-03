@@ -660,9 +660,15 @@ class _ExecuteQueryFn(beam.DoFn):
       if self._kms_key is not None:
         dataset.defaultEncryptionConfiguration = (
             bigquery.EncryptionConfiguration(kmsKeyName=self._kms_key))
-      self._bq_wrapper.client.datasets.Insert(
-          bigquery.BigqueryDatasetsInsertRequest(
-              projectId=self._project, dataset=dataset))
+      try:
+        self._bq_wrapper.client.datasets.Insert(
+            bigquery.BigqueryDatasetsInsertRequest(
+                projectId=self._project, dataset=dataset))
+      except HttpError as insert_error:
+        if insert_error.status_code == 409:
+          # Another worker created it concurrently.
+          return
+        raise
 
   def process(self, qr: _QueryRange) -> Iterable[_QueryResult]:
     """Execute the BQ query described by a _QueryRange and yield _QueryResult.

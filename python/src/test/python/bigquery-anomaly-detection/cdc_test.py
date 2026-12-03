@@ -83,6 +83,31 @@ class ExecuteQueryEncryptionTest(unittest.TestCase):
     self.assertEqual(query_fn.call_args.kwargs['kms_key'], _KMS_KEY)
 
 
+class TempDatasetCreationTest(unittest.TestCase):
+  def _setup_with_insert_error(self, status):
+    fn = cdc._ExecuteQueryFn(
+        table='p:d.t',
+        project='p',
+        change_function='APPENDS',
+        temp_dataset='tmp_ds',
+        location='US')
+    with mock.patch.object(cdc.bigquery_tools, 'BigQueryWrapper') as wrapper:
+      datasets = wrapper.return_value.client.datasets
+      datasets.Get.side_effect = HttpError({'status': 404}, '', '')
+      datasets.Insert.side_effect = HttpError({'status': status}, '', '')
+      fn.setup()
+    return datasets
+
+  def test_concurrent_creation_conflict_is_ignored(self):
+    datasets = self._setup_with_insert_error(409)
+    datasets.Insert.assert_called_once()
+
+  def test_other_insert_errors_are_raised(self):
+    # Regression guard: non-conflict errors still fail setup().
+    with self.assertRaises(HttpError):
+      self._setup_with_insert_error(500)
+
+
 class CleanupTempTablesTest(unittest.TestCase):
   _TOTAL_STREAMS = 4
 
