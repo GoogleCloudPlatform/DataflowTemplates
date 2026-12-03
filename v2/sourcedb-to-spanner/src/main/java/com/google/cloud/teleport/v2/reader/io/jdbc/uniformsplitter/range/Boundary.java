@@ -125,9 +125,10 @@ public abstract class Boundary<T extends Serializable>
   }
 
   /**
-   * Custom equality check that relies on Object.equals() for most types. But switches to
-   * delta/min-step based comparison for: - Floating-point types (Float, Double) - Source DB type
-   * where there is a defined precision Examples: Float(p, d) TODO: Double(p, d).
+   * Custom equality check that relies on Object.equals() for most types. Switches to: -
+   * delta/min-step based comparison for floating-point types (Float, Double) - numeric value
+   * comparison ({@link BigDecimal#compareTo}) for BigDecimal so values with differing trailing-zero
+   * scales (e.g. {@code 0} vs {@code 0.00}) are treated as equal - content comparison for byte[]
    */
   @VisibleForTesting
   protected boolean areValuesEqual(Object valueA, Object valueB) {
@@ -140,6 +141,9 @@ public abstract class Boundary<T extends Serializable>
       BigDecimal b1 = new BigDecimal(d1.toString());
       BigDecimal b2 = new BigDecimal(d2.toString());
       return bigDecimalEqual(b1, b2);
+    }
+    if (valueA instanceof BigDecimal b1 && valueB instanceof BigDecimal b2) {
+      return b1.compareTo(b2) == 0;
     }
     if (valueA instanceof byte[] b1 && valueB instanceof byte[] b2) {
       return java.util.Arrays.equals(b1, b2);

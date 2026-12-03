@@ -183,6 +183,69 @@ public class BoundarySplitterFactoryTest {
   }
 
   @Test
+  public void testBigDecimalBoundarySplitterLargeAndMixedScales() {
+    BoundarySplitter<BigDecimal> splitter = BoundarySplitterFactory.create(BigDecimal.class);
+
+    // 38-digit integer PK (exceeds Long.MAX_VALUE)
+    PartitionColumn colScale0 =
+        PartitionColumn.builder()
+            .setColumnTypeName("NUMBER")
+            .setColumnName("id")
+            .setColumnClass(BigDecimal.class)
+            .setNumericScale(0)
+            .build();
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("1"),
+                new BigDecimal("99999999999999999999999999999999999999"),
+                colScale0,
+                null,
+                null))
+        .isEqualTo(new BigDecimal("50000000000000000000000000000000000000"));
+
+    // Negative to positive fractional range with scale 2 (e.g. Oracle NUMBER(10,2))
+    PartitionColumn colScale2 =
+        PartitionColumn.builder()
+            .setColumnTypeName("NUMBER")
+            .setColumnName("id")
+            .setColumnClass(BigDecimal.class)
+            .setNumericScale(2)
+            .build();
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("-1.25"), new BigDecimal("99999999.99"), colScale2, null, null))
+        .isEqualTo(new BigDecimal("49999999.37"));
+    // Unpadded zero (scale 0, as returned by Oracle JDBC) with scale-2 upper bound
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("0"), new BigDecimal("0.01"), colScale2, null, null))
+        .isEqualTo(new BigDecimal("0.00"));
+
+    // Unconstrained NUMBER/NUMERIC (numericScale=0) containing fractional values
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("-1.25"), new BigDecimal("99999999.99"), colScale0, null, null))
+        .isEqualTo(new BigDecimal("49999999.37"));
+
+    // Negative-scale Oracle NUMBER(5,-2) with values returned at scale 0 or -2
+    PartitionColumn colNegScale =
+        PartitionColumn.builder()
+            .setColumnTypeName("NUMBER")
+            .setColumnName("id")
+            .setColumnClass(BigDecimal.class)
+            .setNumericScale(-2)
+            .build();
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("100"), new BigDecimal("500"), colNegScale, null, null))
+        .isEqualTo(new BigDecimal("300"));
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("1E+2"), new BigDecimal("5E+2"), colNegScale, null, null))
+        .isEqualTo(new BigDecimal("3E+2"));
+  }
+
+  @Test
   public void testDateBoundarySplitter() {
     BoundarySplitter<java.sql.Date> splitter = BoundarySplitterFactory.create(java.sql.Date.class);
 
