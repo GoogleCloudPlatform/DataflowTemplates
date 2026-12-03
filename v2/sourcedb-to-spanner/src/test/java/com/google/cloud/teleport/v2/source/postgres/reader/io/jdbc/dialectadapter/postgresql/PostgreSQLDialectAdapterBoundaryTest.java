@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.source.postgres.reader.io.jdbc.dialectadapter.postgresql;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -70,6 +71,24 @@ public class PostgreSQLDialectAdapterBoundaryTest {
     byte[] bytes = new byte[] {1, 2, 3};
     assertThat(adapter.toQueryParameter(bytes, column("bytea", byte[].class)))
         .isSameInstanceAs(bytes);
+  }
+
+  @Test
+  public void testToQueryParameter_uuidBytesOfWrongLengthThrow() {
+    PartitionColumn uuidColumn = column("uuid", byte[].class);
+
+    IllegalArgumentException tooShort =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> adapter.toQueryParameter(new byte[15], uuidColumn));
+    // More than 16 bytes, for example with a leading sign byte, must not bind a truncated UUID.
+    IllegalArgumentException tooLong =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> adapter.toQueryParameter(new byte[17], uuidColumn));
+
+    assertThat(tooShort).hasMessageThat().contains("got 15");
+    assertThat(tooLong).hasMessageThat().contains("got 17");
   }
 
   @Test

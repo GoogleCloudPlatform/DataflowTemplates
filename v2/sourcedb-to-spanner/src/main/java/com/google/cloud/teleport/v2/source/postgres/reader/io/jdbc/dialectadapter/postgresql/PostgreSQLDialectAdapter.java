@@ -35,6 +35,7 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.transforms.ReadWithUniformPartitions;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -766,6 +767,11 @@ public class PostgreSQLDialectAdapter implements DialectAdapter {
   public Object toQueryParameter(@Nullable Object value, PartitionColumn partitionColumn) {
     if (value instanceof byte[] bytes
         && UUID_TYPE.equalsIgnoreCase(partitionColumn.columnTypeName())) {
+      // A wrong length would otherwise fail obscurely (fewer bytes) or bind a wrong UUID (more).
+      Preconditions.checkArgument(
+          bytes.length == 16,
+          "Expected 16 bytes for PostgreSQL uuid boundary, got %s",
+          bytes.length);
       ByteBuffer bb = ByteBuffer.wrap(bytes);
       return new UUID(bb.getLong(), bb.getLong());
     }
