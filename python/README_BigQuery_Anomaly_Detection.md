@@ -32,7 +32,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **buffer_sec**: Safety buffer behind now() in seconds. Default: 15.
 * **start_offset_sec**: Start reading from this many seconds ago. Default: 60.
 * **duration_sec**: How long to run in seconds. 0 means run forever. Default: 0.
-* **temp_dataset**: BigQuery dataset for temp tables. If unset, auto-created.
+* **temp_dataset**: BigQuery dataset for temp tables. If unset, auto-created. Temp tables are encrypted with the KMS key from --dataflow_kms_key (gcloud: --dataflow-kms-key) when set; the BigQuery service agent needs roles/cloudkms.cryptoKeyEncrypterDecrypter on the key, and the key location must match the temp dataset location.
 * **log_all_results**: Log all anomaly detection results (normal, outlier, warmup) at WARNING level. Default: false.
 * **sink_table**: BigQuery table to write all anomaly detection results to. Format: project:dataset.table. If unset, results are not written to BigQuery.
 * **fanout_strategy**: Parallelism strategy for metric aggregation: sharded, hotkey_fanout, precombine, or none. Default: sharded.

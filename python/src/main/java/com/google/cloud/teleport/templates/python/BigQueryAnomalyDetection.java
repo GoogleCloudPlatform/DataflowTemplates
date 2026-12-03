@@ -134,7 +134,12 @@ public interface BigQueryAnomalyDetection {
       optional = true,
       name = "temp_dataset",
       description = "Temp Dataset",
-      helpText = "BigQuery dataset for temp tables. If unset, auto-created.")
+      helpText =
+          "BigQuery dataset for temp tables. If unset, auto-created. "
+              + "Temp tables are encrypted with the KMS key from --dataflow_kms_key "
+              + "(gcloud: --dataflow-kms-key) when set; the BigQuery service agent needs "
+              + "roles/cloudkms.cryptoKeyEncrypterDecrypter on the key, and the key location "
+              + "must match the temp dataset location.")
   String getTempDataset();
 
   @TemplateParameter.Boolean(

@@ -48,6 +48,7 @@ from apache_beam.coders import coders
 from apache_beam.io.gcp.bigquery import WriteToBigQuery
 from apache_beam.io.gcp.pubsub import WriteToPubSub
 from apache_beam.metrics import Metrics
+from apache_beam.options.pipeline_options import GoogleCloudOptions
 from apache_beam.options.pipeline_options import PipelineOptions
 from apache_beam.options.pipeline_options import SetupOptions
 from apache_beam.transforms.async_dofn import AsyncWrapper
@@ -1328,6 +1329,9 @@ def build_pipeline(pipeline, options, metric_spec, detector):
     cdc_kwargs['stop_time'] = stop_time
   if options.temp_dataset:
     cdc_kwargs['temp_dataset'] = options.temp_dataset
+  kms_key = options.view_as(GoogleCloudOptions).dataflow_kms_key
+  if kms_key:
+    cdc_kwargs['kms_key'] = kms_key
 
   rows = pipeline | 'ReadCDC' >> ReadBigQueryChangeHistory(**cdc_kwargs)
   fanout_strategy = FanoutStrategy(options.fanout_strategy)

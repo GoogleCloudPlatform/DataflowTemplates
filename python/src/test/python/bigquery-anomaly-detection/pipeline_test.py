@@ -1781,5 +1781,40 @@ class RateLimitAlertsTest(unittest.TestCase):
       self.assertNotIn('key=', log_line)
 
 
+class BuildPipelineCdcKwargsTest(unittest.TestCase):
+  """Checks options passed to ReadBigQueryChangeHistory by build_pipeline."""
+  class _Stop(Exception):
+    pass
+
+  def _cdc_kwargs(self, argv):
+    from apache_beam.options.pipeline_options import PipelineOptions
+    from bqmonitor.pipeline import AnomalyMonitorOptions
+    from bqmonitor.pipeline import build_pipeline
+    options = PipelineOptions(['--table=p:d.t'] + argv).view_as(
+        AnomalyMonitorOptions)
+    metric_spec = mock.Mock()
+    metric_spec.required_source_columns.return_value = {'amount'}
+    # Stop right after the CDC source is constructed.
+    with mock.patch(
+        'bqmonitor.cdc.ReadBigQueryChangeHistory',
+        side_effect=self._Stop) as read_cdc:
+      with self.assertRaises(self._Stop):
+        build_pipeline(None, options, metric_spec, detector=None)
+    return read_cdc.call_args.kwargs
+
+  def test_dataflow_kms_key_is_passed(self):
+    key = 'projects/p/locations/us/keyRings/r/cryptoKeys/k'
+    cases = [
+        ([f'--dataflow_kms_key={key}'], {'kms_key': key}),
+        (['--temp_dataset=ds', f'--dataflow_kms_key={key}'],
+         {'kms_key': key, 'temp_dataset': 'ds'}),
+    ]
+    for argv, expected in cases:
+      with self.subTest(argv=argv):
+        kwargs = self._cdc_kwargs(argv)
+        for name, value in expected.items():
+          self.assertEqual(kwargs.get(name), value)
+
+
 if __name__ == '__main__':
   unittest.main()
