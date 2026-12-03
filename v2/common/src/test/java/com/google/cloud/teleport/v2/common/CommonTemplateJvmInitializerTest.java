@@ -25,6 +25,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import org.apache.beam.sdk.testing.TestPipeline;
 import org.junit.Before;
 import org.junit.Rule;
@@ -78,17 +79,22 @@ public final class CommonTemplateJvmInitializerTest {
   }
 
   @Test
-  public void testBeforeProcessingExtraFilesToStage_succeedsWhenDestinationDirectoryExists()
+  public void testBeforeProcessingExtraFilesToStage_overwritesExistingFileInExistingDirectory()
       throws IOException {
+    // Arrange: the directory already holds a longer, different version of the file.
+    byte[] expected = GCSUtils.getGcsFileAsBytes(filePath);
+    byte[] existing = new byte[expected.length + 100];
+    Arrays.fill(existing, (byte) 'x');
+    Files.createDirectories(Paths.get(destinationDirectory));
+    Files.write(Paths.get(destinationDirectory, "test_schema.json"), existing);
     CommonTemplateOptions options =
         TestPipeline.testingPipelineOptions().as(CommonTemplateOptions.class);
     options.setExtraFilesToStage(filePath);
-    // Act: staging twice reuses the directory and overwrites the file.
-    jvmInitializer.beforeProcessing(options);
+    // Act
     jvmInitializer.beforeProcessing(options);
     // Assert
-    assertThat(GCSUtils.getGcsFileAsString(destinationDirectory + "/test_schema.json"))
-        .isEqualTo(GCSUtils.getGcsFileAsString(filePath));
+    assertThat(Files.readAllBytes(Paths.get(destinationDirectory, "test_schema.json")))
+        .isEqualTo(expected);
   }
 
   @Test

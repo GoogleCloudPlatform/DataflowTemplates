@@ -173,16 +173,30 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
     }
   }
 
-  /** Copies the byte array into the file, replacing any existing content. */
+  /**
+   * Copies the byte array into the file, replacing any existing content. New files are created with
+   * owner-only permissions when the file system supports POSIX permissions.
+   */
   private void copy(byte[] data, File destFile) throws IOException {
-    Path destPath = Files.write(destFile.toPath(), data);
-    setPermissionsIfSupported(destPath, OWNER_ONLY_FILE);
+    Path destPath = destFile.toPath();
+    if (supportsPosix(destPath)) {
+      if (Files.exists(destPath)) {
+        Files.setPosixFilePermissions(destPath, OWNER_ONLY_FILE);
+      } else {
+        Files.createFile(destPath, PosixFilePermissions.asFileAttribute(OWNER_ONLY_FILE));
+      }
+    }
+    Files.write(destPath, data);
+  }
+
+  private static boolean supportsPosix(Path path) {
+    return path.getFileSystem().supportedFileAttributeViews().contains("posix");
   }
 
   /** Sets POSIX permissions on the path when its file system supports them. */
   private static void setPermissionsIfSupported(Path path, Set<PosixFilePermission> permissions)
       throws IOException {
-    if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+    if (supportsPosix(path)) {
       Files.setPosixFilePermissions(path, permissions);
     }
   }

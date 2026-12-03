@@ -25,6 +25,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import org.apache.beam.sdk.options.ValueProvider;
 import org.apache.beam.sdk.testing.TestPipeline;
 import org.junit.Before;
@@ -81,18 +82,23 @@ public final class CommonTemplateJvmInitializerTest {
   }
 
   @Test
-  public void testBeforeProcessingExtraFilesToStage_succeedsWhenDestinationDirectoryExists()
+  public void testBeforeProcessingExtraFilesToStage_overwritesExistingFileInExistingDirectory()
       throws IOException {
+    // Arrange: the directory already holds a longer, different version of the file.
+    byte[] expected = GCSUtils.getGcsFileAsBytes(filePath);
+    byte[] existing = new byte[expected.length + 100];
+    Arrays.fill(existing, (byte) 'x');
+    Files.createDirectories(Paths.get(destinationDirectory));
+    Files.write(Paths.get(destinationDirectory, "RootCA.crt"), existing);
     CommonTemplateOptions options =
         TestPipeline.testingPipelineOptions().as(CommonTemplateOptions.class);
     options.setDisabledAlgorithms(null);
     options.setExtraFilesToStage(ValueProvider.StaticValueProvider.of(filePath));
-    // Act: staging twice reuses the directory and overwrites the file.
-    jvmInitializer.beforeProcessing(options);
+    // Act
     jvmInitializer.beforeProcessing(options);
     // Assert
-    assertThat(GCSUtils.getGcsFileAsBytes(destinationDirectory + "/RootCA.crt"))
-        .isEqualTo(GCSUtils.getGcsFileAsBytes(filePath));
+    assertThat(Files.readAllBytes(Paths.get(destinationDirectory, "RootCA.crt")))
+        .isEqualTo(expected);
   }
 
   @Test
