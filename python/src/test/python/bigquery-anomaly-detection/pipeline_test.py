@@ -1802,12 +1802,14 @@ class BuildPipelineCdcKwargsTest(unittest.TestCase):
         build_pipeline(None, options, metric_spec, detector=None)
     return read_cdc.call_args.kwargs
 
-  def test_dataflow_kms_key_is_passed(self):
+  def test_bigquery_kms_key_is_passed(self):
     key = 'projects/p/locations/us/keyRings/r/cryptoKeys/k'
     cases = [
-        ([f'--dataflow_kms_key={key}'], {'kms_key': key}),
-        (['--temp_dataset=ds', f'--dataflow_kms_key={key}'],
+        ([f'--bigquery_kms_key={key}'], {'kms_key': key}),
+        (['--temp_dataset=ds', f'--bigquery_kms_key={key}'],
          {'kms_key': key, 'temp_dataset': 'ds'}),
+        # The Dataflow job key does not apply to BigQuery temp tables.
+        ([f'--dataflow_kms_key={key}'], {'kms_key': None}),
     ]
     for argv, expected in cases:
       with self.subTest(argv=argv):

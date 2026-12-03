@@ -32,7 +32,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **buffer_sec**: Safety buffer behind now() in seconds. Default: 15.
 * **start_offset_sec**: Start reading from this many seconds ago. Default: 60.
 * **duration_sec**: How long to run in seconds. 0 means run forever. Default: 0.
-* **temp_dataset**: BigQuery dataset for temp tables. If unset, auto-created. Temp tables are encrypted with the KMS key from --dataflow_kms_key (gcloud: --dataflow-kms-key) when set; the BigQuery service agent needs roles/cloudkms.cryptoKeyEncrypterDecrypter on the key, and the key location must match the temp dataset location.
+* **temp_dataset**: BigQuery dataset for temp tables. If unset, auto-created.
 * **log_all_results**: Log all anomaly detection results (normal, outlier, warmup) at WARNING level. Default: false.
 * **sink_table**: BigQuery table to write all anomaly detection results to. Format: project:dataset.table. If unset, results are not written to BigQuery.
 * **fanout_strategy**: Parallelism strategy for metric aggregation: sharded, hotkey_fanout, precombine, or none. Default: sharded.
@@ -41,6 +41,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **message_metadata**: JSON object of static key-value pairs available as additional fields in message_format. Example: {"job_id": "pipeline-123", "env": "prod"}. Anomaly fields take precedence on key collision.
 * **webhook_spec**: JSON object configuring a REST webhook for anomaly results. Required keys: endpoint (http/https URL), body (JSON object/array). Optional keys: method (POST/PUT/PATCH, default POST), headers (object), scopes (list of OAuth scopes; default cloud-platform), timeout_seconds (default 600, i.e. 10 min), parallelism (max concurrent in-flight POSTs per worker, default 5), callback_frequency_seconds (how often the AsyncWrapper sweeps finished futures, default 30). String leaves in body and headers are Python-format-substituted against anomaly fields, message_metadata keys, and the {anomaly_message} field (which equals message_format output, or a default natural-language summary). At least one of topic or webhook_spec must be set.
 * **alert_cooldown_seconds**: Session-window gap for debouncing alerts to external systems (Pub/Sub, webhook). Per anomaly key, the first anomaly fires immediately; subsequent anomalies are suppressed (logged as "still active") until a gap of at least this many seconds passes between consecutive anomalies. Continuous anomalies extend the active-alert window. The BigQuery sink table is unaffected and records every anomaly. Set to 0 to disable rate limiting. Default: 600 (10 minutes).
+* **bigquery_kms_key**: Cloud KMS key used to encrypt the temporary BigQuery dataset and tables created by the CDC read. The key location must match the BigQuery dataset location, and the BigQuery service agent needs the roles/cloudkms.cryptoKeyEncrypterDecrypter role on the key. For example, `projects/your-project/locations/global/keyRings/your-keyring/cryptoKeys/your-key`.
 
 
 
@@ -153,6 +154,7 @@ export MESSAGE_FORMAT=<message_format>
 export MESSAGE_METADATA=<message_metadata>
 export WEBHOOK_SPEC=<webhook_spec>
 export ALERT_COOLDOWN_SECONDS=<alert_cooldown_seconds>
+export BIGQUERY_KMS_KEY=<bigquery_kms_key>
 
 gcloud dataflow flex-template run "bigquery-anomaly-detection-job" \
   --project "$PROJECT" \
@@ -175,7 +177,8 @@ gcloud dataflow flex-template run "bigquery-anomaly-detection-job" \
   --parameters "message_format=$MESSAGE_FORMAT" \
   --parameters "message_metadata=$MESSAGE_METADATA" \
   --parameters "webhook_spec=$WEBHOOK_SPEC" \
-  --parameters "alert_cooldown_seconds=$ALERT_COOLDOWN_SECONDS"
+  --parameters "alert_cooldown_seconds=$ALERT_COOLDOWN_SECONDS" \
+  --parameters "bigquery_kms_key=$BIGQUERY_KMS_KEY"
 ```
 
 For more information about the command, please check:
@@ -214,6 +217,7 @@ export MESSAGE_FORMAT=<message_format>
 export MESSAGE_METADATA=<message_metadata>
 export WEBHOOK_SPEC=<webhook_spec>
 export ALERT_COOLDOWN_SECONDS=<alert_cooldown_seconds>
+export BIGQUERY_KMS_KEY=<bigquery_kms_key>
 
 mvn clean package -PtemplatesRun \
 -DskipTests \
@@ -222,7 +226,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="bigquery-anomaly-detection-job" \
 -DtemplateName="BigQuery_Anomaly_Detection" \
--Dparameters="table=$TABLE,metric_spec=$METRIC_SPEC,detector_spec=$DETECTOR_SPEC,topic=$TOPIC,poll_interval_sec=$POLL_INTERVAL_SEC,change_function=$CHANGE_FUNCTION,buffer_sec=$BUFFER_SEC,start_offset_sec=$START_OFFSET_SEC,duration_sec=$DURATION_SEC,temp_dataset=$TEMP_DATASET,log_all_results=$LOG_ALL_RESULTS,sink_table=$SINK_TABLE,fanout_strategy=$FANOUT_STRATEGY,fanout=$FANOUT,message_format=$MESSAGE_FORMAT,message_metadata=$MESSAGE_METADATA,webhook_spec=$WEBHOOK_SPEC,alert_cooldown_seconds=$ALERT_COOLDOWN_SECONDS" \
+-Dparameters="table=$TABLE,metric_spec=$METRIC_SPEC,detector_spec=$DETECTOR_SPEC,topic=$TOPIC,poll_interval_sec=$POLL_INTERVAL_SEC,change_function=$CHANGE_FUNCTION,buffer_sec=$BUFFER_SEC,start_offset_sec=$START_OFFSET_SEC,duration_sec=$DURATION_SEC,temp_dataset=$TEMP_DATASET,log_all_results=$LOG_ALL_RESULTS,sink_table=$SINK_TABLE,fanout_strategy=$FANOUT_STRATEGY,fanout=$FANOUT,message_format=$MESSAGE_FORMAT,message_metadata=$MESSAGE_METADATA,webhook_spec=$WEBHOOK_SPEC,alert_cooldown_seconds=$ALERT_COOLDOWN_SECONDS,bigquery_kms_key=$BIGQUERY_KMS_KEY" \
 -f python
 ```
 
@@ -285,6 +289,7 @@ resource "google_dataflow_flex_template_job" "bigquery_anomaly_detection" {
     # message_metadata = "<message_metadata>"
     # webhook_spec = "<webhook_spec>"
     # alert_cooldown_seconds = "<alert_cooldown_seconds>"
+    # bigquery_kms_key = "<bigquery_kms_key>"
   }
 }
 ```

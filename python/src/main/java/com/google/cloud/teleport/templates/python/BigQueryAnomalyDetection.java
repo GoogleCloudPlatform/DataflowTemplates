@@ -134,12 +134,7 @@ public interface BigQueryAnomalyDetection {
       optional = true,
       name = "temp_dataset",
       description = "Temp Dataset",
-      helpText =
-          "BigQuery dataset for temp tables. If unset, auto-created. "
-              + "Temp tables are encrypted with the KMS key from --dataflow_kms_key "
-              + "(gcloud: --dataflow-kms-key) when set; the BigQuery service agent needs "
-              + "roles/cloudkms.cryptoKeyEncrypterDecrypter on the key, and the key location "
-              + "must match the temp dataset location.")
+      helpText = "BigQuery dataset for temp tables. If unset, auto-created.")
   String getTempDataset();
 
   @TemplateParameter.Boolean(
@@ -245,4 +240,17 @@ public interface BigQueryAnomalyDetection {
               + "unaffected and records every anomaly. Set to 0 to disable "
               + "rate limiting. Default: 600 (10 minutes).")
   Double getAlertCooldownSeconds();
+
+  @TemplateParameter.KmsEncryptionKey(
+      order = 19,
+      optional = true,
+      name = "bigquery_kms_key",
+      description = "BigQuery KMS Key",
+      helpText =
+          "Cloud KMS key used to encrypt the temporary BigQuery dataset and tables created "
+              + "by the CDC read. The key location must match the BigQuery dataset location, "
+              + "and the BigQuery service agent needs the "
+              + "roles/cloudkms.cryptoKeyEncrypterDecrypter role on the key.",
+      example = "projects/your-project/locations/global/keyRings/your-keyring/cryptoKeys/your-key")
+  String getBigqueryKmsKey();
 }
