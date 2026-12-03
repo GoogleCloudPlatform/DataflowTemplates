@@ -77,8 +77,9 @@ public class ChangeEventTypeConvertor {
       case PG_UUID:
         return Value.string(toString(changeEvent, key, requiredField));
       case NUMERIC:
-      case PG_NUMERIC:
         return Value.numeric(toNumericBigDecimal(changeEvent, key, requiredField));
+      case PG_NUMERIC:
+        return Value.pgNumeric(toPgNumeric(changeEvent, key, requiredField));
       case JSON:
       case PG_JSONB:
         return Value.string(toString(changeEvent, key, requiredField));
@@ -303,6 +304,28 @@ public class ChangeEventTypeConvertor {
 
   private static boolean isNumeric(String str) {
     return NUMERIC_PATTERN.matcher(str).matches(); // match a number with optional '-' and decimal.
+  }
+
+  /*
+   * This function converts the JSON field to a PostgreSQL numeric string, preserving arbitrary
+   * precision/scale, supporting "NaN", and normalizing scientific notation to plain decimal form.
+   */
+  public static String toPgNumeric(JsonNode changeEvent, String key, boolean requiredField)
+      throws ChangeEventConvertorException {
+    String value = toString(changeEvent, key, requiredField);
+    if (value == null || value.equalsIgnoreCase("NULL")) {
+      return null;
+    }
+    String trimmed = value.trim();
+    if ("NaN".equalsIgnoreCase(trimmed)) {
+      return "NaN";
+    }
+    try {
+      return new BigDecimal(trimmed).toPlainString();
+    } catch (NumberFormatException e) {
+      throw new ChangeEventConvertorException(
+          "Unable to convert field " + key + " to PG Numeric: " + value, e);
+    }
   }
 
   /*

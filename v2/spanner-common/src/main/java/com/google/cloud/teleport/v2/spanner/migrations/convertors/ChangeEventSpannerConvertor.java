@@ -118,9 +118,13 @@ public class ChangeEventSpannerConvertor {
                     changeEvent, keyColName, /* requiredField= */ true));
             break;
           case NUMERIC:
-          case PG_NUMERIC:
             pk.append(
                 ChangeEventTypeConvertor.toNumericBigDecimal(
+                    changeEvent, keyColName, /* requiredField= */ true));
+            break;
+          case PG_NUMERIC:
+            pk.append(
+                ChangeEventTypeConvertor.toPgNumeric(
                     changeEvent, keyColName, /* requiredField= */ true));
             break;
           case JSON:

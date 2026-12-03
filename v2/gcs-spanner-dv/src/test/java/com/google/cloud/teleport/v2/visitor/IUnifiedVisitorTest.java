@@ -87,6 +87,20 @@ public class IUnifiedVisitorTest {
   }
 
   @Test
+  public void testDispatchMatchesPgNumeric38DigitsAndNaN() {
+    IUnifiedVisitor visitor = mock(IUnifiedVisitor.class);
+    BigDecimal bigInput = new BigDecimal("99999999999999999999999999999999999999");
+    Value bigValue = Value.pgNumeric(bigInput.toPlainString());
+    Value nanValue = Value.pgNumeric("NaN");
+
+    IUnifiedVisitor.dispatch(bigValue, visitor);
+    IUnifiedVisitor.dispatch(nanValue, visitor);
+
+    verify(visitor).visitNumeric(bigInput);
+    verify(visitor).visitDefault(nanValue);
+  }
+
+  @Test
   public void testDispatchMatchesPgJsonb() {
     IUnifiedVisitor visitor = mock(IUnifiedVisitor.class);
     String input = "{\"key\": \"value\"}";

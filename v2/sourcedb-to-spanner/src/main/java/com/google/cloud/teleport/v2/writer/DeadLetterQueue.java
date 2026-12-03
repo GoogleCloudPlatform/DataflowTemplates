@@ -299,6 +299,9 @@ public class DeadLetterQueue implements Serializable {
           case NUMERIC:
             val = value.getNumeric();
             break;
+          case PG_NUMERIC:
+            val = value.getString();
+            break;
           case BOOL:
             val = value.getBool();
             break;

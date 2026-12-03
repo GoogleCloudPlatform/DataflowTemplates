@@ -791,6 +791,25 @@ public class DeadLetterQueueTest {
         .contains("\"_metadata_shard_id_column_name\":\"migration_shard_id\"");
   }
 
+  @Test
+  public void testMutationToDlqElement_PgNumeric() {
+    DeadLetterQueue dlq = DeadLetterQueue.create("testDir", null, "oracle", null);
+    Mutation m =
+        Mutation.newInsertBuilder("amounts")
+            .set("id")
+            .to(1)
+            .set("n_big")
+            .to(Value.pgNumeric("99999999999999999999999999999999999999"))
+            .set("n_nan")
+            .to(Value.pgNumeric("NaN"))
+            .build();
+
+    FailsafeElement<String, String> dlqElement = dlq.mutationToDlqElement(m);
+    assertThat(dlqElement.getOriginalPayload())
+        .contains("\"n_big\":\"99999999999999999999999999999999999999\"");
+    assertThat(dlqElement.getOriginalPayload()).contains("\"n_nan\":\"NaN\"");
+  }
+
   private static ISchemaMapper getIdentityMapper(Ddl spannerDdl) {
     return new IdentityMapper(spannerDdl);
   }

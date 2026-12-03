@@ -234,7 +234,7 @@ public class AvroToValueMapper {
     pgFunctions.put(
         Type.pgNumeric(),
         (recordValue, fieldSchema) ->
-            Value.numeric(avroFieldToNumericBigDecimal(recordValue, fieldSchema)));
+            Value.pgNumeric(avroFieldToPgNumericString(recordValue, fieldSchema)));
     pgFunctions.put(
         Type.pgBytea(),
         (recordValue, fieldSchema) -> Value.bytes(avroFieldToByteArray(recordValue, fieldSchema)));
@@ -367,6 +367,27 @@ public class AvroToValueMapper {
           "Unable to convert "
               + String.valueOf(fieldSchema.getType())
               + " to string, Exception: "
+              + e.getMessage());
+    }
+  }
+
+  static String avroFieldToPgNumericString(Object recordValue, Schema fieldSchema) {
+    try {
+      if (recordValue == null) {
+        return null;
+      }
+      String value = recordValue.toString().trim();
+      if ("NaN".equalsIgnoreCase(value)) {
+        return "NaN";
+      }
+      return new BigDecimal(value).toPlainString();
+    } catch (Exception e) {
+      throw new AvroTypeConvertorException(
+          "Unable to convert "
+              + fieldSchema.getType()
+              + " to pg numeric, with value: "
+              + recordValue
+              + ", Exception: "
               + e.getMessage());
     }
   }
