@@ -24,6 +24,7 @@ import com.google.cloud.teleport.v2.utils.GCSUtils;
 import com.google.common.annotations.VisibleForTesting;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -95,8 +96,15 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
    */
   private void createDestinationDirectory() {
     try {
-      Path destRoot = Files.createDirectories(Paths.get(destinationDirectory));
-      setPermissionsIfSupported(destRoot, OWNER_ONLY_DIRECTORY);
+      Path destRoot = Paths.get(destinationDirectory);
+      if (supportsPosix(destRoot)) {
+        Files.createDirectories(
+            destRoot, PosixFilePermissions.asFileAttribute(OWNER_ONLY_DIRECTORY));
+        // Also tightens a pre-existing directory.
+        Files.setPosixFilePermissions(destRoot, OWNER_ONLY_DIRECTORY);
+      } else {
+        Files.createDirectories(destRoot);
+      }
     } catch (IOException e) {
       throw new RuntimeException("Could not create destination folder for extraFilesToStage.", e);
     }
@@ -173,16 +181,17 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
   }
 
   /**
-   * Copies the byte array into the file, replacing any existing content. New files are created with
-   * owner-only permissions when the file system supports POSIX permissions.
+   * Copies the byte array into the file, replacing any existing content. Sets owner-only
+   * permissions on the file before writing when the file system supports POSIX permissions.
    */
   private void copy(byte[] data, File destFile) throws IOException {
     Path destPath = destFile.toPath();
     if (supportsPosix(destPath)) {
-      if (Files.exists(destPath)) {
-        Files.setPosixFilePermissions(destPath, OWNER_ONLY_FILE);
-      } else {
+      try {
         Files.createFile(destPath, PosixFilePermissions.asFileAttribute(OWNER_ONLY_FILE));
+      } catch (FileAlreadyExistsException e) {
+        // Existing file: tighten permissions before overwriting.
+        Files.setPosixFilePermissions(destPath, OWNER_ONLY_FILE);
       }
     }
     Files.write(destPath, data);
@@ -190,14 +199,6 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
 
   private static boolean supportsPosix(Path path) {
     return path.getFileSystem().supportedFileAttributeViews().contains("posix");
-  }
-
-  /** Sets POSIX permissions on the path when its file system supports them. */
-  private static void setPermissionsIfSupported(Path path, Set<PosixFilePermission> permissions)
-      throws IOException {
-    if (supportsPosix(path)) {
-      Files.setPosixFilePermissions(path, permissions);
-    }
   }
 
   /** Only to be used by tests. */
