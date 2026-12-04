@@ -480,8 +480,7 @@ public final class PostgreSQLDMLGeneratorTest {
                 PreparedStatementValue.ofUntypedString("2023-05-18T12:01:13.088397258Z"));
 
         // Null timestamps reuse ?::timestamptz so pgjdbc sees one stable SQL statement per table.
-        ColumnBinding nullBinding =
-            PostgreSQLDMLGenerator.getNullColumnBinding(srcCol("ts", tsType));
+        ColumnBinding nullBinding = nullBindingFor(spannerTsType, tsType);
         assertWithMessage("null placeholder for %s", tsType)
             .that(nullBinding.getPlaceholderSql())
             .isEqualTo("?::timestamptz");
@@ -492,6 +491,49 @@ public final class PostgreSQLDMLGeneratorTest {
             .that(nullBinding.getParams())
             .containsExactly(PreparedStatementValue.nullValue(Types.NULL));
       }
+    }
+  }
+
+  @Test
+  public void nullBinding_matchesPlaceholderAndParameterTypeOfNonNullValues() {
+    // pgjdbc reuses a server-prepared statement only while the SQL text and the parameter types
+    // stay the same, so a NULL binds like the non-null values of the same column.
+    Object[][] columns = {
+      {Type.string(), "text", "a"},
+      {Type.string(), "character varying", "a"},
+      {Type.string(), "character", "a"},
+      {Type.string(), "name", "a"},
+      {Type.int64(), "smallint", "7"},
+      {Type.int64(), "integer", "7"},
+      {Type.int64(), "bigint", "7"},
+      {Type.bool(), "boolean", true},
+      {Type.float64(), "double precision", 1.5d},
+      {Type.numeric(), "numeric", "1.5"},
+      {Type.bytes(), "bytea", "AQI="},
+      {Type.pgBytea(), "integer", "AQI="},
+      {Type.bytes(), "text", "AQI="},
+      {Type.string(), "jsonb", "{}"},
+      {Type.float32(), "real", 1.5d},
+      {Type.timestamp(), "timestamp with time zone", "2024-01-01T00:00:00Z"},
+    };
+    for (Object[] column : columns) {
+      Type spannerType = (Type) column[0];
+      String pgType = (String) column[1];
+      ColumnBinding nonNullBinding = bind(spannerType, pgType, column[2]);
+      ColumnBinding nullBinding = nullBindingFor(spannerType, pgType);
+
+      assertWithMessage("isNullBinding for %s -> %s", spannerType, pgType)
+          .that(PostgreSQLDMLGenerator.isNullBinding(nullBinding))
+          .isTrue();
+      assertWithMessage("placeholder for %s -> %s", spannerType, pgType)
+          .that(nullBinding.getPlaceholderSql())
+          .isEqualTo(nonNullBinding.getPlaceholderSql());
+      // Untyped values (Types.OTHER) pair with an untyped NULL (Types.NULL): pgjdbc sends both
+      // without a parameter type.
+      int valueSqlType = nonNullBinding.getParams().get(0).getSqlType();
+      assertWithMessage("NULL parameter type for %s -> %s", spannerType, pgType)
+          .that(nullBinding.getParams().get(0).getSqlType())
+          .isEqualTo(valueSqlType == Types.OTHER ? Types.NULL : valueSqlType);
     }
   }
 
@@ -939,12 +981,20 @@ public final class PostgreSQLDMLGeneratorTest {
 
   @Test
   public void customBinding_nullAndTimestampTargets_usePlainPlaceholder() {
+    // Custom nulls are typed like the non-null values of the column category.
     assertThat(customValue("integer", null))
-        .isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
+        .isEqualTo(PreparedStatementValue.nullValue(Types.BIGINT));
     assertThat(customValue("integer", JSONObject.NULL))
-        .isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
+        .isEqualTo(PreparedStatementValue.nullValue(Types.BIGINT));
     assertThat(customValue("text", JSONObject.NULL))
-        .isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
+        .isEqualTo(PreparedStatementValue.nullValue(Types.VARCHAR));
+    assertThat(customValue("boolean", null))
+        .isEqualTo(PreparedStatementValue.nullValue(Types.BOOLEAN));
+    assertThat(customValue("double precision", null))
+        .isEqualTo(PreparedStatementValue.nullValue(Types.DOUBLE));
+    assertThat(customValue("numeric", null))
+        .isEqualTo(PreparedStatementValue.nullValue(Types.DECIMAL));
+    assertThat(customValue("jsonb", null)).isEqualTo(PreparedStatementValue.nullValue(Types.NULL));
 
     // Custom timestamp string uses plain '?' (no forced ::timestamptz cast).
     ColumnBinding tsBinding =
@@ -1029,7 +1079,7 @@ public final class PostgreSQLDMLGeneratorTest {
                 + " ON CONFLICT (\"SingerId\") DO UPDATE SET \"FullName\" = EXCLUDED.\"FullName\"");
     assertParams(
         nullResponse.getPreparedStatementParameters(),
-        PreparedStatementValue.nullValue(Types.NULL),
+        PreparedStatementValue.nullValue(Types.VARCHAR),
         PreparedStatementValue.ofLong(999L));
 
     // JSONObject.NULL custom transformation output also binds as SQL NULL end-to-end.
@@ -1055,7 +1105,7 @@ public final class PostgreSQLDMLGeneratorTest {
                 + " ON CONFLICT (\"SingerId\") DO UPDATE SET \"FullName\" = EXCLUDED.\"FullName\"");
     assertParams(
         jsonNullResponse.getPreparedStatementParameters(),
-        PreparedStatementValue.nullValue(Types.NULL),
+        PreparedStatementValue.nullValue(Types.VARCHAR),
         PreparedStatementValue.ofLong(999L));
   }
 
@@ -1422,7 +1472,7 @@ public final class PostgreSQLDMLGeneratorTest {
     assertParams(
         upsertResp.getPreparedStatementParameters(),
         PreparedStatementValue.ofString("Ada"),
-        PreparedStatementValue.nullValue(Types.NULL));
+        PreparedStatementValue.nullValue(Types.VARCHAR));
 
     // Delete on generated-PK table emits IS NULL for null non-PK columns instead of "= ?".
     DMLGeneratorResponse deleteResp =
@@ -2093,7 +2143,7 @@ public final class PostgreSQLDMLGeneratorTest {
     assertParams(
         response.getPreparedStatementParameters(),
         PreparedStatementValue.ofString("kk"),
-        PreparedStatementValue.nullValue(Types.NULL),
+        PreparedStatementValue.nullValue(Types.VARCHAR),
         PreparedStatementValue.ofLong(999L));
   }
 
@@ -2164,6 +2214,12 @@ public final class PostgreSQLDMLGeneratorTest {
     SourceColumn sourceCol = srcCol("test_col", pgType);
     return PostgreSQLDMLGenerator.getMappedColumnBinding(
         spannerCol, sourceCol, new JSONObject().put("test_col", value));
+  }
+
+  private static ColumnBinding nullBindingFor(Type spannerType, String pgType) {
+    Column spannerCol = mock(Column.class);
+    when(spannerCol.type()).thenReturn(spannerType);
+    return PostgreSQLDMLGenerator.getNullColumnBinding(spannerCol, srcCol("test_col", pgType));
   }
 
   private static PreparedStatementValue bindValue(Type spannerType, String pgType, Object value) {

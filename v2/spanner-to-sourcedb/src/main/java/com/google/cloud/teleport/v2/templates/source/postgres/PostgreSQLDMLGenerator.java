@@ -93,14 +93,30 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   /** SQL fragment casting a bound UTC timestamp string to {@code timestamptz}. */
   private static final String TIMESTAMPTZ_PLACEHOLDER = "?::timestamptz";
 
-  /** Cached SQL {@code NULL} binding for non-timestamp columns. */
+  /** SQL {@code NULL} binding without a parameter type, for columns whose values bind untyped. */
   private static final ColumnBinding NULL_BINDING =
       ColumnBinding.of(PreparedStatementValue.nullValue(Types.NULL));
 
-  /** Cached SQL {@code NULL} binding that keeps the {@code ?::timestamptz} placeholder. */
+  /** Untyped SQL {@code NULL} binding that keeps the {@code ?::timestamptz} placeholder. */
   private static final ColumnBinding NULL_TIMESTAMPTZ_BINDING =
       ColumnBinding.of(
           TIMESTAMPTZ_PLACEHOLDER, ImmutableList.of(PreparedStatementValue.nullValue(Types.NULL)));
+
+  // SQL NULL bindings with the JDBC type of the non-null values of each column category. pgjdbc
+  // reuses a server-prepared statement only while the parameter types stay the same, so a NULL
+  // must not change the type of its position.
+  private static final ColumnBinding NULL_VARCHAR_BINDING =
+      ColumnBinding.of(PreparedStatementValue.nullValue(Types.VARCHAR));
+  private static final ColumnBinding NULL_BOOLEAN_BINDING =
+      ColumnBinding.of(PreparedStatementValue.nullValue(Types.BOOLEAN));
+  private static final ColumnBinding NULL_BIGINT_BINDING =
+      ColumnBinding.of(PreparedStatementValue.nullValue(Types.BIGINT));
+  private static final ColumnBinding NULL_DOUBLE_BINDING =
+      ColumnBinding.of(PreparedStatementValue.nullValue(Types.DOUBLE));
+  private static final ColumnBinding NULL_DECIMAL_BINDING =
+      ColumnBinding.of(PreparedStatementValue.nullValue(Types.DECIMAL));
+  private static final ColumnBinding NULL_VARBINARY_BINDING =
+      ColumnBinding.of(PreparedStatementValue.nullValue(Types.VARBINARY));
 
   /** PostgreSQL NUMERIC precision limits (up to 131072 integer digits, scale up to 16383). */
   private static final int PG_NUMERIC_MAX_INTEGER_DIGITS = 131072;
@@ -142,7 +158,7 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
 
         @Override
         public ColumnBinding getNullColumnBinding(Column spannerColDef, SourceColumn sourceColDef) {
-          return PostgreSQLDMLGenerator.getNullColumnBinding(sourceColDef);
+          return PostgreSQLDMLGenerator.getNullColumnBinding(spannerColDef, sourceColDef);
         }
       };
 
@@ -431,16 +447,33 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Returns a SQL {@code NULL} binding whose placeholder matches the non-null placeholder of the
-   * PostgreSQL column, so the generated SQL text is the same for null and non-null values. The SQL
-   * text is the key of {@code pgjdbc}'s statement cache; reusing a server-prepared statement also
-   * requires the parameter types to match.
+   * Returns the SQL {@code NULL} binding of a column, with the placeholder and parameter type of
+   * the column's non-null values. A {@code NULL} then changes neither the SQL text nor the
+   * parameter types of the statement, and {@code pgjdbc} reuses a server-prepared statement only
+   * while both stay the same.
    */
   @VisibleForTesting
-  static ColumnBinding getNullColumnBinding(SourceColumn sourceColDef) {
-    return PgColumnType.fromSourceType(sourceColDef.type()) == PgColumnType.TIMESTAMP
-        ? NULL_TIMESTAMPTZ_BINDING
-        : NULL_BINDING;
+  static ColumnBinding getNullColumnBinding(Column spannerColDef, SourceColumn sourceColDef) {
+    PgColumnType pgType = PgColumnType.fromSourceType(sourceColDef.type());
+    Type.Code code = spannerColDef.type().getCode();
+    // Spanner BYTES bind as bytea, except into character columns (hex text bound as VARCHAR).
+    if ((code == Type.Code.BYTES || code == Type.Code.PG_BYTEA)
+        && pgType != PgColumnType.CHARACTER) {
+      return NULL_VARBINARY_BINDING;
+    }
+    return pgType == PgColumnType.TIMESTAMP ? NULL_TIMESTAMPTZ_BINDING : typedNullBinding(pgType);
+  }
+
+  /** Returns a plain {@code ?} SQL {@code NULL} binding typed like the values of {@code pgType}. */
+  private static ColumnBinding typedNullBinding(PgColumnType pgType) {
+    return switch (pgType) {
+      case CHARACTER -> NULL_VARCHAR_BINDING;
+      case BOOLEAN -> NULL_BOOLEAN_BINDING;
+      case INTEGER -> NULL_BIGINT_BINDING;
+      case FLOAT8 -> NULL_DOUBLE_BINDING;
+      case DECIMAL -> NULL_DECIMAL_BINDING;
+      case TIMESTAMP, OTHER -> NULL_BINDING;
+    };
   }
 
   /**
@@ -525,10 +558,10 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   @VisibleForTesting
   static ColumnBinding getCustomValueBinding(
       SourceColumn sourceColDef, @Nullable Object customValue) {
-    if (customValue == null || JSONObject.NULL.equals(customValue)) {
-      return NULL_BINDING;
-    }
     PgColumnType pgType = PgColumnType.fromSourceType(sourceColDef.type());
+    if (customValue == null || JSONObject.NULL.equals(customValue)) {
+      return typedNullBinding(pgType);
+    }
 
     // Raw byte[] targeting non-character columns binds directly via setBytes; character columns
     // receive PostgreSQL hex text as VARCHAR so DELETE works without text=bytea operator errors.
