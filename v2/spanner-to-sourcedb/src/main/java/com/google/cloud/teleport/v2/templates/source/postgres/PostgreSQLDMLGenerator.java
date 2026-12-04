@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONException;
@@ -96,7 +97,7 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   private static final ColumnBinding NULL_BINDING =
       ColumnBinding.of(PreparedStatementValue.nullValue(Types.NULL));
 
-  /** Cached SQL {@code NULL} binding preserving {@code ?::timestamptz} for statement caching. */
+  /** Cached SQL {@code NULL} binding that keeps the {@code ?::timestamptz} placeholder. */
   private static final ColumnBinding NULL_TIMESTAMPTZ_BINDING =
       ColumnBinding.of(
           TIMESTAMPTZ_PLACEHOLDER, ImmutableList.of(PreparedStatementValue.nullValue(Types.NULL)));
@@ -112,6 +113,9 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
    * PreparedStatementValue#ofUntypedString} so PostgreSQL's native parser handles them.
    */
   private static final int MAX_BIG_DECIMAL_TEXT_LENGTH = 2048;
+
+  /** Matches signed base-10 integer literals (for example {@code -42}, {@code +7}). */
+  private static final Pattern INTEGER_LITERAL = Pattern.compile("[+-]?\\d+");
 
   /** Matches fixed-point decimal literals (for example {@code 1.5}, {@code .5}, {@code 5.}). */
   private static final Pattern DECIMAL_LITERAL = Pattern.compile("[+-]?(\\d+\\.\\d*|\\.\\d+)");
@@ -268,57 +272,47 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
    */
   private static DMLGeneratorResponse getUpsertStatement(
       String tableName, Map<String, ColumnBinding> allColumnBindings, List<String> primaryKeys) {
-    String singlePk = primaryKeys.size() == 1 ? primaryKeys.get(0) : null;
-    Set<String> pkSet = primaryKeys.size() > 3 ? new HashSet<>(primaryKeys) : null;
-    StringBuilder columnsSql = new StringBuilder();
-    StringBuilder valuesSql = new StringBuilder();
-    StringBuilder updatesSql = new StringBuilder();
+    List<String> columns = new ArrayList<>(allColumnBindings.size());
+    List<String> values = new ArrayList<>(allColumnBindings.size());
     List<Object> params = new ArrayList<>(allColumnBindings.size());
 
     // PostgreSQL references the proposed row via EXCLUDED."col", so each parameter is bound once.
     for (Map.Entry<String, ColumnBinding> entry : allColumnBindings.entrySet()) {
-      String colName = entry.getKey();
-      String quotedCol = quoteIdentifier(colName);
+      columns.add(quoteIdentifier(entry.getKey()));
       ColumnBinding binding = entry.getValue();
-      if (columnsSql.length() > 0) {
-        columnsSql.append(',');
-        valuesSql.append(',');
-      }
-      columnsSql.append(quotedCol);
-      valuesSql.append(binding.getPlaceholderSql());
+      values.add(binding.getPlaceholderSql());
       params.addAll(binding.getParams());
-
-      boolean isPk =
-          singlePk != null
-              ? singlePk.equals(colName)
-              : (pkSet != null ? pkSet.contains(colName) : primaryKeys.contains(colName));
-      if (!isPk) {
-        if (updatesSql.length() > 0) {
-          updatesSql.append(',');
-        }
-        updatesSql.append(quotedCol).append(" = EXCLUDED.").append(quotedCol);
-      }
     }
+
+    String conflictCols =
+        primaryKeys.stream()
+            .map(PostgreSQLDMLGenerator::quoteIdentifier)
+            .collect(Collectors.joining(","));
+    Set<String> pkSet = new HashSet<>(primaryKeys);
+    String updateValues =
+        allColumnBindings.keySet().stream()
+            .filter(k -> !pkSet.contains(k))
+            .map(
+                k -> {
+                  String quoted = quoteIdentifier(k);
+                  return quoted + " = EXCLUDED." + quoted;
+                })
+            .collect(Collectors.joining(","));
 
     StringBuilder sql =
         new StringBuilder("INSERT INTO ")
             .append(quoteIdentifier(tableName))
             .append(" (")
-            .append(columnsSql)
+            .append(String.join(",", columns))
             .append(") VALUES (")
-            .append(valuesSql)
-            .append(") ON CONFLICT (");
-    for (int i = 0; i < primaryKeys.size(); i++) {
-      if (i > 0) {
-        sql.append(',');
-      }
-      sql.append(quoteIdentifier(primaryKeys.get(i)));
-    }
-    sql.append(") ");
-    if (updatesSql.length() == 0) {
+            .append(String.join(",", values))
+            .append(") ON CONFLICT (")
+            .append(conflictCols)
+            .append(") ");
+    if (updateValues.isEmpty()) {
       sql.append("DO NOTHING");
     } else {
-      sql.append("DO UPDATE SET ").append(updatesSql);
+      sql.append("DO UPDATE SET ").append(updateValues);
     }
 
     return newResponse(sql.toString(), params);
@@ -432,20 +426,15 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
       // unknown) bind untyped via Types.OTHER so PostgreSQL resolves the column's exact type and
       // operators. Keeping real/float4 in OTHER ensures float4in/float4eq even when pgjdbc
       // binaryTransfer is disabled (where setFloat falls back to OID float8).
-      if (rawPgType == null) {
-        return OTHER;
-      }
-      PgColumnType direct = TYPE_MAP.get(rawPgType);
-      if (direct != null) {
-        return direct;
-      }
       return TYPE_MAP.getOrDefault(DMLGeneratorUtils.normalizeSourceType(rawPgType), OTHER);
     }
   }
 
   /**
    * Returns a SQL {@code NULL} binding whose placeholder matches the non-null placeholder of the
-   * PostgreSQL column so the generated SQL text stays stable for {@code pgjdbc} statement caching.
+   * PostgreSQL column, so the generated SQL text is the same for null and non-null values. The SQL
+   * text is the key of {@code pgjdbc}'s statement cache; reusing a server-prepared statement also
+   * requires the parameter types to match.
    */
   @VisibleForTesting
   static ColumnBinding getNullColumnBinding(SourceColumn sourceColDef) {
@@ -496,7 +485,10 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
                 PreparedStatementValue.ofUntypedString(
                     DMLGeneratorUtils.removeNullBytes(
                         getSpannerTextValue(colType, valuesJson, colName)))));
-        case BOOLEAN -> ColumnBinding.of(getBooleanBindingValue(colType, valuesJson, colName));
+        case BOOLEAN -> ColumnBinding.of(
+            code == Type.Code.BOOL || code == Type.Code.PG_BOOL
+                ? PreparedStatementValue.ofBoolean(valuesJson.getBoolean(colName))
+                : booleanTextToParam(getSpannerTextValue(colType, valuesJson, colName)));
         case INTEGER, FLOAT8, DECIMAL -> ColumnBinding.of(
             getNumberBindingValue(colType, pgType, valuesJson, colName));
         case OTHER ->
@@ -510,23 +502,19 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
                 DMLGeneratorUtils.removeNullBytes(
                     getSpannerTextValue(colType, valuesJson, colName))));
       };
-    } catch (JSONException | NumberFormatException e) {
-      // Omit the cause because org.json's JSONException and NumberFormatException embed raw column
-      // values in their messages, which SourceWriterFn appends to DLQ error records.
-      throw new InvalidDMLGenerationException(
-          formatConversionError(sourceColDef, colType, e.getClass().getSimpleName()));
-    } catch (IllegalArgumentException e) {
-      // Preserve cause/stack trace for non-value-bearing errors such as invalid Base64 decoding.
-      throw new InvalidDMLGenerationException(
-          formatConversionError(sourceColDef, colType, e.getClass().getSimpleName()), e);
+    } catch (JSONException | IllegalArgumentException e) {
+      String message =
+          String.format(
+              "Failed to convert column %s (Spanner type %s, PostgreSQL type %s): %s",
+              sourceColDef.name(), colType, sourceColDef.type(), e.getClass().getSimpleName());
+      // JSONException and NumberFormatException messages contain the raw column value, and
+      // SourceWriterFn appends the cause's message to the error message, so the cause is kept
+      // only for other errors (for example invalid Base64).
+      if (e instanceof JSONException || e instanceof NumberFormatException) {
+        throw new InvalidDMLGenerationException(message);
+      }
+      throw new InvalidDMLGenerationException(message, e);
     }
-  }
-
-  private static String formatConversionError(
-      SourceColumn sourceColDef, Type colType, String exceptionName) {
-    return String.format(
-        "Failed to convert column %s (Spanner type %s, PostgreSQL type %s): %s",
-        sourceColDef.name(), colType, sourceColDef.type(), exceptionName);
   }
 
   /**
@@ -572,15 +560,6 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
   private static String safeStringWithoutNullBytes(Object value) {
     String text = value.toString();
     return text == null ? null : DMLGeneratorUtils.removeNullBytes(text);
-  }
-
-  private static PreparedStatementValue getBooleanBindingValue(
-      Type colType, JSONObject valuesJson, String colName) {
-    Type.Code code = colType.getCode();
-    if (code == Type.Code.BOOL || code == Type.Code.PG_BOOL) {
-      return PreparedStatementValue.ofBoolean(valuesJson.getBoolean(colName));
-    }
-    return booleanTextToParam(getSpannerTextValue(colType, valuesJson, colName));
   }
 
   private static PreparedStatementValue booleanTextToParam(@Nullable String value) {
@@ -792,7 +771,7 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     if (trimmed.length() > MAX_BIG_DECIMAL_TEXT_LENGTH) {
       return PreparedStatementValue.ofUntypedString(cleaned);
     }
-    if (isAsciiIntegerLiteral(trimmed)) {
+    if (INTEGER_LITERAL.matcher(trimmed).matches()) {
       if (pgType == PgColumnType.INTEGER) {
         try {
           return PreparedStatementValue.ofLong(Long.parseLong(trimmed));
@@ -812,25 +791,6 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
       }
     }
     return PreparedStatementValue.ofUntypedString(cleaned);
-  }
-
-  private static boolean isAsciiIntegerLiteral(String trimmed) {
-    int len = trimmed.length();
-    int start = 0;
-    char first = trimmed.charAt(0);
-    if (first == '+' || first == '-') {
-      if (len == 1) {
-        return false;
-      }
-      start = 1;
-    }
-    for (int i = start; i < len; i++) {
-      char c = trimmed.charAt(i);
-      if (c < '0' || c > '9') {
-        return false;
-      }
-    }
-    return true;
   }
 
   private static boolean isWithinPostgresNumericBounds(BigDecimal decimalValue) {
@@ -866,7 +826,12 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
           ? decimalValue.toPlainString()
           : decimalValue.toString();
     }
-    if (isSpannerFloat(code)) {
+    boolean isSpannerFloat =
+        code == Type.Code.FLOAT32
+            || code == Type.Code.FLOAT64
+            || code == Type.Code.PG_FLOAT4
+            || code == Type.Code.PG_FLOAT8;
+    if (isSpannerFloat) {
       Object raw = valuesJson.get(colName);
       if (raw instanceof String) {
         String trimmed = ((String) raw).trim();
@@ -884,13 +849,6 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     }
     Object raw = valuesJson.get(colName);
     return (raw instanceof String) ? (String) raw : raw.toString();
-  }
-
-  private static boolean isSpannerFloat(Type.Code code) {
-    return code == Type.Code.FLOAT32
-        || code == Type.Code.FLOAT64
-        || code == Type.Code.PG_FLOAT4
-        || code == Type.Code.PG_FLOAT8;
   }
 
   /**

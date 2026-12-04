@@ -521,6 +521,8 @@ public final class PostgreSQLDMLGeneratorTest {
         .isEqualTo(PreparedStatementValue.ofBoolean(false));
     assertThat(bindValue(Type.string(), "boolean", "TRUE"))
         .isEqualTo(PreparedStatementValue.ofBoolean(true));
+    assertThat(bindValue(Type.string(), "boolean", " false "))
+        .isEqualTo(PreparedStatementValue.ofBoolean(false));
     assertThat(bindValue(Type.string(), "boolean", "1"))
         .isEqualTo(PreparedStatementValue.ofUntypedString("1"));
     assertThat(bindValue(Type.int64(), "boolean", "0"))
@@ -546,6 +548,20 @@ public final class PostgreSQLDMLGeneratorTest {
         .isEqualTo(PreparedStatementValue.ofBigDecimal(BigDecimal.valueOf(42L)));
     assertThat(bindValue(Type.int64(), "numeric", "42"))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("42")));
+
+    // INT64 strings at the edges: zero, negative zero into float8, beyond long range, non-numeric,
+    // and a JSON number too large for long (held by org.json as BigInteger).
+    assertThat(bindValue(Type.int64(), "bigint", "0")).isEqualTo(PreparedStatementValue.ofLong(0L));
+    assertThat(bindValue(Type.int64(), "double precision", "0"))
+        .isEqualTo(PreparedStatementValue.ofDouble(0.0d));
+    assertThat(bindValue(Type.int64(), "double precision", "-0"))
+        .isEqualTo(PreparedStatementValue.ofDouble(-0.0d));
+    assertThat(bindValue(Type.int64(), "bigint", "9223372036854775808"))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("9223372036854775808")));
+    assertThat(bindValue(Type.int64(), "bigint", "abc"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("abc"));
+    assertThat(bindValue(Type.int64(), "numeric", new BigInteger("9223372036854775808")))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("9223372036854775808")));
   }
 
   @Test
@@ -723,6 +739,15 @@ public final class PostgreSQLDMLGeneratorTest {
         .isEqualTo(PreparedStatementValue.ofUntypedString("1E+500"));
     assertThat(bindValue(Type.pgNumeric(), "double precision", "1E-500"))
         .isEqualTo(PreparedStatementValue.ofUntypedString("1E-500"));
+
+    // The pipeline parses change-stream JSON from text, where org.json holds a finite decimal as
+    // BigDecimal, not as the Double that put(col, 1.1d) stores.
+    Object parsedDecimal = new JSONObject("{\"v\": 1.1}").get("v");
+    assertThat(parsedDecimal).isInstanceOf(BigDecimal.class);
+    assertThat(bindValue(Type.float64(), "double precision", parsedDecimal))
+        .isEqualTo(PreparedStatementValue.ofDouble(1.1d));
+    assertThat(bindValue(Type.float64(), "numeric", parsedDecimal))
+        .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.1")));
   }
 
   @Test
@@ -753,6 +778,19 @@ public final class PostgreSQLDMLGeneratorTest {
         .isEqualTo(PreparedStatementValue.ofString("Infinity"));
     assertThat(bindValue(Type.float64(), "text", "-Infinity"))
         .isEqualTo(PreparedStatementValue.ofString("-Infinity"));
+
+    // Spanner STRING columns and custom transformation strings take the text path.
+    assertThat(bindValue(Type.string(), "double precision", "NaN"))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.NaN));
+    assertThat(bindValue(Type.string(), "numeric", " -Infinity "))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("-Infinity"));
+    assertThat(customValue("double precision", "infinity"))
+        .isEqualTo(PreparedStatementValue.ofDouble(Double.POSITIVE_INFINITY));
+    assertThat(customValue("integer", "NaN"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("NaN"));
+    // Only ASCII spellings are non-finite literals; a dotless i (U+0131) is ordinary text.
+    assertThat(bindValue(Type.string(), "double precision", "\u0131nf\u0131n\u0131ty"))
+        .isEqualTo(PreparedStatementValue.ofUntypedString("\u0131nf\u0131n\u0131ty"));
   }
 
   @Test
@@ -878,6 +916,7 @@ public final class PostgreSQLDMLGeneratorTest {
     assertThat(customValue("boolean", Boolean.TRUE))
         .isEqualTo(PreparedStatementValue.ofBoolean(true));
     assertThat(customValue("boolean", "true")).isEqualTo(PreparedStatementValue.ofBoolean(true));
+    assertThat(customValue("boolean", "FALSE")).isEqualTo(PreparedStatementValue.ofBoolean(false));
     assertThat(customValue("boolean", 1)).isEqualTo(PreparedStatementValue.ofUntypedString("1"));
 
     assertThat(customValue("jsonb", "{\"k\":1}"))

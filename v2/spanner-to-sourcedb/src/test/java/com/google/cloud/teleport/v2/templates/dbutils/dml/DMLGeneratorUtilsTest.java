@@ -563,6 +563,9 @@ public class DMLGeneratorUtilsTest {
     assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("123"));
     assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("inf"));
     assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("*Infinity"));
+    // Only ASCII spellings match; the Turkish dotless (U+0131) and dotted (U+0130) i do not.
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("\u0131nf\u0131n\u0131ty"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("\u0130nfinity"));
   }
 
   @Test
