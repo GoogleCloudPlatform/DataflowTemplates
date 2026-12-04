@@ -240,4 +240,18 @@ public interface BigQueryAnomalyDetection {
               + "unaffected and records every anomaly. Set to 0 to disable "
               + "rate limiting. Default: 600 (10 minutes).")
   Double getAlertCooldownSeconds();
+
+  @TemplateParameter.KmsEncryptionKey(
+      order = 19,
+      optional = true,
+      name = "bigquery_kms_key",
+      description = "BigQuery KMS Key",
+      helpText =
+          "Cloud KMS key used to encrypt the temporary BigQuery dataset and tables created "
+              + "by the CDC read. The key location must match the BigQuery dataset location, "
+              + "and the BigQuery service agent needs the "
+              + "roles/cloudkms.cryptoKeyEncrypterDecrypter role on the key. If unset and "
+              + "temp_dataset is unset, the source table's Cloud KMS key, if any, is used.",
+      example = "projects/your-project/locations/global/keyRings/your-keyring/cryptoKeys/your-key")
+  String getBigqueryKmsKey();
 }

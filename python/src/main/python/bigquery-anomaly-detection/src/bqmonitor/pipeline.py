@@ -683,6 +683,13 @@ class AnomalyMonitorOptions(PipelineOptions):
         default=None,
         help='BigQuery dataset for temp tables. If unset, auto-created.')
     parser.add_argument(
+        '--bigquery_kms_key',
+        default=None,
+        help='Cloud KMS key used to encrypt the temp BigQuery dataset and '
+        'tables. Format: projects/<p>/locations/<l>/keyRings/<r>/'
+        'cryptoKeys/<k>. If unset and temp_dataset is unset, the source '
+        "table's Cloud KMS key, if any, is used.")
+    parser.add_argument(
         '--topic',
         default=None,
         help='Pub/Sub topic for anomaly results. '
@@ -1328,6 +1335,8 @@ def build_pipeline(pipeline, options, metric_spec, detector):
     cdc_kwargs['stop_time'] = stop_time
   if options.temp_dataset:
     cdc_kwargs['temp_dataset'] = options.temp_dataset
+  if options.bigquery_kms_key:
+    cdc_kwargs['kms_key'] = options.bigquery_kms_key
 
   rows = pipeline | 'ReadCDC' >> ReadBigQueryChangeHistory(**cdc_kwargs)
   fanout_strategy = FanoutStrategy(options.fanout_strategy)
