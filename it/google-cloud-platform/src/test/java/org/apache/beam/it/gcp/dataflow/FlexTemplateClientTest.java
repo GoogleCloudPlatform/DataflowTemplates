@@ -24,6 +24,7 @@ import static org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.PARAM_JOB
 import static org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.PARAM_RUNNER;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -37,20 +38,26 @@ import com.google.api.services.dataflow.Dataflow.Projects.Locations.Jobs.Get;
 import com.google.api.services.dataflow.model.Environment;
 import com.google.api.services.dataflow.model.FlexTemplateRuntimeEnvironment;
 import com.google.api.services.dataflow.model.Job;
+import com.google.api.services.dataflow.model.JobMessage;
 import com.google.api.services.dataflow.model.JobMetadata;
 import com.google.api.services.dataflow.model.LaunchFlexTemplateParameter;
 import com.google.api.services.dataflow.model.LaunchFlexTemplateRequest;
 import com.google.api.services.dataflow.model.LaunchFlexTemplateResponse;
+import com.google.api.services.dataflow.model.ListJobMessagesResponse;
 import com.google.api.services.dataflow.model.SdkVersion;
 import com.google.auth.Credentials;
 import com.google.common.collect.ImmutableMap;
 import dev.failsafe.FailsafeException;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.stream.Collectors;
 import org.apache.beam.it.common.PipelineLauncher.JobState;
 import org.apache.beam.it.common.PipelineLauncher.LaunchConfig;
 import org.apache.beam.it.common.PipelineLauncher.LaunchInfo;
+import org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.JobFailedBeforeLaunchException;
 import org.apache.beam.sdk.util.ReleaseInfo;
 import org.junit.Rule;
 import org.junit.Test;
@@ -76,6 +83,16 @@ public final class FlexTemplateClientTest {
   private static final String JOB_ID = "test-job-id";
   private static final String JOB_NAME = "test-job";
   private static final String SPEC_PATH = "gs://test-bucket/test-dir/test-spec.json";
+
+  private static final String FAILED_JOB_ID = "failed-job-id";
+  private static final String LAUNCHER_STOCKOUT_MESSAGE =
+      "Failed to start the launcher VM, launcher-123, because the zone has insufficient resources"
+          + " to create the requested machine type. Details: Unknown error in operation"
+          + " 'operation-1': [ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS] 'The zone"
+          + " 'projects/test-project/zones/us-east1-c' does not have enough resources available"
+          + " to fulfill the request.'";
+  private static final String LAUNCHER_TIMEOUT_MESSAGE =
+      "Timeout in polling result file: gs://bucket/staging/template_launches/job/operation_result.";
 
   private static final String PARAM_KEY = "key";
   private static final String PARAM_VALUE = "value";
@@ -188,6 +205,168 @@ public final class FlexTemplateClientTest {
         () ->
             FlexTemplateClient.withDataflowClient(client)
                 .launch(PROJECT, REGION, LaunchConfig.builder(JOB_NAME, SPEC_PATH).build()));
+  }
+
+  @Test
+  public void testLaunchRetriesWhenLauncherVmHitsStockout() throws IOException {
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    mockJobState(JOB_ID, JobState.RUNNING);
+    mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
+
+    LaunchInfo actual = newClientWithRetries(2).launch(PROJECT, REGION, launchConfig());
+
+    verify(launch, times(2)).execute();
+    assertThat(actual.jobId()).isEqualTo(JOB_ID);
+    assertThat(actual.state()).isEqualTo(JobState.RUNNING);
+  }
+
+  @Test
+  public void testLaunchDoesNotRetryOtherLaunchFailures() throws IOException {
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    mockErrorMessages("Template launch failed. See console logs.");
+
+    assertThrows(
+        JobFailedBeforeLaunchException.class,
+        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+
+    verify(launch, times(1)).execute();
+  }
+
+  @Test
+  public void testLaunchDoesNotRetryWhenFailedJobHasNoMessages() throws IOException {
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    when(getLocationJobs(client)
+            .messages()
+            .list(any(), any(), any())
+            .setMinimumImportance(any())
+            .execute())
+        .thenReturn(new ListJobMessagesResponse());
+
+    assertThrows(
+        JobFailedBeforeLaunchException.class,
+        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+
+    verify(launch, times(1)).execute();
+  }
+
+  @Test
+  public void testLaunchDoesNotRetryStockoutAfterLauncherTimedOut() throws IOException {
+    // The launcher VM ran and timed out; the stockout was on a later launcher VM request.
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    mockErrorMessages(LAUNCHER_TIMEOUT_MESSAGE, LAUNCHER_STOCKOUT_MESSAGE);
+
+    assertThrows(
+        JobFailedBeforeLaunchException.class,
+        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+
+    verify(launch, times(1)).execute();
+  }
+
+  @Test
+  public void testLaunchDoesNotRetryWhenMessagesCannotBeRead() throws IOException {
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    when(getLocationJobs(client)
+            .messages()
+            .list(any(), any(), any())
+            .setMinimumImportance(any())
+            .execute())
+        .thenThrow(new IllegalStateException("cannot list messages"));
+
+    assertThrows(
+        JobFailedBeforeLaunchException.class,
+        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+
+    verify(launch, times(1)).execute();
+  }
+
+  @Test
+  public void testLaunchStopsAfterMaxStockoutRetries() throws IOException {
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, FAILED_JOB_ID, FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
+
+    assertThrows(
+        JobFailedBeforeLaunchException.class,
+        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+
+    // The first launch plus 2 retries.
+    verify(launch, times(3)).execute();
+  }
+
+  @Test
+  public void testLaunchDoesNotRetryStockoutWhenRetriesAreDisabled() throws IOException {
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
+
+    assertThrows(
+        JobFailedBeforeLaunchException.class,
+        () -> newClientWithRetries(0).launch(PROJECT, REGION, launchConfig()));
+
+    verify(launch, times(1)).execute();
+  }
+
+  private FlexTemplateClient newClientWithRetries(int retries) {
+    return FlexTemplateClient.withDataflowClient(client)
+        .withLauncherStockoutRetry(retries, Duration.ZERO, Duration.ZERO);
+  }
+
+  private static LaunchConfig launchConfig() {
+    return LaunchConfig.builderWithName(JOB_NAME, SPEC_PATH).build();
+  }
+
+  /** Makes each launch request return a job with the next of the given IDs. */
+  private Launch mockLaunchReturning(String firstJobId, String... nextJobIds) throws IOException {
+    Launch launch = mock(Launch.class);
+    when(getFlexTemplates(client).launch(any(), any(), any())).thenReturn(launch);
+    LaunchFlexTemplateResponse[] nextResponses =
+        Arrays.stream(nextJobIds)
+            .map(jobId -> new LaunchFlexTemplateResponse().setJob(new Job().setId(jobId)))
+            .toArray(LaunchFlexTemplateResponse[]::new);
+    when(launch.execute())
+        .thenReturn(
+            new LaunchFlexTemplateResponse().setJob(new Job().setId(firstJobId)), nextResponses);
+    return launch;
+  }
+
+  private void mockJobState(String jobId, JobState state) throws IOException {
+    Get get = mock(Get.class);
+    when(getLocationJobs(client).get(any(), any(), eq(jobId)).setView(any())).thenReturn(get);
+    when(get.execute())
+        .thenReturn(
+            new Job()
+                .setId(jobId)
+                .setProjectId(PROJECT)
+                .setLocation(REGION)
+                .setCurrentState(state.toString())
+                .setCreateTime("")
+                .setJobMetadata(
+                    new JobMetadata()
+                        .setSdkVersion(
+                            new SdkVersion()
+                                .setVersionDisplayName("Apache Beam Java")
+                                .setVersion("2.42.0")))
+                .setType("JOB_TYPE_BATCH")
+                .setEnvironment(new Environment().setExperiments(Collections.singletonList(""))));
+  }
+
+  private void mockErrorMessages(String... messageTexts) throws IOException {
+    when(getLocationJobs(client)
+            .messages()
+            .list(any(), any(), any())
+            .setMinimumImportance(any())
+            .execute())
+        .thenReturn(
+            new ListJobMessagesResponse()
+                .setJobMessages(
+                    Arrays.stream(messageTexts)
+                        .map(text -> new JobMessage().setMessageText(text))
+                        .collect(Collectors.toList())));
   }
 
   private static Locations.Jobs getLocationJobs(Dataflow client) {

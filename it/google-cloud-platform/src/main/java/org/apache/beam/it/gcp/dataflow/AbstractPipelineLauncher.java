@@ -71,6 +71,24 @@ public abstract class AbstractPipelineLauncher implements PipelineLauncher {
   public static final int DEFAULT_BACKOFF_MAX_DELAY_SECONDS = 60;
   public static final int DEFAULT_MAX_RETRIES = 3;
 
+  /** Job message importance that returns only error messages. */
+  private static final String JOB_MESSAGE_ERROR = "JOB_MESSAGE_ERROR";
+
+  /** Start of the job message Dataflow reports when it cannot create the Flex launcher VM. */
+  private static final String LAUNCHER_VM_START_FAILURE = "Failed to start the launcher VM";
+
+  /** Compute Engine error code for a zone that is out of capacity (stockout). */
+  private static final String ZONE_STOCKOUT_ERROR = "ZONE_RESOURCE_POOL_EXHAUSTED";
+
+  /**
+   * Job message Dataflow reports when the launcher VM ran but did not finish in time. A job with
+   * this message did not fail because of a stockout, even if a later launcher VM request hit one.
+   */
+  private static final String LAUNCHER_TIMEOUT = "Timeout in polling result file";
+
+  /** How many times job messages are read before deciding a failure is not a stockout. */
+  private static final int STOCKOUT_MESSAGE_CHECKS = 3;
+
   protected final List<String> launchedJobs = new ArrayList<>();
 
   protected final Dataflow client;
@@ -120,8 +138,68 @@ public abstract class AbstractPipelineLauncher implements PipelineLauncher {
                         .setMinimumImportance(minimumImportance)
                         .execute());
     List<JobMessage> messages = response.getJobMessages();
+    if (messages == null) {
+      // The API omits the field when the job has no messages at this importance.
+      messages = new ArrayList<>();
+    }
     LOG.info("Received {} messages for {} under {}", messages.size(), jobId, project);
     return messages;
+  }
+
+  /**
+   * Returns true if the job failed before launch only because Compute Engine had no capacity for
+   * the Flex Template launcher VM (a zonal stockout). Such a failure says nothing about the
+   * template or the test, so launching again is safe.
+   *
+   * <p>Returns false if the launcher VM ran (see {@link #LAUNCHER_TIMEOUT}), or if the job messages
+   * cannot be read, so that the original launch failure is never hidden.
+   *
+   * @param delayBetweenChecks wait between reads of the job messages, which can show up shortly
+   *     after the job is marked failed.
+   */
+  protected boolean failedOnLauncherVmStockout(
+      String project, String region, String jobId, Duration delayBetweenChecks) {
+    for (int check = 1; check <= STOCKOUT_MESSAGE_CHECKS; check++) {
+      List<JobMessage> messages;
+      try {
+        messages = listMessages(project, region, jobId, JOB_MESSAGE_ERROR);
+      } catch (RuntimeException e) {
+        LOG.warn(
+            "Unable to read messages of failed job {}. Not treating it as a stockout.", jobId, e);
+        return false;
+      }
+      boolean launcherVmStockout = false;
+      for (JobMessage message : messages) {
+        String text = message.getMessageText();
+        if (text == null) {
+          continue;
+        }
+        if (text.contains(LAUNCHER_TIMEOUT)) {
+          return false;
+        }
+        if (text.contains(LAUNCHER_VM_START_FAILURE) && text.contains(ZONE_STOCKOUT_ERROR)) {
+          launcherVmStockout = true;
+        }
+      }
+      if (launcherVmStockout) {
+        return true;
+      }
+      if (check < STOCKOUT_MESSAGE_CHECKS && !sleepUnlessInterrupted(delayBetweenChecks)) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /** Sleeps for the given duration. Returns false, with the interrupt flag set, if interrupted. */
+  protected static boolean sleepUnlessInterrupted(Duration duration) {
+    try {
+      TimeUnit.MILLISECONDS.sleep(duration.toMillis());
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
   }
 
   @Override
@@ -329,7 +407,7 @@ public abstract class AbstractPipelineLauncher implements PipelineLauncher {
       state = getJobStatus(project, region, jobId);
     }
     if (state == FAILED) {
-      throw new RuntimeException(
+      throw new JobFailedBeforeLaunchException(
           String.format(
               "The job failed before launch! For more "
                   + "information please check the job log at "
@@ -353,6 +431,13 @@ public abstract class AbstractPipelineLauncher implements PipelineLauncher {
       }
     }
     LOG.info("Dataflow jobs successfully cleaned up.");
+  }
+
+  /** Thrown when a job reaches the failed state before it becomes active. */
+  public static final class JobFailedBeforeLaunchException extends RuntimeException {
+    public JobFailedBeforeLaunchException(String message) {
+      super(message);
+    }
   }
 
   public static <T> RetryPolicy<T> dataflowRetryPolicy() {
