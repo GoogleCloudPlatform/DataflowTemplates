@@ -609,7 +609,8 @@ class _ExecuteQueryFn(beam.DoFn):
       change_timestamp_column: str = 'change_timestamp',
       columns: Optional[List[str]] = None,
       row_filter: Optional[str] = None,
-      kms_key: Optional[str] = None) -> None:
+      kms_key: Optional[str] = None,
+      inherit_source_kms_key: bool = False) -> None:
     self._table = table
     self._project = project
     self._change_function = change_function
@@ -620,18 +621,30 @@ class _ExecuteQueryFn(beam.DoFn):
     self._columns = columns
     self._row_filter = row_filter
     self._kms_key = kms_key
+    self._inherit_source_kms_key = inherit_source_kms_key
 
   def setup(self) -> None:
     self._bq_wrapper = bigquery_tools.BigQueryWrapper()
-    if self._location is None:
+    inherit_key = self._kms_key is None and self._inherit_source_kms_key
+    if self._location is None or inherit_key:
       table_ref = bigquery_tools.parse_table_reference(
           self._table, project=self._project)
-      self._location = self._bq_wrapper.get_table_location(
+      source = self._bq_wrapper.get_table(
           table_ref.projectId, table_ref.datasetId, table_ref.tableId)
-      _LOGGER.info(
-          '[Query] Inferred location=%s from source table %s',
-          self._location,
-          self._table)
+      if self._location is None:
+        self._location = source.location
+        _LOGGER.info(
+            '[Query] Inferred location=%s from source table %s',
+            self._location,
+            self._table)
+      encryption = source.encryptionConfiguration
+      if inherit_key and encryption is not None and encryption.kmsKeyName:
+        # Auto-created temp tables follow the source table's CMEK key.
+        self._kms_key = encryption.kmsKeyName
+        _LOGGER.info(
+            '[Query] Using KMS key %s from source table %s for temp tables',
+            self._kms_key,
+            self._table)
     self._get_or_create_temp_dataset()
 
   def _get_or_create_temp_dataset(self) -> None:
@@ -1233,7 +1246,9 @@ class ReadBigQueryChangeHistory(beam.PTransform):
     kms_key: Optional Cloud KMS key name used to encrypt the auto-created
         temp dataset and the temp query result tables. Format:
         'projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>'.
-        If None (default), BigQuery's default encryption is used.
+        If None (default) and temp_dataset is None, the source table's
+        Cloud KMS key, if any, is used; otherwise BigQuery's default
+        encryption applies.
     location: BigQuery geographic location for query jobs and temp
         dataset (e.g. 'US', 'us-central1'). If None (default), inferred
         from the source table.
@@ -1401,7 +1416,8 @@ class ReadBigQueryChangeHistory(beam.PTransform):
                 change_timestamp_column=self._change_timestamp_column,
                 columns=self._columns,
                 row_filter=self._row_filter,
-                kms_key=self._kms_key))
+                kms_key=self._kms_key,
+                inherit_source_kms_key=self._temp_dataset is None))
         | 'CommitQueryResults' >> beam.Reshuffle())
 
     emit_raw = self._reshuffle_decompress

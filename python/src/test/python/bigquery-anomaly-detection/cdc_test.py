@@ -41,46 +41,65 @@ class BuildChangesQueryTest(unittest.TestCase):
 
 
 class ExecuteQueryEncryptionTest(unittest.TestCase):
-  def _run(self, kms_key):
-    """Runs setup() (temp dataset missing) and one query; returns requests."""
-    key_kwargs = {'kms_key': kms_key} if kms_key else {}
-    fn = cdc._ExecuteQueryFn(
-        table='p:d.t',
-        project='p',
-        change_function='APPENDS',
-        temp_dataset='tmp_ds',
-        location='US',
-        **key_kwargs)
+  _SOURCE_KEY = 'projects/p/locations/us/keyRings/r/cryptoKeys/source'
+
+  def _run(self, source_key=None, **transform_kwargs):
+    """Runs the transform's query DoFn; returns dataset and query configs.
+
+    The temp dataset is missing, and the source table has source_key.
+    """
+    query_fns = []
+
+    def make_query_fn(*args, **kwargs):
+      query_fns.append(real_query_fn(*args, **kwargs))
+      return query_fns[-1]
+
+    real_query_fn = cdc._ExecuteQueryFn
+    with mock.patch.object(cdc, '_ExecuteQueryFn', side_effect=make_query_fn):
+      _ = TestPipeline() | cdc.ReadBigQueryChangeHistory(
+          table='my-proj:my_ds.my_table', project='p', **transform_kwargs)
+    fn = query_fns[0]
+    source = bigquery.Table(location='US')
+    if source_key:
+      source.encryptionConfiguration = bigquery.EncryptionConfiguration(
+          kmsKeyName=source_key)
     with mock.patch.object(cdc.bigquery_tools, 'BigQueryWrapper') as wrapper:
       bq = wrapper.return_value
+      bq.get_table.return_value = source
+      bq.get_table_location.return_value = 'US'
       bq.client.datasets.Get.side_effect = HttpError({'status': 404}, '', '')
       fn.setup()
       list(fn.process(cdc._QueryRange(Timestamp(0), Timestamp(60))))
+    self._bq = bq
     dataset = bq.client.datasets.Insert.call_args[0][0].dataset
     query = bq._start_job.call_args[0][0].job.configuration.query
     return dataset, query
 
+  def _assert_key(self, dataset, query, key):
+    expected = bigquery.EncryptionConfiguration(kmsKeyName=key) if key else None
+    self.assertEqual(dataset.defaultEncryptionConfiguration, expected)
+    self.assertEqual(query.destinationEncryptionConfiguration, expected)
+
   def test_kms_key_applied_to_temp_dataset_and_query(self):
-    dataset, query = self._run(_KMS_KEY)
-    self.assertEqual(
-        dataset.defaultEncryptionConfiguration,
-        bigquery.EncryptionConfiguration(kmsKeyName=_KMS_KEY))
-    self.assertEqual(
-        query.destinationEncryptionConfiguration,
-        bigquery.EncryptionConfiguration(kmsKeyName=_KMS_KEY))
+    self._assert_key(*self._run(kms_key=_KMS_KEY, location='EU'), _KMS_KEY)
+    self._bq.get_table.assert_not_called()
+
+  def test_source_kms_key_used_for_auto_temp_dataset(self):
+    self._assert_key(*self._run(source_key=self._SOURCE_KEY), self._SOURCE_KEY)
+
+  def test_explicit_kms_key_wins_over_source_key(self):
+    # Regression guard.
+    self._assert_key(
+        *self._run(source_key=self._SOURCE_KEY, kms_key=_KMS_KEY), _KMS_KEY)
+
+  def test_user_temp_dataset_does_not_use_source_key(self):
+    # Regression guard: the user's dataset default key applies instead.
+    self._assert_key(
+        *self._run(source_key=self._SOURCE_KEY, temp_dataset='user_ds'), None)
 
   def test_no_kms_key_leaves_default_encryption(self):
-    # Regression guard: default behavior is unchanged without a key.
-    dataset, query = self._run(None)
-    self.assertIsNone(dataset.defaultEncryptionConfiguration)
-    self.assertIsNone(query.destinationEncryptionConfiguration)
-
-  def test_transform_passes_kms_key_to_query_fn(self):
-    with mock.patch.object(
-        cdc, '_ExecuteQueryFn', wraps=cdc._ExecuteQueryFn) as query_fn:
-      _ = TestPipeline() | cdc.ReadBigQueryChangeHistory(
-          table='p:d.t', project='p', location='US', kms_key=_KMS_KEY)
-    self.assertEqual(query_fn.call_args.kwargs['kms_key'], _KMS_KEY)
+    # Regression guard: default behavior is unchanged without any key.
+    self._assert_key(*self._run(), None)
 
 
 class TempDatasetCreationTest(unittest.TestCase):

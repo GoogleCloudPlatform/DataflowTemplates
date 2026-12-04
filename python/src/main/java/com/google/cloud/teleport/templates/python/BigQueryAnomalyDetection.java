@@ -250,7 +250,8 @@ public interface BigQueryAnomalyDetection {
           "Cloud KMS key used to encrypt the temporary BigQuery dataset and tables created "
               + "by the CDC read. The key location must match the BigQuery dataset location, "
               + "and the BigQuery service agent needs the "
-              + "roles/cloudkms.cryptoKeyEncrypterDecrypter role on the key.",
+              + "roles/cloudkms.cryptoKeyEncrypterDecrypter role on the key. If unset and "
+              + "temp_dataset is unset, the source table's Cloud KMS key, if any, is used.",
       example = "projects/your-project/locations/global/keyRings/your-keyring/cryptoKeys/your-key")
   String getBigqueryKmsKey();
 }

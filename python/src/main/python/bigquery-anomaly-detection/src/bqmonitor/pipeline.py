@@ -687,7 +687,8 @@ class AnomalyMonitorOptions(PipelineOptions):
         default=None,
         help='Cloud KMS key used to encrypt the temp BigQuery dataset and '
         'tables. Format: projects/<p>/locations/<l>/keyRings/<r>/'
-        'cryptoKeys/<k>.')
+        'cryptoKeys/<k>. If unset and temp_dataset is unset, the source '
+        "table's Cloud KMS key, if any, is used.")
     parser.add_argument(
         '--topic',
         default=None,
