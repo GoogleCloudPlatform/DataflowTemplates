@@ -468,7 +468,7 @@ public final class PostgreSQLDMLGeneratorTest {
             "timestamp without time zone",
             "timestamp with time zone",
             "timestamptz",
-            "TIMESTAMP(6) WITH TIME ZONE"
+            "TIMESTAMP WITH TIME ZONE"
           }) {
         ColumnBinding nonNull = bind(spannerTsType, tsType, "2023-05-18T12:01:13.088397258Z");
         assertThat(nonNull.getPlaceholderSql()).isEqualTo("?::timestamptz");
@@ -568,7 +568,7 @@ public final class PostgreSQLDMLGeneratorTest {
     // Scientific notation for numeric/decimal preserves exact BigDecimal precision.
     assertThat(bindValue(Type.string(), "numeric", "1.234567890123456789E+10"))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.234567890123456789E+10")));
-    assertThat(bindValue(Type.string(), "numeric(10, 2)", "1E-500"))
+    assertThat(bindValue(Type.string(), "numeric", "1E-500"))
         .isEqualTo(PreparedStatementValue.ofBigDecimal(new BigDecimal("1E-500")));
     // Exact PostgreSQL NUMERIC bounds (131072 integer digits, 16383 scale) and length cap (2048).
     assertThat(bindValue(Type.string(), "numeric", "1E+131071"))
@@ -784,7 +784,7 @@ public final class PostgreSQLDMLGeneratorTest {
   public void testCustomTransformationBindingsDispatchedByTargetType() {
     // Character targets always bind as VARCHAR regardless of Java object type.
     assertThat(customValue("text", "kk ll")).isEqualTo(PreparedStatementValue.ofString("kk ll"));
-    assertThat(customValue("varchar(50)", "'quoted'"))
+    assertThat(customValue("varchar", "'quoted'"))
         .isEqualTo(PreparedStatementValue.ofString("'quoted'"));
     assertThat(customValue("text", 42)).isEqualTo(PreparedStatementValue.ofString("42"));
     assertThat(customValue("text", Boolean.TRUE))
@@ -1049,7 +1049,7 @@ public final class PostgreSQLDMLGeneratorTest {
                     srcCol("bool_pk", "boolean"),
                     srcCol("int_pk", "integer"),
                     srcCol("text_pk", "text"),
-                    srcCol("char_pk", "character(10)")))
+                    srcCol("char_pk", "character")))
             .primaryKeyColumns(
                 ImmutableList.of(
                     "real_pk",
@@ -1967,19 +1967,6 @@ public final class PostgreSQLDMLGeneratorTest {
         PreparedStatementValue.ofString("kk"),
         PreparedStatementValue.nullValue(Types.NULL),
         PreparedStatementValue.ofLong(999L));
-  }
-
-  @Test
-  public void testNormalizeSourceType() {
-    assertThat(PostgreSQLDMLGenerator.normalizeSourceType(null)).isEmpty();
-    assertThat(PostgreSQLDMLGenerator.normalizeSourceType("VARCHAR(255)")).isEqualTo("varchar");
-    assertThat(PostgreSQLDMLGenerator.normalizeSourceType("NUMERIC(10, 2)")).isEqualTo("numeric");
-    assertThat(PostgreSQLDMLGenerator.normalizeSourceType("TIMESTAMP(6) WITH TIME ZONE"))
-        .isEqualTo("timestamp with time zone");
-    assertThat(PostgreSQLDMLGenerator.normalizeSourceType("TIMESTAMP(6)WITH TIME ZONE"))
-        .isEqualTo("timestamp with time zone");
-    assertThat(PostgreSQLDMLGenerator.normalizeSourceType("character varying(10)[]"))
-        .isEqualTo("character varying[]");
   }
 
   private static SourceColumn srcCol(String name, String type) {

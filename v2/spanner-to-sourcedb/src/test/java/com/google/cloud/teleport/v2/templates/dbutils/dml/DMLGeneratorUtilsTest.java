@@ -553,6 +553,16 @@ public class DMLGeneratorUtilsTest {
   }
 
   @Test
+  public void testNormalizeSourceType() {
+    assertEquals("", DMLGeneratorUtils.normalizeSourceType(null));
+    assertEquals("", DMLGeneratorUtils.normalizeSourceType("  "));
+    assertEquals("varchar", DMLGeneratorUtils.normalizeSourceType(" VARCHAR "));
+    assertEquals(
+        "timestamp with time zone",
+        DMLGeneratorUtils.normalizeSourceType("TIMESTAMP WITH TIME ZONE"));
+  }
+
+  @Test
   public void testTrimUtcSuffix() {
     assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56Z"));
     assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56z"));

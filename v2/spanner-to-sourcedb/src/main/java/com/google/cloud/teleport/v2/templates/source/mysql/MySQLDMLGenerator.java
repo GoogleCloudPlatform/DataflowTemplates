@@ -37,7 +37,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.regex.Pattern;
@@ -312,14 +311,10 @@ public class MySQLDMLGenerator implements IDMLGenerator {
    */
   @VisibleForTesting
   static boolean isNumericLiteralType(String sourceType) {
-    String type = normalizeSourceType(sourceType);
+    String type = DMLGeneratorUtils.normalizeSourceType(sourceType);
     return !TEXT_TYPES.contains(type)
         && !TIMESTAMP_TYPES.contains(type)
         && !BINARY_TYPES.contains(type);
-  }
-
-  private static String normalizeSourceType(String sourceType) {
-    return sourceType == null ? "" : sourceType.toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -343,7 +338,7 @@ public class MySQLDMLGenerator implements IDMLGenerator {
       return ColumnBinding.of(PreparedStatementValue.ofBytes(bytes));
     }
 
-    String sourceType = normalizeSourceType(sourceColDef.type());
+    String sourceType = DMLGeneratorUtils.normalizeSourceType(sourceColDef.type());
     if (isNumericLiteralType(sourceType)) {
       return ColumnBinding.of(getNumericLiteralTypeValue(colType, valuesJson, colName));
     }

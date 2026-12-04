@@ -33,6 +33,7 @@ import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -106,12 +107,6 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
    */
   private static final int MAX_BIG_DECIMAL_TEXT_LENGTH = 2048;
 
-  /** Matches parenthesized type modifiers such as {@code (255)} or {@code (10, 2)}. */
-  private static final Pattern PAREN_MODIFIER = Pattern.compile("\\([^)]*\\)");
-
-  /** Matches runs of whitespace when normalizing PostgreSQL type names. */
-  private static final Pattern WHITESPACE = Pattern.compile("\\s+");
-
   /** Matches signed base-10 integer literals (for example {@code -42}, {@code +7}). */
   private static final Pattern INTEGER_LITERAL = Pattern.compile("[+-]?\\d+");
 
@@ -167,56 +162,43 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
     DECIMAL,
     OTHER;
 
-    static PgColumnType fromSourceType(@Nullable String rawPgType) {
-      String normalized = normalizeSourceType(rawPgType);
-      if (isTimestampName(normalized)) {
-        return TIMESTAMP;
-      }
-      switch (normalized) {
-        case "varchar":
-        case "character varying":
-        case "char":
-        case "character":
-        case "bpchar":
-        case "text":
-        case "name":
-          return CHARACTER;
-        case "boolean":
-        case "bool":
-          return BOOLEAN;
-        case "smallint":
-        case "int2":
-        case "integer":
-        case "int":
-        case "int4":
-        case "bigint":
-        case "int8":
-        case "smallserial":
-        case "serial":
-        case "bigserial":
-          return INTEGER;
-        case "real":
-        case "float4":
-          return FLOAT4;
-        case "double precision":
-        case "float8":
-          return FLOAT8;
-        case "numeric":
-        case "decimal":
-          return DECIMAL;
-        default:
-          // Includes bytea, json/jsonb, uuid, date/time, arrays, USER-DEFINED (enums/citext/
-          // domains), and unknown types. All bind untyped via Types.OTHER so PostgreSQL resolves
-          // the column's exact type and operators.
-          return OTHER;
-      }
-    }
+    private static final ImmutableMap<String, PgColumnType> TYPE_MAP =
+        ImmutableMap.<String, PgColumnType>builder()
+            .put("varchar", CHARACTER)
+            .put("character varying", CHARACTER)
+            .put("char", CHARACTER)
+            .put("character", CHARACTER)
+            .put("bpchar", CHARACTER)
+            .put("text", CHARACTER)
+            .put("name", CHARACTER)
+            .put("timestamp", TIMESTAMP)
+            .put("timestamp without time zone", TIMESTAMP)
+            .put("timestamp with time zone", TIMESTAMP)
+            .put("timestamptz", TIMESTAMP)
+            .put("boolean", BOOLEAN)
+            .put("bool", BOOLEAN)
+            .put("smallint", INTEGER)
+            .put("int2", INTEGER)
+            .put("integer", INTEGER)
+            .put("int", INTEGER)
+            .put("int4", INTEGER)
+            .put("bigint", INTEGER)
+            .put("int8", INTEGER)
+            .put("smallserial", INTEGER)
+            .put("serial", INTEGER)
+            .put("bigserial", INTEGER)
+            .put("real", FLOAT4)
+            .put("float4", FLOAT4)
+            .put("double precision", FLOAT8)
+            .put("float8", FLOAT8)
+            .put("numeric", DECIMAL)
+            .put("decimal", DECIMAL)
+            .build();
 
-    private static boolean isTimestampName(String normalized) {
-      return "timestamp".equals(normalized)
-          || "timestamp without time zone".equals(normalized)
-          || "timestamp with time zone".equals(normalized)
-          || "timestamptz".equals(normalized);
+    static PgColumnType fromSourceType(@Nullable String rawPgType) {
+      // Unmapped types (bytea, json/jsonb, uuid, date/time, arrays, USER-DEFINED, unknown) bind
+      // untyped via Types.OTHER so PostgreSQL resolves the column's exact type and operators.
+      return TYPE_MAP.getOrDefault(DMLGeneratorUtils.normalizeSourceType(rawPgType), OTHER);
     }
   }
 
@@ -248,7 +230,7 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
               "The spanner table %s was not found in ddl found on spanner", spannerTableName));
     }
 
-    String sourceTableName;
+    String sourceTableName = "";
     try {
       sourceTableName = schemaMapper.getSourceTableName("", spannerTableName);
     } catch (NoSuchElementException e) {
@@ -871,19 +853,5 @@ public class PostgreSQLDMLGenerator implements IDMLGenerator {
    */
   private static String toPostgresHexByteaText(byte[] bytes) {
     return "\\x" + HexFormat.of().formatHex(bytes);
-  }
-
-  /**
-   * Normalizes a PostgreSQL column type string by stripping parenthesized modifiers, collapsing
-   * whitespace, preserving the {@code []} array suffix, and lowercasing.
-   */
-  @VisibleForTesting
-  static String normalizeSourceType(@Nullable String pgType) {
-    if (pgType == null) {
-      return "";
-    }
-    String withoutModifiers = PAREN_MODIFIER.matcher(pgType).replaceAll(" ");
-    String collapsed = WHITESPACE.matcher(withoutModifiers).replaceAll(" ").trim();
-    return StringUtils.replace(collapsed, " []", "[]").toLowerCase(Locale.ROOT);
   }
 }

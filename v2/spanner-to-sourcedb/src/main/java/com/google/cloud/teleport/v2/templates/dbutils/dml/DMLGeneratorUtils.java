@@ -268,6 +268,11 @@ public class DMLGeneratorUtils {
                 || colType.getArrayElementType().getCode().equals(Type.Code.PG_TEXT)));
   }
 
+  /** Normalizes a source database column type name by trimming and lowercasing it. */
+  public static String normalizeSourceType(@Nullable String sourceType) {
+    return sourceType == null ? "" : sourceType.trim().toLowerCase(Locale.ROOT);
+  }
+
   /**
    * Removes the trailing {@code Z} (UTC designator) of a Spanner timestamp. Values without it (e.g.
    * from a Spanner STRING column) are returned as is.
