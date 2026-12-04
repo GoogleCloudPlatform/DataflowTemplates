@@ -17,6 +17,8 @@ package com.google.cloud.teleport.v2.templates.dbutils.dml;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -121,7 +123,7 @@ public final class PreparedStatementValueTest {
     PreparedStatementValue nullVal = PreparedStatementValue.ofUntypedString(null);
     assertTrue(nullVal.isNull());
     assertEquals(Types.OTHER, nullVal.getSqlType());
-    assertEquals(null, nullVal.getValue());
+    assertNull(nullVal.getValue());
     assertEquals(PreparedStatementValue.nullValue(Types.OTHER), nullVal);
     nullVal.bind(mockPreparedStatement, 2);
     verify(mockPreparedStatement).setNull(2, Types.OTHER);
@@ -201,10 +203,11 @@ public final class PreparedStatementValueTest {
 
     PreparedStatementValue untyped = PreparedStatementValue.ofUntypedString("x");
     PreparedStatementValue typed = PreparedStatementValue.ofString("x");
-    assertFalse(untyped.equals(typed));
-    assertFalse(typed.equals(untyped));
+    assertNotEquals(untyped, typed);
+    assertNotEquals(typed, untyped);
     assertEquals(untyped, PreparedStatementValue.ofUntypedString("x"));
     assertEquals(untyped.hashCode(), PreparedStatementValue.ofUntypedString("x").hashCode());
-    assertEquals("PreparedStatementValue{value=x, sqlType=1111}", untyped.toString());
+    assertEquals(
+        "PreparedStatementValue{value=x, sqlType=" + Types.OTHER + "}", untyped.toString());
   }
 }

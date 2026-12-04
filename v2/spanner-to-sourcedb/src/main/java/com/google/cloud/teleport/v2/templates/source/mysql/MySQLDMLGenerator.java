@@ -349,15 +349,17 @@ public class MySQLDMLGenerator implements IDMLGenerator {
       return ColumnBinding.of(
           CONVERT_TZ_PLACEHOLDER,
           ImmutableList.of(
-              PreparedStatementValue.ofString(removeNullBytes(utcTimestamp)),
+              PreparedStatementValue.ofString(DMLGeneratorUtils.removeNullBytes(utcTimestamp)),
               PreparedStatementValue.ofString(sourceDbTimezoneOffset)));
     }
     if (BINARY_TYPES.contains(sourceType)) {
       return ColumnBinding.of(
           BINARY_PLACEHOLDER,
-          ImmutableList.of(PreparedStatementValue.ofString(removeNullBytes(stringValue))));
+          ImmutableList.of(
+              PreparedStatementValue.ofString(DMLGeneratorUtils.removeNullBytes(stringValue))));
     }
-    return ColumnBinding.of(PreparedStatementValue.ofString(removeNullBytes(stringValue)));
+    return ColumnBinding.of(
+        PreparedStatementValue.ofString(DMLGeneratorUtils.removeNullBytes(stringValue)));
   }
 
   /**
@@ -472,9 +474,5 @@ public class MySQLDMLGenerator implements IDMLGenerator {
               "Cannot write %s to column %s: MySQL numeric types do not support NaN or Infinity.",
               nonFiniteText, colName));
     }
-  }
-
-  private static String removeNullBytes(String input) {
-    return StringUtils.replace(input, "\u0000", "");
   }
 }

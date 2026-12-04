@@ -553,6 +553,19 @@ public class DMLGeneratorUtilsTest {
   }
 
   @Test
+  public void testIsNonFiniteTrimmed() {
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("NaN"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("nan"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("Infinity"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("+Infinity"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("-INFINITY"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed(""));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("123"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("inf"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("*Infinity"));
+  }
+
+  @Test
   public void testNormalizeSourceType() {
     assertEquals("", DMLGeneratorUtils.normalizeSourceType(null));
     assertEquals("", DMLGeneratorUtils.normalizeSourceType("  "));
@@ -560,6 +573,13 @@ public class DMLGeneratorUtilsTest {
     assertEquals(
         "timestamp with time zone",
         DMLGeneratorUtils.normalizeSourceType("TIMESTAMP WITH TIME ZONE"));
+  }
+
+  @Test
+  public void testRemoveNullBytes() {
+    assertEquals("abc", DMLGeneratorUtils.removeNullBytes("a\u0000b\u0000c"));
+    assertEquals("plain", DMLGeneratorUtils.removeNullBytes("plain"));
+    assertEquals("", DMLGeneratorUtils.removeNullBytes("\u0000"));
   }
 
   @Test

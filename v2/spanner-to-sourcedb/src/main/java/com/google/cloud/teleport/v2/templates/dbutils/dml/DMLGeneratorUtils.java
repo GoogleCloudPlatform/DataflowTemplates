@@ -21,7 +21,6 @@ import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceColumn;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
 import com.google.cloud.teleport.v2.spanner.type.Type;
-import com.google.common.collect.ImmutableSet;
 import java.sql.Types;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -40,10 +39,6 @@ import org.slf4j.LoggerFactory;
 /** Utilities for generating DML statements securely and uniformly. */
 public class DMLGeneratorUtils {
   private static final Logger LOG = LoggerFactory.getLogger(DMLGeneratorUtils.class);
-
-  /** Lower-cased text of non-finite float / numeric values in the change stream. */
-  private static final ImmutableSet<String> NON_FINITE_VALUES =
-      ImmutableSet.of("nan", "infinity", "+infinity", "-infinity");
 
   @FunctionalInterface
   public interface ColumnValueMapper {
@@ -227,6 +222,25 @@ public class DMLGeneratorUtils {
   }
 
   /**
+   * Returns {@code true} if {@code trimmed} is a case-insensitive non-finite float / numeric
+   * literal ({@code NaN}, {@code Infinity}, {@code +Infinity}, or {@code -Infinity}).
+   */
+  public static boolean isNonFiniteTrimmed(String trimmed) {
+    int len = trimmed.length();
+    if (len == 3) {
+      return "nan".equalsIgnoreCase(trimmed);
+    }
+    if (len == 8) {
+      return "infinity".equalsIgnoreCase(trimmed);
+    }
+    if (len == 9) {
+      char first = trimmed.charAt(0);
+      return (first == '+' || first == '-') && trimmed.regionMatches(true, 1, "infinity", 0, 8);
+    }
+    return false;
+  }
+
+  /**
    * Returns the text of a non-finite float / numeric value ({@code NaN}, {@code Infinity}, {@code
    * -Infinity}), which the change stream writes as a JSON string, or {@code null} otherwise.
    */
@@ -235,7 +249,7 @@ public class DMLGeneratorUtils {
     Object value = valuesJson.get(colName);
     if (value instanceof String) {
       String text = ((String) value).trim();
-      if (NON_FINITE_VALUES.contains(text.toLowerCase(Locale.ROOT))) {
+      if (isNonFiniteTrimmed(text)) {
         return text;
       }
     } else if (value instanceof Double || value instanceof Float) {
@@ -271,6 +285,11 @@ public class DMLGeneratorUtils {
   /** Normalizes a source database column type name by trimming and lowercasing it. */
   public static String normalizeSourceType(@Nullable String sourceType) {
     return sourceType == null ? "" : sourceType.trim().toLowerCase(Locale.ROOT);
+  }
+
+  /** Strips NUL ({@code U+0000}) characters from {@code input}. */
+  public static String removeNullBytes(String input) {
+    return StringUtils.replace(input, "\u0000", "");
   }
 
   /**
