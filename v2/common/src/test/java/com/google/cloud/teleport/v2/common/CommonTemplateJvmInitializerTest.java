@@ -16,9 +16,16 @@
 package com.google.cloud.teleport.v2.common;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assume.assumeTrue;
 
 import com.google.cloud.teleport.v2.options.CommonTemplateOptions;
 import com.google.cloud.teleport.v2.utils.GCSUtils;
+import java.io.IOException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import org.apache.beam.sdk.testing.TestPipeline;
 import org.junit.Before;
 import org.junit.Rule;
@@ -69,5 +76,39 @@ public final class CommonTemplateJvmInitializerTest {
     options.setExtraFilesToStage("hdfs://hadoop-file,gs://bucket/file");
     // Act
     jvmInitializer.beforeProcessing(options);
+  }
+
+  @Test
+  public void testBeforeProcessingExtraFilesToStage_overwritesExistingFileInExistingDirectory()
+      throws IOException {
+    // Arrange: the directory already holds a longer, different version of the file.
+    byte[] expected = GCSUtils.getGcsFileAsBytes(filePath);
+    byte[] existing = new byte[expected.length + 100];
+    Arrays.fill(existing, (byte) 'x');
+    Files.createDirectories(Paths.get(destinationDirectory));
+    Files.write(Paths.get(destinationDirectory, "test_schema.json"), existing);
+    CommonTemplateOptions options =
+        TestPipeline.testingPipelineOptions().as(CommonTemplateOptions.class);
+    options.setExtraFilesToStage(filePath);
+    // Act
+    jvmInitializer.beforeProcessing(options);
+    // Assert
+    assertThat(Files.readAllBytes(Paths.get(destinationDirectory, "test_schema.json")))
+        .isEqualTo(expected);
+  }
+
+  @Test
+  public void testBeforeProcessingExtraFilesToStage_setsOwnerOnlyPermissions() throws IOException {
+    assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+    CommonTemplateOptions options =
+        TestPipeline.testingPipelineOptions().as(CommonTemplateOptions.class);
+    options.setExtraFilesToStage(filePath);
+    // Act
+    jvmInitializer.beforeProcessing(options);
+    // Assert
+    assertThat(Files.getPosixFilePermissions(Paths.get(destinationDirectory)))
+        .isEqualTo(PosixFilePermissions.fromString("rwx------"));
+    assertThat(Files.getPosixFilePermissions(Paths.get(destinationDirectory, "test_schema.json")))
+        .isEqualTo(PosixFilePermissions.fromString("rw-------"));
   }
 }
