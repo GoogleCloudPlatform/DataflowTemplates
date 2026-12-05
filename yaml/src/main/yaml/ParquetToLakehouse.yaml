@@ -108,6 +108,9 @@ pipeline:
         {% if lakehousePartitionFields %}
         partition_fields: {{ lakehousePartitionFields }}
         {% endif %}
+        {% if lakehouseSortFields %}
+        sort_fields: {{ lakehouseSortFields }}
+        {% endif %}
         {% if lakehouseTableProperties %}
         table_properties: {{ lakehouseTableProperties }}
         {% endif %}
