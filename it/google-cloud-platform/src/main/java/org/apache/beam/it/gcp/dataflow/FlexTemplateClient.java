@@ -32,6 +32,7 @@ import com.google.auth.Credentials;
 import com.google.auth.http.HttpCredentialsAdapter;
 import dev.failsafe.Failsafe;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import org.apache.beam.sdk.util.ReleaseInfo;
 import org.slf4j.Logger;
@@ -40,6 +41,21 @@ import org.slf4j.LoggerFactory;
 /** Client for interacting with Dataflow Flex Templates using the Dataflow SDK. */
 public final class FlexTemplateClient extends AbstractPipelineLauncher {
   private static final Logger LOG = LoggerFactory.getLogger(FlexTemplateClient.class);
+
+  /**
+   * System property for how many times a launch is repeated when the job fails because the launcher
+   * VM could not be created due to a zonal stockout. Set to 0 to disable.
+   */
+  static final String LAUNCHER_STOCKOUT_RETRIES_PROPERTY = "launcherStockoutRetries";
+
+  private static final int DEFAULT_LAUNCHER_STOCKOUT_RETRIES = 2;
+  private static final Duration DEFAULT_LAUNCHER_STOCKOUT_RETRY_DELAY = Duration.ofMinutes(2);
+  private static final Duration DEFAULT_STOCKOUT_MESSAGE_CHECK_DELAY = Duration.ofSeconds(5);
+
+  private int launcherStockoutRetries =
+      Integer.getInteger(LAUNCHER_STOCKOUT_RETRIES_PROPERTY, DEFAULT_LAUNCHER_STOCKOUT_RETRIES);
+  private Duration launcherStockoutRetryDelay = DEFAULT_LAUNCHER_STOCKOUT_RETRY_DELAY;
+  private Duration stockoutMessageCheckDelay = DEFAULT_STOCKOUT_MESSAGE_CHECK_DELAY;
 
   private FlexTemplateClient(Builder builder) {
     super(
@@ -59,6 +75,15 @@ public final class FlexTemplateClient extends AbstractPipelineLauncher {
 
   public static Builder builder(Credentials credentials) {
     return new Builder(credentials);
+  }
+
+  /** Overrides the launcher stockout retry settings, so tests do not have to wait. */
+  FlexTemplateClient withLauncherStockoutRetry(
+      int retries, Duration retryDelay, Duration messageCheckDelay) {
+    this.launcherStockoutRetries = retries;
+    this.launcherStockoutRetryDelay = retryDelay;
+    this.stockoutMessageCheckDelay = messageCheckDelay;
+    return this;
   }
 
   @Override
@@ -81,21 +106,50 @@ public final class FlexTemplateClient extends AbstractPipelineLauncher {
         new LaunchFlexTemplateRequest().setLaunchParameter(parameter);
     LOG.info("Sending request:\n{}", formatForLogging(request));
 
-    LaunchFlexTemplateResponse response =
-        Failsafe.with(clientRetryPolicy())
-            .get(
-                () ->
-                    client
-                        .projects()
-                        .locations()
-                        .flexTemplates()
-                        .launch(project, region, request)
-                        .execute());
-    Job job = response.getJob();
-    printJobResponse(job);
+    Job job;
+    JobState state;
+    int stockoutRetries = 0;
+    while (true) {
+      LaunchFlexTemplateResponse response =
+          Failsafe.with(clientRetryPolicy())
+              .get(
+                  () ->
+                      client
+                          .projects()
+                          .locations()
+                          .flexTemplates()
+                          .launch(project, region, request)
+                          .execute());
+      job = response.getJob();
+      printJobResponse(job);
 
-    // Wait until the job is active to get more information
-    JobState state = waitUntilActive(project, region, job.getId());
+      try {
+        // Wait until the job is active to get more information
+        state = waitUntilActive(project, region, job.getId());
+        break;
+      } catch (JobFailedBeforeLaunchException e) {
+        // Launch again only if the launcher VM was never created because the zone was out of
+        // capacity. Every other launch failure (template errors, bad parameters, unreachable
+        // sources) is reported as is.
+        if (stockoutRetries >= launcherStockoutRetries
+            || !failedOnLauncherVmStockout(
+                project, region, job.getId(), stockoutMessageCheckDelay)) {
+          throw e;
+        }
+        stockoutRetries++;
+        LOG.warn(
+            "Job {} failed before launch because the launcher VM hit a zonal stockout. Launching"
+                + " {} again in {} seconds (retry {} of {}).",
+            job.getId(),
+            options.jobName(),
+            launcherStockoutRetryDelay.getSeconds(),
+            stockoutRetries,
+            launcherStockoutRetries);
+        if (!sleepUnlessInterrupted(launcherStockoutRetryDelay)) {
+          throw e;
+        }
+      }
+    }
     job = getJob(project, region, job.getId(), "JOB_VIEW_DESCRIPTION");
     LOG.info("Received flex template job {}: {}", job.getId(), formatForLogging(job));
 
