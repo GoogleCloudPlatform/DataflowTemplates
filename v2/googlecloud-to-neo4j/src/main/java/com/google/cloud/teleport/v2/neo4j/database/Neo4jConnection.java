@@ -128,6 +128,7 @@ public class Neo4jConnection implements AutoCloseable {
                         CONSTRAINTS, and SHOW/DROP INDEXES. To skip reset, set 'reset_db' to false in the job
                         specification.""",
           exception);
+      throw exception;
     }
   }
 
@@ -142,8 +143,17 @@ public class Neo4jConnection implements AutoCloseable {
       runAutocommit(
           cypher, Map.of("db", database), databaseResetMetadata("create-replace-database"));
     } catch (Exception ex) {
-      deleteData();
-      dropSchema();
+      try {
+        LOG.warn(
+            "CREATE OR REPLACE DATABASE failed, falling back to deleting data and dropping schema",
+            ex);
+        deleteData();
+        dropSchema();
+      } catch (Exception fallbackEx) {
+        fallbackEx.addSuppressed(ex);
+        LOG.error("Fallback database reset failed", fallbackEx);
+        throw new RuntimeException("Fallback database reset failed", fallbackEx);
+      }
     }
   }
 
