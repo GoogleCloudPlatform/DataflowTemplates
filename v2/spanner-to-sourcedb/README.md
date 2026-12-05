@@ -483,6 +483,8 @@ Steps to perform customization:
 4. If any events are filtered/skipped during the reverse transformation they can be written to a GCS directory by passing the GCS path via the *filterEventsDirectoryName* input to the runner.
 5. If any custom parameters are needed in the custom transformation logic, they can be passed via the *transformationCustomParameters* input to the runner. These parameters will be passed to the *init* method of the custom class. The *init* method is invoked once per worker setup.
 
+> **Note:** `toSourceRow()` output values are bound strictly as query parameters (raw data), never as SQL fragments. Do **not** wrap string values in single quotes (`'abc'`) or return SQL expressions (such as `now()` or `decode(...)`), as quotes and function calls will be stored literally or rejected by the database.
+
 ## Cost
 
 1. Cloud Spanner change stream incur additional storage requirement, refer [here](https://cloud.google.com/spanner/docs/change-streams#data-retention).
