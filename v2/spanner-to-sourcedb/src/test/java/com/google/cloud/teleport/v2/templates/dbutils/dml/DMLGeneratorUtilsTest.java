@@ -553,6 +553,39 @@ public class DMLGeneratorUtilsTest {
   }
 
   @Test
+  public void testIsNonFiniteTrimmed() {
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("NaN"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("nan"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("Infinity"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("+Infinity"));
+    assertTrue(DMLGeneratorUtils.isNonFiniteTrimmed("-INFINITY"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed(""));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("123"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("inf"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("*Infinity"));
+    // Only ASCII spellings match; the Turkish dotless (U+0131) and dotted (U+0130) i do not.
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("\u0131nf\u0131n\u0131ty"));
+    assertFalse(DMLGeneratorUtils.isNonFiniteTrimmed("\u0130nfinity"));
+  }
+
+  @Test
+  public void testNormalizeSourceType() {
+    assertEquals("", DMLGeneratorUtils.normalizeSourceType(null));
+    assertEquals("", DMLGeneratorUtils.normalizeSourceType("  "));
+    assertEquals("varchar", DMLGeneratorUtils.normalizeSourceType(" VARCHAR "));
+    assertEquals(
+        "timestamp with time zone",
+        DMLGeneratorUtils.normalizeSourceType("TIMESTAMP WITH TIME ZONE"));
+  }
+
+  @Test
+  public void testRemoveNullBytes() {
+    assertEquals("abc", DMLGeneratorUtils.removeNullBytes("a\u0000b\u0000c"));
+    assertEquals("plain", DMLGeneratorUtils.removeNullBytes("plain"));
+    assertEquals("", DMLGeneratorUtils.removeNullBytes("\u0000"));
+  }
+
+  @Test
   public void testTrimUtcSuffix() {
     assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56Z"));
     assertEquals("2024-01-01T12:34:56", DMLGeneratorUtils.trimUtcSuffix("2024-01-01T12:34:56z"));

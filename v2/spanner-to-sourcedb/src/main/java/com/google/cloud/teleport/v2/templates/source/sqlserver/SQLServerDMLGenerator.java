@@ -416,8 +416,7 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   }
 
   private static String escapeString(String input) {
-    String cleanedNullBytes = StringUtils.replace(input, "\u0000", "");
-    return StringUtils.replace(cleanedNullBytes, "'", "''");
+    return StringUtils.replace(DMLGeneratorUtils.removeNullBytes(input), "'", "''");
   }
 
   private static String getQuotedEscapedString(String input, String spannerColType) {
