@@ -62,6 +62,13 @@ public abstract class Index implements Serializable {
   @Nullable
   abstract ImmutableList<String> orderBy();
 
+  /**
+   * The UNNEST clauses of a search index partitioned by repeated values. Each element has the form
+   * {@code "<column> <alias>"}, matching INFORMATION_SCHEMA.INDEXES.SEARCH_UNNEST.
+   */
+  @Nullable
+  abstract ImmutableList<String> unnest();
+
   public static Builder builder(Dialect dialect) {
     return new AutoValue_Index.Builder().dialect(dialect).nullFiltered(false).unique(false);
   }
@@ -106,6 +113,7 @@ public abstract class Index implements Serializable {
             .map(c -> c.prettyPrint())
             .collect(Collectors.joining(", "));
     appendable.append("(").append(indexColumnsString).append(")");
+    appendable.append(unnestString());
 
     String storingString =
         indexColumns().stream()
@@ -210,6 +218,7 @@ public abstract class Index implements Serializable {
             .map(c -> c.prettyPrint())
             .collect(Collectors.joining(", "));
     appendable.append("(").append(indexColumnsString).append(")");
+    appendable.append(unnestString());
 
     String storingString =
         indexColumns().stream()
@@ -257,6 +266,37 @@ public abstract class Index implements Serializable {
         appendable.append(" OPTIONS (").append(optionsString).append(")");
       }
     }
+  }
+
+  /**
+   * Returns the UNNEST clauses of a search index, e.g. {@code " UNNEST(`Tracks`) AS `Track`"}, or
+   * an empty string if there are none.
+   */
+  private String unnestString() {
+    if (unnest() == null || unnest().isEmpty()) {
+      return "";
+    }
+    return unnest().stream()
+        .map(this::prettyPrintUnnest)
+        .collect(Collectors.joining(", ", " ", ""));
+  }
+
+  private String prettyPrintUnnest(String unnest) {
+    // Spanner column names and UNNEST aliases can only contain letters, digits and underscores in
+    // both dialects, so the last space reliably separates the (possibly dotted) column path from
+    // the alias.
+    String trimmed = unnest.trim();
+    int separator = trimmed.lastIndexOf(' ');
+    if (separator <= 0) {
+      throw new IllegalArgumentException(
+          String.format("Invalid UNNEST clause for index %s: '%s'", name(), unnest));
+    }
+    String column = trimmed.substring(0, separator).trim();
+    String alias = trimmed.substring(separator + 1);
+    return "UNNEST("
+        + quoteIdentifier(column, dialect())
+        + ") AS "
+        + quoteIdentifier(alias, dialect());
   }
 
   abstract Builder autoToBuilder();
@@ -327,6 +367,8 @@ public abstract class Index implements Serializable {
     public abstract Builder partitionBy(ImmutableList<String> keys);
 
     public abstract Builder orderBy(ImmutableList<String> keys);
+
+    public abstract Builder unnest(ImmutableList<String> unnest);
 
     abstract Index autoBuild();
 
