@@ -132,8 +132,15 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
   }
 
   /*
-   * For SqlServer we compare strings for LSN. LSN format is like 00000021:0000010f:0001.
-   * String comparison is sufficient for Datastream's string representation.
+   * For SqlServer, LSN is the source of truth for ordering. Datastream's SQL Server change-table
+   * reader does not stamp each event with its own commit time (events in a read share one
+   * timestamp, which can be later than the commit and can move backwards between reads), so
+   * ordering by timestamp first can make a newer UPDATE/DELETE look older and get skipped.
+   * When both events are CDC events with different LSNs, the LSN decides. Datastream's CDC LSN
+   * (the change table __$seqval) is fixed-width hex, so string comparison follows LSN order.
+   * Backfill events use a different format ("0000002E:00001890:0002", or empty/zeros) that does not
+   * compare correctly against CDC LSNs as strings, so if either event is not a CDC event, or the
+   * LSNs are equal, fall back to timestamp, then LSN.
    */
   @Override
   public int compareTo(ChangeEventSequence o) {
@@ -143,6 +150,13 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
     }
     SqlServerChangeEventSequence other = (SqlServerChangeEventSequence) o;
 
+    if (isCdcLsn(this.lsn) && isCdcLsn(other.getLSN())) {
+      int lsnComparisonResult = this.lsn.compareTo(other.getLSN());
+      if (lsnComparisonResult != 0) {
+        return lsnComparisonResult;
+      }
+    }
+
     int timestampComparisonResult = this.timestamp.compareTo(other.getTimestamp());
 
     if (timestampComparisonResult != 0) {
@@ -150,6 +164,14 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
     } else {
       return this.lsn.compareTo(other.getLSN());
     }
+  }
+
+  /**
+   * CDC events carry the change table __$seqval as plain hex; backfill LSNs are empty or contain
+   * ':'.
+   */
+  private static boolean isCdcLsn(String lsn) {
+    return !lsn.isEmpty() && lsn.indexOf(':') < 0;
   }
 
   @Override
