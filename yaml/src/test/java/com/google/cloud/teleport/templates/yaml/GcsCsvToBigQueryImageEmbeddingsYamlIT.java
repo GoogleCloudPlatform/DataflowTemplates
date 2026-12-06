@@ -40,6 +40,7 @@ import org.apache.beam.it.common.PipelineOperator.Result;
 import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.TemplateTestBase;
 import org.apache.beam.it.gcp.bigquery.BigQueryResourceManager;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -122,7 +123,8 @@ public final class GcsCsvToBigQueryImageEmbeddingsYamlIT extends TemplateTestBas
     TableResult records = bigQueryResourceManager.readTable(TABLE_NAME);
     assertEquals(2, records.getTotalRows());
     for (FieldValueList row : records.iterateAll()) {
-      assertEquals(EMBEDDING_DIMENSION, row.get("embedding").getRepeatedValue().size());
+      JSONObject record = new JSONObject(row.get(0).getStringValue());
+      assertEquals(EMBEDDING_DIMENSION, record.getJSONArray("embedding").length());
     }
   }
 
