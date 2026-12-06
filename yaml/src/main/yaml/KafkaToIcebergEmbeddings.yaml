@@ -113,7 +113,7 @@ pipeline:
               large_model: {{ largeModel | default(true) }}
 
     - type: WriteToIceberg
-      name: WriteToIceberg
+      name: WriteEmbeddingsToIceberg
       input: GenerateEmbeddings
       config:
         table: {{ table }}
@@ -141,7 +141,7 @@ pipeline:
 
     - type: WriteToIceberg
       name: WriteToIceberg_errors
-      input: WriteToIceberg.errors
+      input: WriteEmbeddingsToIceberg.errors
       config:
         table: {{ icebergErrorTable }}
         catalog_name: {{ catalogName }}
