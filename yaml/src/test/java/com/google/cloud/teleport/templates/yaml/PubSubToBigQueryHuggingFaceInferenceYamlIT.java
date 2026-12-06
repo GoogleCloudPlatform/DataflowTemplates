@@ -133,8 +133,7 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
                     .build(),
                 () -> {
                   try {
-                    return bigQueryResourceManager.readTable(PUBSUB_ERROR_TABLE_NAME).getTotalRows()
-                        >= 1;
+                    return bigQueryResourceManager.getRowCount(PUBSUB_ERROR_TABLE_NAME) >= 1;
                   } catch (Exception e) {
                     return false;
                   }
@@ -147,16 +146,17 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
 
     Map<String, String> labelsById = new HashMap<>();
     for (FieldValueList row : records.iterateAll()) {
-      String messageId = row.get("message_id").getStringValue();
-      String label = row.get("sentiment_label").getStringValue();
-      double score = row.get("sentiment_score").getDoubleValue();
+      JSONObject record = new JSONObject(row.get(0).getStringValue());
+      String messageId = record.getString("message_id");
+      String label = record.getString("sentiment_label");
+      double score = record.getDouble("sentiment_score");
       labelsById.put(messageId, label);
       assertTrue("Expected confidence score > 0.5 for " + messageId, score > 0.5);
     }
     assertEquals("POSITIVE", labelsById.get("msg-pos"));
     assertEquals("NEGATIVE", labelsById.get("msg-neg"));
 
-    TableResult errorRecords = bigQueryResourceManager.readTable(PUBSUB_ERROR_TABLE_NAME);
-    assertTrue("Expected at least one Pub/Sub read error row", errorRecords.getTotalRows() >= 1);
+    long errorRowCount = bigQueryResourceManager.getRowCount(PUBSUB_ERROR_TABLE_NAME);
+    assertTrue("Expected at least one Pub/Sub read error row", errorRowCount >= 1);
   }
 }

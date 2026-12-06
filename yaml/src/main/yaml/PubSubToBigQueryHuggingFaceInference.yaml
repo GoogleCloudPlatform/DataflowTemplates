@@ -88,6 +88,8 @@ pipeline:
             model: "{{ modelName | default('distilbert-base-uncased-finetuned-sst-2-english') }}"
             preprocess:
               callable: "lambda row: row.text"
+            inference_fn:
+              callable: "lambda batch, pipeline, inference_args: pipeline(list(batch), **inference_args)"
 
     - type: MapToFields
       name: FormatSentimentOutput
