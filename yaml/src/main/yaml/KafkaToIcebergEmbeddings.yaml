@@ -1,0 +1,157 @@
+template:
+  name: "Kafka_To_Iceberg_Embeddings_Yaml"
+  category: "STREAMING"
+  type: "YAML"
+  display_name: "Kafka to Iceberg Embeddings (YAML)"
+  description: >
+    The Kafka to Iceberg Embeddings template is a streaming pipeline that reads
+    JSON messages from Apache Kafka, generates text embeddings in real time
+    using SentenceTransformerEmbeddings in MLTransform, and writes enriched
+    records to an Apache Iceberg table while routing Kafka read and Iceberg
+    write errors to dead-letter Iceberg tables.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "KafkaToIcebergEmbeddings.yaml"
+  filesToCopy: >
+    {"main.py", "ml_dependencies.py", "requirements.txt", "options/kafka_options.yaml", "options/ml_options.yaml", "options/iceberg_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input Kafka topic must exist and be reachable from Dataflow workers.",
+    "The Iceberg warehouse storage must exist and be configured via catalogProperties.",
+    "The Cloud Storage artifact location must be a fresh path for each run."
+  }
+  streaming: true
+  hidden: false
+
+  options_file:
+    - "kafka_options"
+    - "ml_options"
+    - "iceberg_options"
+
+  parameters:
+    - kafka_read_options
+    - ml_transform_common_options
+    - sentence_transformer_embeddings_options
+    - iceberg_common_options
+    - iceberg_write_options
+    - iceberg_streaming_write_options
+    - name: "kafkaReadErrorTable"
+      description: "Iceberg dead-letter table for Kafka read errors."
+      help: >
+        Fully-qualified Iceberg table identifier (namespace.table) to receive
+        records that failed parsing in ReadFromKafka.
+      example: "my_dataset.kafka_read_errors"
+      required: true
+      type: text
+    - name: "icebergErrorTable"
+      description: "Iceberg dead-letter table for Iceberg write errors."
+      help: >
+        Fully-qualified Iceberg table identifier (namespace.table) to receive
+        records that failed writing to the main Iceberg table.
+      example: "my_dataset.iceberg_write_errors"
+      required: true
+      type: text
+    - name: "sdfCheckpointAfterDuration"
+      description: "Dataflow Pipeline Option: Duration after which to checkpoint stateful DoFns."
+      help: "Duration after which to checkpoint stateful DoFns. For example: 30s."
+      example: "30s"
+      default: "30s"
+      required: false
+      type: text
+    - name: "sdfCheckpointAfterOutputBytes"
+      description: "Dataflow Pipeline Option: Output bytes after which to checkpoint stateful DoFns."
+      help: "Output bytes after which to checkpoint stateful DoFns. For example: 536870912."
+      example: "536870912"
+      default: "536870912"
+      required: false
+      type: integer
+
+pipeline:
+  type: composite
+  transforms:
+    - type: ReadFromKafka
+      name: ReadFromKafka
+      config:
+        bootstrap_servers: {{ bootstrapServers }}
+        topic: {{ topic }}
+        confluent_schema_registry_subject: {{ confluentSchemaRegistrySubject }}
+        confluent_schema_registry_url: {{ confluentSchemaRegistryUrl }}
+        consumer_config: {{ consumerConfigUpdates }}
+        file_descriptor_path: {{ fileDescriptorPath }}
+        format: {{ format | default('JSON') }}
+        max_read_time_seconds: {{ maxReadTimeSeconds }}
+        message_name: {{ messageName }}
+        {% if schema %}
+        schema: |
+          {{ schema }}
+        {% else %}
+        schema: |
+          {"type": "object", "properties": {"event_id": {"type": "string"}, "text_content": {"type": "string"}}}
+        {% endif %}
+        auto_offset_reset_config: {{ autoOffsetResetConfig | default('earliest') }}
+        error_handling:
+          output: "errors"
+
+    - type: MapToFields
+      name: PrepareEmbeddingColumn
+      input: ReadFromKafka
+      config:
+        language: python
+        append: true
+        fields:
+          embedding: "{{ textColumn | default('text_content') }}"
+
+    - type: MLTransform
+      name: GenerateEmbeddings
+      input: PrepareEmbeddingColumn
+      config:
+        write_artifact_location: "{{ artifactLocation }}"
+        transforms:
+          - type: SentenceTransformerEmbeddings
+            config:
+              model_name: "{{ embeddingModelName | default('Qwen/Qwen3-Embedding-0.6B') }}"
+              columns: ["embedding"]
+              large_model: {{ largeModel | default(true) }}
+
+    - type: WriteToIceberg
+      name: WriteToIceberg
+      input: GenerateEmbeddings
+      config:
+        table: {{ table }}
+        catalog_name: {{ catalogName }}
+        catalog_properties: {{ catalogProperties }}
+        config_properties: {{ configProperties }}
+        drop: {{ drop }}
+        keep: {{ keep }}
+        only: {{ only }}
+        partition_fields: {{ partitionFields }}
+        table_properties: {{ tableProperties }}
+        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
+        error_handling:
+          output: "errors"
+
+    - type: WriteToIceberg
+      name: WriteReadKafkaErrors
+      input: ReadFromKafka.errors
+      config:
+        table: {{ kafkaReadErrorTable }}
+        catalog_name: {{ catalogName }}
+        catalog_properties: {{ catalogProperties }}
+        config_properties: {{ configProperties }}
+        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
+
+    - type: WriteToIceberg
+      name: WriteToIceberg_errors
+      input: WriteToIceberg.errors
+      config:
+        table: {{ icebergErrorTable }}
+        catalog_name: {{ catalogName }}
+        catalog_properties: {{ catalogProperties }}
+        config_properties: {{ configProperties }}
+        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: true
+  dataflow_service_options:
+    - sdf_checkpoint_after_duration={{ sdfCheckpointAfterDuration | default('30s') }}
+    - sdf_checkpoint_after_output_bytes={{ sdfCheckpointAfterOutputBytes | default('536870912') }}
