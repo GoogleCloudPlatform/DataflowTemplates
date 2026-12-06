@@ -1,0 +1,134 @@
+template:
+  name: "GCS_CSV_To_AlloyDB_Embeddings_Yaml"
+  category: "BATCH"
+  type: "YAML"
+  display_name: "CSV files on Cloud Storage to AlloyDB Embeddings (YAML)"
+  description: >
+    The CSV files on Cloud Storage to AlloyDB Embeddings template is a batch
+    pipeline that reads text records from Cloud Storage CSV files, generates
+    dense text embeddings using SentenceTransformerEmbeddings in MLTransform,
+    and writes preserved source columns and pgvector embeddings to AlloyDB.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "GcsCsvToAlloyDBEmbeddings.yaml"
+  filesToCopy: >
+    {"main.py", "ml_dependencies.py", "requirements.txt", "options/csv_options.yaml", "options/ml_options.yaml", "options/alloydb_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input CSV files must exist on Cloud Storage and have a header row containing the configured text column.",
+    "The target AlloyDB instance must be reachable via VPC Private IP or the AlloyDB Auth Proxy SocketFactory, have the pgvector extension enabled, and contain the target embeddings table.",
+    "The Cloud Storage artifact location must be a fresh path for each run."
+  }
+  streaming: false
+  hidden: false
+
+  options_file:
+    - "csv_options"
+    - "ml_options"
+    - "alloydb_options"
+
+  parameters:
+    - csv_read_options
+    - ml_transform_common_options
+    - sentence_transformer_embeddings_options
+    - name: "jdbcUrl"
+      description: "AlloyDB JDBC connection URL."
+      help: >
+        The PostgreSQL JDBC connection URL for the target AlloyDB instance
+        (reachable over VPC Private IP or via the AlloyDB Auth Proxy
+        SocketFactory).
+      example: "jdbc:postgresql://your-alloydb-host:5432/your-db"
+      required: true
+      type: text
+    - name: "username"
+      description: "AlloyDB username."
+      help: "The database username for authenticating to AlloyDB."
+      example: "postgres"
+      required: false
+      type: text
+    - name: "password"
+      description: "AlloyDB password or Secret Manager JSON spec."
+      help: >
+        When secretManager is set to GoogleCloudSecretManager, provide a JSON
+        secret specification such as
+        {\"name\": \"my-db-secret\", \"project\": \"my-project\"}.
+      example: '{"name": "my-db-secret", "project": "my-project"}'
+      required: false
+      type: password
+    - name: "secretManager"
+      description: "Secret manager for fetching the AlloyDB password."
+      help: >
+        Secret manager used to resolve the password secret specification.
+        Available options: GoogleCloudSecretManager,
+        GoogleCloudHsmGeneratedSecretManager.
+      example: "GoogleCloudSecretManager"
+      default: "GoogleCloudSecretManager"
+      required: false
+      type: text
+    - name: "query"
+      description: "AlloyDB SQL insert statement with pgvector cast."
+      help: >
+        Parameterized INSERT statement writing source columns and pgvector
+        embeddings into AlloyDB (using ?::vector to cast the embedding array
+        into a pgvector column).
+      example: "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
+      default: "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
+      required: false
+      type: text
+    - name: "connectionProperties"
+      description: "JDBC connection properties."
+      help: "A semicolon-separated list of key-value pairs for the JDBC connection."
+      example: "connectTimeout=30"
+      required: false
+      type: text
+    - alloydb_write_options
+
+pipeline:
+  type: composite
+  transforms:
+    - type: ReadFromCsv
+      name: ReadSourceData
+      config:
+        path: "{{ csvPath }}"
+        delimiter: {{ delimiter }}
+        comment: {{ comment }}
+        filename_column: {{ filenameColumn }}
+
+    - type: MapToFields
+      name: PrepareEmbeddingColumn
+      input: ReadSourceData
+      config:
+        language: python
+        append: true
+        fields:
+          embedding: "{{ textColumn | default('text_content') }}"
+
+    - type: MLTransform
+      name: GenerateEmbeddings
+      input: PrepareEmbeddingColumn
+      config:
+        write_artifact_location: "{{ artifactLocation }}"
+        transforms:
+          - type: SentenceTransformerEmbeddings
+            config:
+              model_name: "{{ embeddingModelName | default('Qwen/Qwen3-Embedding-0.6B') }}"
+              columns: ["embedding"]
+              large_model: {{ largeModel }}
+
+    - type: WriteToPostgres
+      name: WriteToAlloyDB
+      input: GenerateEmbeddings
+      config:
+        url: "{{ jdbcUrl }}"
+        query: "{{ query | default('INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)') }}"
+        username: "{{ username }}"
+        {% if password %}
+        password: {{ password | tojson }}
+        {% endif %}
+        secret_manager: {{ secretManager | default('GoogleCloudSecretManager') }}
+        connection_properties: {{ connectionProperties }}
+        batch_size: {{ batchSize }}
+        auto_sharding: {{ autoSharding }}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: false
