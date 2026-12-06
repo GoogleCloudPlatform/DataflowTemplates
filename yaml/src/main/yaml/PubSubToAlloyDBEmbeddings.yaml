@@ -1,0 +1,191 @@
+template:
+  name: "PubSub_To_AlloyDB_Embeddings_Yaml"
+  category: "STREAMING"
+  type: "YAML"
+  display_name: "Pub/Sub to AlloyDB Embeddings (YAML)"
+  description: >
+    The Pub/Sub to AlloyDB Embeddings template is a streaming pipeline that reads
+    JSON messages from a Pub/Sub subscription, generates text embeddings in real
+    time using Vertex AI MLTransform, and writes preserved source columns and
+    pgvector embeddings to AlloyDB while routing Pub/Sub parse errors to an
+    AlloyDB dead-letter table.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "PubSubToAlloyDBEmbeddings.yaml"
+  filesToCopy: >
+    {"main.py", "requirements.txt", "options/pubsub_options.yaml", "options/ml_options.yaml", "options/alloydb_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input Pub/Sub subscription must exist.",
+    "The Vertex AI API must be enabled and accessible to the Dataflow worker service account.",
+    "The target AlloyDB instance must be reachable via VPC Private IP or the AlloyDB Auth Proxy SocketFactory, have the pgvector extension enabled, and contain the target embeddings and error tables.",
+    "The Cloud Storage artifact location must be a fresh path for each run."
+  }
+  streaming: true
+  hidden: false
+
+  options_file:
+    - "pubsub_options"
+    - "ml_options"
+    - "alloydb_options"
+
+  parameters:
+    - pubsub_subscription_read_options
+    - pubsub_common_read_options
+    - ml_transform_common_options
+    - vertex_ai_text_embeddings_options
+    - name: "jdbcUrl"
+      description: "AlloyDB JDBC connection URL."
+      help: >
+        The PostgreSQL JDBC connection URL for the target AlloyDB instance
+        (reachable over VPC Private IP or via the AlloyDB Auth Proxy
+        SocketFactory).
+      example: "jdbc:postgresql://your-alloydb-host:5432/your-db"
+      required: true
+      type: text
+    - name: "username"
+      description: "AlloyDB username."
+      help: "The database username for authenticating to AlloyDB."
+      example: "postgres"
+      required: false
+      type: text
+    - name: "password"
+      description: "AlloyDB password or Secret Manager JSON spec."
+      help: >
+        When secretManager is set to GoogleCloudSecretManager, provide a JSON
+        secret specification such as
+        {\"name\": \"my-db-secret\", \"project\": \"my-project\"}.
+      example: '{"name": "my-db-secret", "project": "my-project"}'
+      required: false
+      type: password
+    - name: "secretManager"
+      description: "Secret manager for fetching the AlloyDB password."
+      help: >
+        Secret manager used to resolve the password secret specification.
+        Available options: GoogleCloudSecretManager,
+        GoogleCloudHsmGeneratedSecretManager.
+      example: "GoogleCloudSecretManager"
+      default: "GoogleCloudSecretManager"
+      required: false
+      type: text
+    - name: "query"
+      description: "AlloyDB SQL insert statement with pgvector cast."
+      help: >
+        Parameterized INSERT statement writing source columns and pgvector
+        embeddings into AlloyDB (using ?::vector to cast the embedding array
+        into a pgvector column).
+      example: "INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)"
+      default: "INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)"
+      required: false
+      type: text
+    - name: "alloydbErrorTable"
+      description: "AlloyDB dead-letter table for Pub/Sub parse errors."
+      help: >
+        The AlloyDB table receiving flattened Pub/Sub parsing errors with
+        columns raw_payload, error_message, and stack_trace.
+      example: "streaming_embeddings_errors"
+      required: true
+      type: text
+    - name: "connectionProperties"
+      description: "JDBC connection properties."
+      help: "A semicolon-separated list of key-value pairs for the JDBC connection."
+      example: "connectTimeout=30"
+      required: false
+      type: text
+    - alloydb_write_options
+
+pipeline:
+  type: composite
+  transforms:
+    - type: ReadFromPubSub
+      name: ReadFromPubSub
+      config:
+        subscription: {{ subscription }}
+        format: {{ format | default('JSON') }}
+        {% if schema %}
+        schema: {{ schema }}
+        {% else %}
+        schema:
+          type: object
+          properties:
+            message_id:
+              type: string
+            text_content:
+              type: string
+        {% endif %}
+        attributes: {{ attributes }}
+        attributes_map: {{ attributesMap }}
+        id_attribute: {{ idAttribute }}
+        timestamp_attribute: {{ timestampAttribute }}
+        publish_time_field: {{ publishTimeField }}
+        error_handling:
+          output: "errors"
+
+    - type: MapToFields
+      name: PrepareEmbeddingColumn
+      input: ReadFromPubSub
+      config:
+        language: python
+        append: true
+        fields:
+          embedding: "{{ textColumn | default('text_content') }}"
+
+    - type: MLTransform
+      name: GenerateEmbeddings
+      input: PrepareEmbeddingColumn
+      config:
+        write_artifact_location: "{{ artifactLocation }}"
+        transforms:
+          - type: VertexAITextEmbeddings
+            config:
+              model_name: "{{ embeddingModelName | default('text-embedding-005') }}"
+              columns: ["embedding"]
+              task_type: "{{ taskType | default('RETRIEVAL_DOCUMENT') }}"
+              project: {{ gcpProject }}
+              location: "{{ gcpLocation | default('us-central1') }}"
+
+    - type: WriteToPostgres
+      name: WriteToAlloyDB
+      input: GenerateEmbeddings
+      config:
+        url: "{{ jdbcUrl }}"
+        query: "{{ query | default('INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)') }}"
+        username: "{{ username }}"
+        {% if password %}
+        password: {{ password | tojson }}
+        {% endif %}
+        secret_manager: {{ secretManager | default('GoogleCloudSecretManager') }}
+        connection_properties: {{ connectionProperties }}
+        batch_size: {{ batchSize }}
+        auto_sharding: {{ autoSharding }}
+
+    - type: MapToFields
+      name: FlattenPubSubErrors
+      input: ReadFromPubSub.errors
+      config:
+        language: python
+        fields:
+          raw_payload:
+            callable: |
+              def decode_payload(row) -> str:
+                return row.element.decode('utf-8', errors='replace') if isinstance(row.element, bytes) else str(row.element)
+          error_message: msg
+          stack_trace: stack
+
+    - type: WriteToPostgres
+      name: WriteToAlloyDB_errors
+      input: FlattenPubSubErrors
+      config:
+        url: "{{ jdbcUrl }}"
+        table: "{{ alloydbErrorTable }}"
+        username: "{{ username }}"
+        {% if password %}
+        password: {{ password | tojson }}
+        {% endif %}
+        secret_manager: {{ secretManager | default('GoogleCloudSecretManager') }}
+        connection_properties: {{ connectionProperties }}
+        batch_size: {{ batchSize }}
+        auto_sharding: {{ autoSharding }}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: true
