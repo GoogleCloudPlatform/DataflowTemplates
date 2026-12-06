@@ -116,3 +116,26 @@ options:
         default: "us-central1"
         required: false
         type: text
+
+  - name: "huggingface_pipeline_inference_options"
+    parameters:
+      - order: 1
+        name: "task"
+        description: "Hugging Face pipeline task."
+        help: >
+          The Hugging Face transformers pipeline task to run, such as
+          text-classification.
+        example: "text-classification"
+        default: "text-classification"
+        required: false
+        type: text
+      - order: 2
+        name: "modelName"
+        description: "Hugging Face Hub model name."
+        help: >
+          The pretrained Hugging Face Hub model identifier used for local CPU
+          inference via HuggingFacePipelineModelHandler.
+        example: "distilbert-base-uncased-finetuned-sst-2-english"
+        default: "distilbert-base-uncased-finetuned-sst-2-english"
+        required: false
+        type: text

@@ -1,0 +1,160 @@
+template:
+  name: "PubSub_To_BigQuery_HuggingFace_Inference_Yaml"
+  category: "STREAMING"
+  type: "YAML"
+  display_name: "Pub/Sub to BigQuery Hugging Face Inference (YAML)"
+  description: >
+    The Pub/Sub to BigQuery Hugging Face Inference template is a streaming
+    pipeline that reads JSON text messages from a Pub/Sub subscription, runs
+    local CPU text classification or sentiment analysis via RunInference with
+    HuggingFacePipelineModelHandler, and writes typed predictions to BigQuery
+    while routing Pub/Sub and BigQuery errors to BigQuery dead-letter tables.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "PubSubToBigQueryHuggingFaceInference.yaml"
+  filesToCopy: >
+    {"main.py", "ml_dependencies.py", "requirements.txt", "options/pubsub_options.yaml", "options/ml_options.yaml", "options/bigquery_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input Pub/Sub subscription must exist.",
+    "The target BigQuery dataset must exist."
+  }
+  streaming: true
+  hidden: false
+
+  options_file:
+    - "pubsub_options"
+    - "ml_options"
+    - "bigquery_options"
+
+  parameters:
+    - pubsub_subscription_read_options
+    - pubsub_common_read_options
+    - huggingface_pipeline_inference_options
+    - bigquery_common_options
+    - bigquery_write_options
+    - name: "pubsubReadErrorTable"
+      description: "BigQuery dead-letter table for Pub/Sub read errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive messages that
+        failed parsing in ReadFromPubSub.
+      example: "my-project:my_dataset.pubsub_read_errors"
+      required: true
+      type: text
+    - name: "bigqueryWriteErrorTable"
+      description: "BigQuery dead-letter table for BigQuery write errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive rows that failed
+        to write to the main BigQuery predictions table.
+      example: "my-project:my_dataset.bigquery_write_errors"
+      required: true
+      type: text
+
+pipeline:
+  type: composite
+  transforms:
+    - type: ReadFromPubSub
+      name: ReadMessages
+      config:
+        subscription: {{ subscription }}
+        format: {{ format | default('JSON') }}
+        {% if schema %}
+        schema: {{ schema }}
+        {% else %}
+        schema:
+          type: object
+          properties:
+            message_id:
+              type: string
+            text:
+              type: string
+        {% endif %}
+        attributes: {{ attributes }}
+        attributes_map: {{ attributesMap }}
+        id_attribute: {{ idAttribute }}
+        timestamp_attribute: {{ timestampAttribute }}
+        publish_time_field: {{ publishTimeField }}
+        error_handling:
+          output: "errors"
+
+    - type: RunInference
+      name: HuggingFaceInference
+      input: ReadMessages
+      config:
+        inference_tag: "sentiment"
+        model_handler:
+          type: HuggingFacePipelineModelHandler
+          config:
+            task: "{{ task | default('text-classification') }}"
+            model: "{{ modelName | default('distilbert-base-uncased-finetuned-sst-2-english') }}"
+            preprocess:
+              callable: "lambda row: row.text"
+
+    - type: MapToFields
+      name: FormatSentimentOutput
+      input: HuggingFaceInference
+      config:
+        language: python
+        append: true
+        drop: ["sentiment"]
+        fields:
+          sentiment_label:
+            callable: |
+              def get_label(row) -> str:
+                pred = row.sentiment.inference
+                item = pred[0] if isinstance(pred, list) else pred
+                return str(item['label'])
+            output_type: string
+          sentiment_score:
+            callable: |
+              def get_score(row) -> float:
+                pred = row.sentiment.inference
+                item = pred[0] if isinstance(pred, list) else pred
+                return float(item['score'])
+            output_type: number
+
+    - type: WriteToBigQuery
+      name: WriteToBigQuery
+      input: FormatSentimentOutput
+      config:
+        table: {{ table }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+        error_handling:
+          output: "errors"
+
+    - type: MapToFields
+      name: FlattenPubSubErrors
+      input: ReadMessages.errors
+      config:
+        language: python
+        fields:
+          raw_payload:
+            callable: |
+              def decode_payload(row) -> str:
+                return row.element.decode('utf-8', errors='replace') if isinstance(row.element, bytes) else str(row.element)
+            output_type: string
+          error_message: msg
+          stack_trace: stack
+
+    - type: WriteToBigQuery
+      name: WriteReadPubSubErrors
+      input: FlattenPubSubErrors
+      config:
+        table: {{ pubsubReadErrorTable }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+
+    - type: WriteToBigQuery
+      name: WriteBigQueryErrors
+      input: WriteToBigQuery.errors
+      config:
+        table: {{ bigqueryWriteErrorTable }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: true
