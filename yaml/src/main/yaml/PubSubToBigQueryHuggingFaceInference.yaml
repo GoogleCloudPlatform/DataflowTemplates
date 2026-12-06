@@ -113,7 +113,7 @@ pipeline:
             output_type: number
 
     - type: WriteToBigQuery
-      name: WriteToBigQuery
+      name: WritePredictions
       input: FormatSentimentOutput
       config:
         table: {{ table }}
@@ -148,7 +148,7 @@ pipeline:
 
     - type: WriteToBigQuery
       name: WriteBigQueryErrors
-      input: WriteToBigQuery.errors
+      input: WritePredictions.errors
       config:
         table: {{ bigqueryWriteErrorTable }}
         create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
