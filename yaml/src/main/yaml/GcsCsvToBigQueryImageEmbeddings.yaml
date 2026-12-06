@@ -1,0 +1,124 @@
+template:
+  name: "GCS_CSV_To_BigQuery_Image_Embeddings_Yaml"
+  category: "BATCH"
+  type: "YAML"
+  display_name: "CSV files on Cloud Storage to BigQuery Image Embeddings (YAML)"
+  description: >
+    The CSV files on Cloud Storage to BigQuery Image Embeddings template is a
+    batch pipeline that reads catalog CSV records containing Cloud Storage image
+    URIs (image_gcs_uri), generates visual semantic embeddings via Vertex AI
+    MLTransform, and writes preserved columns and embedding vectors to BigQuery
+    while routing mapping and write errors to BigQuery dead-letter tables.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "GcsCsvToBigQueryImageEmbeddings.yaml"
+  filesToCopy: >
+    {"main.py", "requirements.txt", "options/csv_options.yaml", "options/ml_options.yaml", "options/bigquery_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input CSV files must exist on Cloud Storage with a header row including an image_gcs_uri column pointing to accessible Cloud Storage images.",
+    "The Vertex AI API must be enabled and accessible to the Dataflow worker service account.",
+    "The target BigQuery dataset must exist.",
+    "The Cloud Storage artifact location must be a fresh path for each run."
+  }
+  streaming: false
+  hidden: false
+
+  options_file:
+    - "csv_options"
+    - "ml_options"
+    - "bigquery_options"
+
+  parameters:
+    - csv_read_options
+    - vertex_ai_image_embeddings_options
+    - bigquery_common_options
+    - bigquery_write_options
+    - name: "mapFieldsErrorTable"
+      description: "BigQuery dead-letter table for image loading errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive errors from the
+        MapToFields image-loading step.
+      example: "my-project:my_dataset.image_load_errors"
+      required: true
+      type: text
+    - name: "bigqueryWriteErrorTable"
+      description: "BigQuery dead-letter table for BigQuery write errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive rows that failed
+        to write to the main BigQuery output table.
+      example: "my-project:my_dataset.bigquery_write_errors"
+      required: true
+      type: text
+
+pipeline:
+  type: composite
+  transforms:
+    - type: ReadFromCsv
+      name: IngestCatalogListings
+      config:
+        path: "{{ csvPath }}"
+        delimiter: {{ delimiter }}
+        comment: {{ comment }}
+        filename_column: {{ filenameColumn }}
+
+    - type: MapToFields
+      name: LoadVertexImages
+      input: IngestCatalogListings
+      config:
+        language: python
+        append: true
+        fields:
+          embedding:
+            callable: |
+              from vertexai.vision_models import Image
+              def load_image(row):
+                return Image(gcs_uri=row.image_gcs_uri)
+        error_handling:
+          output: "errors"
+
+    - type: MLTransform
+      name: GenerateImageEmbeddings
+      input: LoadVertexImages
+      config:
+        write_artifact_location: "{{ artifactLocation }}"
+        transforms:
+          - type: VertexAIImageEmbeddings
+            config:
+              model_name: "{{ embeddingModelName | default('multimodalembedding@001') }}"
+              columns: ["embedding"]
+              dimension: {{ dimension | default(512) }}
+              project: {{ gcpProject }}
+              location: "{{ gcpLocation | default('us-central1') }}"
+
+    - type: WriteToBigQuery
+      name: WriteToVectorCatalog
+      input: GenerateImageEmbeddings
+      config:
+        table: {{ table }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+        error_handling:
+          output: "errors"
+
+    - type: WriteToBigQuery
+      name: WriteMapToFieldsErrors
+      input: LoadVertexImages.errors
+      config:
+        table: {{ mapFieldsErrorTable }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+
+    - type: WriteToBigQuery
+      name: WriteBigQueryErrors
+      input: WriteToVectorCatalog.errors
+      config:
+        table: {{ bigqueryWriteErrorTable }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: false
