@@ -168,6 +168,7 @@ pipeline:
             callable: |
               def decode_payload(row) -> str:
                 return row.element.decode('utf-8', errors='replace') if isinstance(row.element, bytes) else str(row.element)
+            output_type: string
           error_message: msg
           stack_trace: stack
 
