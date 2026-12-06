@@ -4,8 +4,8 @@ Kafka to Iceberg Embeddings (YAML) template
 The Kafka to Iceberg Embeddings template is a streaming pipeline that reads JSON
 messages from Apache Kafka, generates text embeddings in real time using
 SentenceTransformerEmbeddings in MLTransform, and writes enriched records to an
-Apache Iceberg table while routing Kafka read and Iceberg write errors to
-dead-letter Iceberg tables.
+Apache Iceberg table while routing Kafka read errors to a dead-letter Iceberg
+table.
 
 
 
@@ -25,7 +25,6 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **catalogProperties**: A map of properties for setting up the Iceberg catalog. For example, `{"type": "hadoop", "warehouse": "gs://your-bucket/warehouse"}`.
 * **triggeringFrequencySeconds**: The frequency in seconds for producing snapshots in a streaming pipeline. For example, `60`.
 * **kafkaReadErrorTable**: Fully-qualified Iceberg table identifier (namespace.table) to receive records that failed parsing in ReadFromKafka. For example, `my_dataset.kafka_read_errors`.
-* **icebergErrorTable**: Fully-qualified Iceberg table identifier (namespace.table) to receive records that failed writing to the main Iceberg table. For example, `my_dataset.iceberg_write_errors`.
 
 ### Optional parameters
 
@@ -150,7 +149,6 @@ export CATALOG_NAME=<catalogName>
 export CATALOG_PROPERTIES=<catalogProperties>
 export TRIGGERING_FREQUENCY_SECONDS=<triggeringFrequencySeconds>
 export KAFKA_READ_ERROR_TABLE=<kafkaReadErrorTable>
-export ICEBERG_ERROR_TABLE=<icebergErrorTable>
 
 ### Optional
 export AUTO_OFFSET_RESET_CONFIG=earliest
@@ -206,7 +204,6 @@ gcloud dataflow flex-template run "kafka-to-iceberg-embeddings-yaml-job" \
   --parameters "equalityColumns=$EQUALITY_COLUMNS" \
   --parameters "triggeringFrequencySeconds=$TRIGGERING_FREQUENCY_SECONDS" \
   --parameters "kafkaReadErrorTable=$KAFKA_READ_ERROR_TABLE" \
-  --parameters "icebergErrorTable=$ICEBERG_ERROR_TABLE" \
   --parameters "sdfCheckpointAfterDuration=$SDF_CHECKPOINT_AFTER_DURATION" \
   --parameters "sdfCheckpointAfterOutputBytes=$SDF_CHECKPOINT_AFTER_OUTPUT_BYTES"
 ```
@@ -235,7 +232,6 @@ export CATALOG_NAME=<catalogName>
 export CATALOG_PROPERTIES=<catalogProperties>
 export TRIGGERING_FREQUENCY_SECONDS=<triggeringFrequencySeconds>
 export KAFKA_READ_ERROR_TABLE=<kafkaReadErrorTable>
-export ICEBERG_ERROR_TABLE=<icebergErrorTable>
 
 ### Optional
 export AUTO_OFFSET_RESET_CONFIG=earliest
@@ -267,7 +263,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="kafka-to-iceberg-embeddings-yaml-job" \
 -DtemplateName="Kafka_To_Iceberg_Embeddings_Yaml" \
--Dparameters="bootstrapServers=$BOOTSTRAP_SERVERS,topic=$TOPIC,autoOffsetResetConfig=$AUTO_OFFSET_RESET_CONFIG,confluentSchemaRegistrySubject=$CONFLUENT_SCHEMA_REGISTRY_SUBJECT,confluentSchemaRegistryUrl=$CONFLUENT_SCHEMA_REGISTRY_URL,consumerConfigUpdates=$CONSUMER_CONFIG_UPDATES,fileDescriptorPath=$FILE_DESCRIPTOR_PATH,format=$FORMAT,maxReadTimeSeconds=$MAX_READ_TIME_SECONDS,messageName=$MESSAGE_NAME,schema=$SCHEMA,artifactLocation=$ARTIFACT_LOCATION,textColumn=$TEXT_COLUMN,embeddingModelName=$EMBEDDING_MODEL_NAME,largeModel=$LARGE_MODEL,table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,only=$ONLY,partitionFields=$PARTITION_FIELDS,tableProperties=$TABLE_PROPERTIES,equalityColumns=$EQUALITY_COLUMNS,triggeringFrequencySeconds=$TRIGGERING_FREQUENCY_SECONDS,kafkaReadErrorTable=$KAFKA_READ_ERROR_TABLE,icebergErrorTable=$ICEBERG_ERROR_TABLE,sdfCheckpointAfterDuration=$SDF_CHECKPOINT_AFTER_DURATION,sdfCheckpointAfterOutputBytes=$SDF_CHECKPOINT_AFTER_OUTPUT_BYTES" \
+-Dparameters="bootstrapServers=$BOOTSTRAP_SERVERS,topic=$TOPIC,autoOffsetResetConfig=$AUTO_OFFSET_RESET_CONFIG,confluentSchemaRegistrySubject=$CONFLUENT_SCHEMA_REGISTRY_SUBJECT,confluentSchemaRegistryUrl=$CONFLUENT_SCHEMA_REGISTRY_URL,consumerConfigUpdates=$CONSUMER_CONFIG_UPDATES,fileDescriptorPath=$FILE_DESCRIPTOR_PATH,format=$FORMAT,maxReadTimeSeconds=$MAX_READ_TIME_SECONDS,messageName=$MESSAGE_NAME,schema=$SCHEMA,artifactLocation=$ARTIFACT_LOCATION,textColumn=$TEXT_COLUMN,embeddingModelName=$EMBEDDING_MODEL_NAME,largeModel=$LARGE_MODEL,table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,only=$ONLY,partitionFields=$PARTITION_FIELDS,tableProperties=$TABLE_PROPERTIES,equalityColumns=$EQUALITY_COLUMNS,triggeringFrequencySeconds=$TRIGGERING_FREQUENCY_SECONDS,kafkaReadErrorTable=$KAFKA_READ_ERROR_TABLE,sdfCheckpointAfterDuration=$SDF_CHECKPOINT_AFTER_DURATION,sdfCheckpointAfterOutputBytes=$SDF_CHECKPOINT_AFTER_OUTPUT_BYTES" \
 -f yaml
 ```
 
@@ -320,7 +316,6 @@ resource "google_dataflow_flex_template_job" "kafka_to_iceberg_embeddings_yaml" 
     catalogProperties = "<catalogProperties>"
     triggeringFrequencySeconds = "<triggeringFrequencySeconds>"
     kafkaReadErrorTable = "<kafkaReadErrorTable>"
-    icebergErrorTable = "<icebergErrorTable>"
     # autoOffsetResetConfig = "earliest"
     # confluentSchemaRegistrySubject = "<confluentSchemaRegistrySubject>"
     # confluentSchemaRegistryUrl = "<confluentSchemaRegistryUrl>"

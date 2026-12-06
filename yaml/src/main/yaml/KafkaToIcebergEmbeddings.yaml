@@ -7,8 +7,8 @@ template:
     The Kafka to Iceberg Embeddings template is a streaming pipeline that reads
     JSON messages from Apache Kafka, generates text embeddings in real time
     using SentenceTransformerEmbeddings in MLTransform, and writes enriched
-    records to an Apache Iceberg table while routing Kafka read and Iceberg
-    write errors to dead-letter Iceberg tables.
+    records to an Apache Iceberg table while routing Kafka read errors to a
+    dead-letter Iceberg table.
   flex_container_name: "pipeline-yaml"
   yamlTemplateFile: "KafkaToIcebergEmbeddings.yaml"
   filesToCopy: >
@@ -40,14 +40,6 @@ template:
         Fully-qualified Iceberg table identifier (namespace.table) to receive
         records that failed parsing in ReadFromKafka.
       example: "my_dataset.kafka_read_errors"
-      required: true
-      type: text
-    - name: "icebergErrorTable"
-      description: "Iceberg dead-letter table for Iceberg write errors."
-      help: >
-        Fully-qualified Iceberg table identifier (namespace.table) to receive
-        records that failed writing to the main Iceberg table.
-      example: "my_dataset.iceberg_write_errors"
       required: true
       type: text
     - name: "sdfCheckpointAfterDuration"
@@ -126,24 +118,12 @@ pipeline:
         partition_fields: {{ partitionFields }}
         table_properties: {{ tableProperties }}
         triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
-        error_handling:
-          output: "errors"
 
     - type: WriteToIceberg
       name: WriteReadKafkaErrors
       input: ReadFromKafka.errors
       config:
         table: {{ kafkaReadErrorTable }}
-        catalog_name: {{ catalogName }}
-        catalog_properties: {{ catalogProperties }}
-        config_properties: {{ configProperties }}
-        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
-
-    - type: WriteToIceberg
-      name: WriteToIceberg_errors
-      input: WriteEmbeddingsToIceberg.errors
-      config:
-        table: {{ icebergErrorTable }}
         catalog_name: {{ catalogName }}
         catalog_properties: {{ catalogProperties }}
         config_properties: {{ configProperties }}

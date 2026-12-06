@@ -66,7 +66,6 @@ public final class KafkaToIcebergEmbeddingsYamlIT extends TemplateTestBase {
       "kafka_iceberg_emb_" + UUID.randomUUID().toString().replace("-", "");
   private final String icebergTableIdentifier = namespace + ".embeddings_table";
   private final String kafkaErrorTableIdentifier = namespace + ".kafka_read_errors";
-  private final String icebergErrorTableIdentifier = namespace + ".iceberg_write_errors";
 
   private KafkaResourceManager kafkaResourceManager;
   private IcebergResourceManager icebergResourceManager;
@@ -119,8 +118,7 @@ public final class KafkaToIcebergEmbeddingsYamlIT extends TemplateTestBase {
             .addParameter("catalogName", CATALOG_NAME)
             .addParameter("catalogProperties", new JSONObject(getCatalogProperties()).toString())
             .addParameter("triggeringFrequencySeconds", "10")
-            .addParameter("kafkaReadErrorTable", kafkaErrorTableIdentifier)
-            .addParameter("icebergErrorTable", icebergErrorTableIdentifier);
+            .addParameter("kafkaReadErrorTable", kafkaErrorTableIdentifier);
 
     LaunchInfo info = launchTemplate(options);
     assertThatPipeline(info).isRunning();

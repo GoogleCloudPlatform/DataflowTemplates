@@ -27,7 +27,7 @@ import org.apache.beam.sdk.options.Validation;
     type = Template.TemplateType.YAML,
     displayName = "Kafka to Iceberg Embeddings (YAML)",
     description =
-        "The Kafka to Iceberg Embeddings template is a streaming pipeline that reads JSON messages from Apache Kafka, generates text embeddings in real time using SentenceTransformerEmbeddings in MLTransform, and writes enriched records to an Apache Iceberg table while routing Kafka read and Iceberg write errors to dead-letter Iceberg tables.",
+        "The Kafka to Iceberg Embeddings template is a streaming pipeline that reads JSON messages from Apache Kafka, generates text embeddings in real time using SentenceTransformerEmbeddings in MLTransform, and writes enriched records to an Apache Iceberg table while routing Kafka read errors to a dead-letter Iceberg table.",
     flexContainerName = "pipeline-yaml",
     yamlTemplateFile = "KafkaToIcebergEmbeddings.yaml",
     filesToCopy = {
@@ -325,17 +325,6 @@ public interface KafkaToIcebergEmbeddingsYaml {
 
   @TemplateParameter.Text(
       order = 28,
-      name = "icebergErrorTable",
-      optional = false,
-      description = "Iceberg dead-letter table for Iceberg write errors.",
-      helpText =
-          "Fully-qualified Iceberg table identifier (namespace.table) to receive records that failed writing to the main Iceberg table.",
-      example = "my_dataset.iceberg_write_errors")
-  @Validation.Required
-  String getIcebergErrorTable();
-
-  @TemplateParameter.Text(
-      order = 29,
       name = "sdfCheckpointAfterDuration",
       optional = true,
       description = "Dataflow Pipeline Option: Duration after which to checkpoint stateful DoFns.",
@@ -345,7 +334,7 @@ public interface KafkaToIcebergEmbeddingsYaml {
   String getSdfCheckpointAfterDuration();
 
   @TemplateParameter.Integer(
-      order = 30,
+      order = 29,
       name = "sdfCheckpointAfterOutputBytes",
       optional = true,
       description =
