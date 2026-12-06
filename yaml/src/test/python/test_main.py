@@ -5,15 +5,38 @@ import yaml
 from unittest.mock import MagicMock, call, patch, mock_open
 
 # Mock apache_beam modules before importing main
+mock_beam_yaml_main = MagicMock()
+
+
+def _fake_build_pipeline_yaml_from_argv(argv):
+    pipeline_yaml = ''
+    remaining = []
+    for arg in argv:
+        if arg.startswith('--yaml_pipeline='):
+            pipeline_yaml = arg.split('=', 1)[1]
+        else:
+            remaining.append(arg)
+    return MagicMock(), remaining, pipeline_yaml, pipeline_yaml
+
+
+mock_beam_yaml_main._build_pipeline_yaml_from_argv.side_effect = (
+    _fake_build_pipeline_yaml_from_argv
+)
+
 sys.modules['apache_beam'] = MagicMock()
 sys.modules['apache_beam.io'] = MagicMock()
 sys.modules['apache_beam.io.filesystems'] = MagicMock()
-sys.modules['apache_beam.yaml'] = MagicMock()
+sys.modules['apache_beam.yaml'] = MagicMock(main=mock_beam_yaml_main)
 sys.modules['apache_beam.yaml.cache_provider_artifacts'] = MagicMock()
-sys.modules['apache_beam.yaml.main'] = MagicMock()
+sys.modules['apache_beam.yaml.main'] = mock_beam_yaml_main
 
-# Add the src/main/python directory to sys.path to import main
+# Add yaml and shared yaml-template python directories to sys.path.
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../main/python')))
+sys.path.append(
+    os.path.abspath(
+        os.path.join(os.path.dirname(__file__), '../../../../python/src/main/python/yaml-template')
+    )
+)
 
 import main
 
@@ -178,6 +201,84 @@ class TestMain(unittest.TestCase):
         
         self.assertIn('sdf_checkpoint_after_duration=60s', final_yaml)
         self.assertIn('sdf_checkpoint_after_output_bytes=1024', final_yaml)
+
+    @patch('main._get_pipeline_yaml')
+    @patch('main.cache_provider_artifacts')
+    @patch('main.main')  # apache_beam.yaml.main
+    def test_run_injects_ml_requirements_file(self, mock_beam_main, mock_cache, mock_get_yaml):
+        yaml_content = """
+        pipeline:
+            type: composite
+            transforms:
+                - type: MLTransform
+                  name: GenerateEmbeddings
+                  config:
+                      write_artifact_location: gs://bucket/artifacts
+                      transforms:
+                          - type: SentenceTransformerEmbeddings
+                            config:
+                                model_name: all-MiniLM-L6-v2
+                                columns: ["embedding"]
+        options:
+            yaml_experimental_features: ['ML']
+        """
+        mock_get_yaml.return_value = yaml_content
+
+        main.run(['--runner=DataflowRunner'])
+
+        beam_run_args = mock_beam_main.run.call_args[1]['argv']
+        req_args = [arg for arg in beam_run_args if arg.startswith('--requirements_file=')]
+        self.assertEqual(len(req_args), 1)
+        req_path = req_args[0].split('=', 1)[1]
+        try:
+            with open(req_path, 'r', encoding='utf-8') as f:
+                self.assertEqual(f.read().splitlines(), ['sentence-transformers==5.0.0'])
+        finally:
+            if os.path.exists(req_path):
+                os.remove(req_path)
+
+    @patch('main._get_pipeline_yaml')
+    @patch('main.cache_provider_artifacts')
+    @patch('main.main')  # apache_beam.yaml.main
+    def test_run_respects_existing_requirements_file(
+        self, mock_beam_main, mock_cache, mock_get_yaml
+    ):
+        yaml_content = """
+        pipeline:
+            type: composite
+            transforms:
+                - type: MLTransform
+                  config:
+                      transforms:
+                          - type: SentenceTransformerEmbeddings
+                            config:
+                                model_name: all-MiniLM-L6-v2
+                                columns: ["embedding"]
+        options:
+            yaml_experimental_features: ['ML']
+        """
+        mock_get_yaml.return_value = yaml_content
+
+        main.run(['--requirements_file=/custom/requirements.txt'])
+
+        beam_run_args = mock_beam_main.run.call_args[1]['argv']
+        req_args = [arg for arg in beam_run_args if arg.startswith('--requirements_file=')]
+        self.assertEqual(req_args, ['--requirements_file=/custom/requirements.txt'])
+
+    @patch('main.ml_dependencies', None)
+    @patch('main._get_pipeline_yaml')
+    @patch('main.cache_provider_artifacts')
+    @patch('main.main')  # apache_beam.yaml.main
+    def test_run_skips_ml_requirements_when_module_unavailable(
+        self, mock_beam_main, mock_cache, mock_get_yaml
+    ):
+        mock_get_yaml.return_value = "pipeline:\n  type: chain\n"
+
+        main.run(['--runner=DataflowRunner'])
+
+        beam_run_args = mock_beam_main.run.call_args[1]['argv']
+        req_args = [arg for arg in beam_run_args if arg.startswith('--requirements_file=')]
+        self.assertEqual(req_args, [])
 
 if __name__ == '__main__':
     unittest.main()

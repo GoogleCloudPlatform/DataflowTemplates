@@ -171,6 +171,13 @@
       <resource>
         <directory>src/main/python</directory>
       </resource>
+      <!-- Reuse the single-source-of-truth ML dependency resolver from the generic YAML template. -->
+      <resource>
+        <directory>${project.basedir}/../python/src/main/python/yaml-template</directory>
+        <includes>
+          <include>ml_dependencies.py</include>
+        </includes>
+      </resource>
     </resources>
   </build>
 
