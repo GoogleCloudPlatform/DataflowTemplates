@@ -434,8 +434,19 @@ public abstract class AbstractPipelineLauncher implements PipelineLauncher {
   }
 
   /** Thrown when a job reaches the failed state before it becomes active. */
-  public static final class JobFailedBeforeLaunchException extends RuntimeException {
+  public static class JobFailedBeforeLaunchException extends RuntimeException {
     public JobFailedBeforeLaunchException(String message) {
+      super(message);
+    }
+  }
+
+  /**
+   * Thrown when a job failed before launch because the launcher VM hit a zonal stockout, and
+   * launching again did not help. The launch was already retried, so the test should not be re-run
+   * for this failure.
+   */
+  public static final class LauncherVmStockoutException extends JobFailedBeforeLaunchException {
+    public LauncherVmStockoutException(String message) {
       super(message);
     }
   }

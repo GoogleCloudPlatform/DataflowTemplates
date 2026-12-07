@@ -44,11 +44,12 @@ public final class FlexTemplateClient extends AbstractPipelineLauncher {
 
   /**
    * System property for how many times a launch is repeated when the job fails because the launcher
-   * VM could not be created due to a zonal stockout. Set to 0 to disable.
+   * VM could not be created due to a zonal stockout. Set to 0 to disable, for example where failed
+   * tests are already re-run as a whole.
    */
   static final String LAUNCHER_STOCKOUT_RETRIES_PROPERTY = "launcherStockoutRetries";
 
-  private static final int DEFAULT_LAUNCHER_STOCKOUT_RETRIES = 1;
+  private static final int DEFAULT_LAUNCHER_STOCKOUT_RETRIES = 3;
   private static final Duration DEFAULT_LAUNCHER_STOCKOUT_RETRY_DELAY = Duration.ofMinutes(2);
   private static final Duration DEFAULT_STOCKOUT_MESSAGE_CHECK_DELAY = Duration.ofSeconds(5);
 
@@ -75,6 +76,10 @@ public final class FlexTemplateClient extends AbstractPipelineLauncher {
 
   public static Builder builder(Credentials credentials) {
     return new Builder(credentials);
+  }
+
+  int launcherStockoutRetries() {
+    return launcherStockoutRetries;
   }
 
   /** Overrides the launcher stockout retry settings, so tests do not have to wait. */
@@ -131,10 +136,17 @@ public final class FlexTemplateClient extends AbstractPipelineLauncher {
         // Launch again only if the launcher VM was never created because the zone was out of
         // capacity. Every other launch failure (template errors, bad parameters, unreachable
         // sources) is reported as is.
-        if (stockoutRetries >= launcherStockoutRetries
+        if (launcherStockoutRetries <= 0
             || !failedOnLauncherVmStockout(
                 project, region, job.getId(), stockoutMessageCheckDelay)) {
           throw e;
+        }
+        if (stockoutRetries >= launcherStockoutRetries) {
+          // A distinct type, so that a test re-run mechanism does not retry this again.
+          throw new LauncherVmStockoutException(
+              String.format(
+                  "%s The launcher VM hit a zonal stockout on all %d launch attempts.",
+                  e.getMessage(), stockoutRetries + 1));
         }
         stockoutRetries++;
         LOG.warn(

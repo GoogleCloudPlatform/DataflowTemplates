@@ -72,6 +72,7 @@ func main() {
 		flags.BaseContainerImage(),
 		flags.BasePythonContainerImage(),
 		flags.RetryFailures(),
+		flags.LauncherStockoutRetries(),
 		flags.StaticOracleHost(),
 		flags.StaticOracleSysPassword(),
 		flags.CloudProxyHost(),

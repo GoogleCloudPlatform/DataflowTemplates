@@ -22,13 +22,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.LauncherVmStockoutException;
 import org.junit.runners.model.MultipleFailureException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Classifies a test failure as genuine (the test itself detected a problem, or a programming error)
- * or transient (e.g. infrastructure errors). Genuine failures should not be retried.
+ * or transient (e.g. infrastructure errors). Genuine failures should not be retried. A failure that
+ * was already retried at a lower level (a launcher VM stockout) is also treated as genuine, so it
+ * is not retried twice.
  *
  * <p>Order of checks:
  *
@@ -59,7 +62,10 @@ public final class TransientFailureClassifier {
           IllegalArgumentException.class,
           IllegalStateException.class,
           ClassCastException.class,
-          NoClassDefFoundError.class);
+          NoClassDefFoundError.class,
+          // Not a test bug, but the launcher already retried the launch (see FlexTemplateClient),
+          // so the test is not re-run on top of that.
+          LauncherVmStockoutException.class);
 
   /**
    * Known transient/infrastructure error messages. Matching any of these means: retry. Only errors

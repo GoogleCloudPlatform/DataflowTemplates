@@ -58,6 +58,7 @@ import org.apache.beam.it.common.PipelineLauncher.JobState;
 import org.apache.beam.it.common.PipelineLauncher.LaunchConfig;
 import org.apache.beam.it.common.PipelineLauncher.LaunchInfo;
 import org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.JobFailedBeforeLaunchException;
+import org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.LauncherVmStockoutException;
 import org.apache.beam.sdk.util.ReleaseInfo;
 import org.junit.Rule;
 import org.junit.Test;
@@ -231,7 +232,7 @@ public final class FlexTemplateClientTest {
     mockJobState(JOB_ID, JobState.RUNNING);
     mockErrorMessages(RESULT_FILE_MISSING_MESSAGE, LAUNCHER_STOCKOUT_MESSAGE);
 
-    LaunchInfo actual = newClientWithRetries(1).launch(PROJECT, REGION, launchConfig());
+    LaunchInfo actual = newClientWithRetries(3).launch(PROJECT, REGION, launchConfig());
 
     verify(launch, times(2)).execute();
     assertThat(actual.jobId()).isEqualTo(JOB_ID);
@@ -246,7 +247,7 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(3).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
@@ -264,7 +265,7 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(3).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
@@ -278,7 +279,7 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(3).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
@@ -296,23 +297,44 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(3).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
 
   @Test
-  public void testLaunchRetriesStockoutOnlyOnce() throws IOException {
-    Launch launch = mockLaunchReturning(FAILED_JOB_ID, FAILED_JOB_ID, JOB_ID);
+  public void testLaunchStopsAfterMaxStockoutRetries() throws IOException {
+    Launch launch =
+        mockLaunchReturning(FAILED_JOB_ID, FAILED_JOB_ID, FAILED_JOB_ID, FAILED_JOB_ID, JOB_ID);
     mockJobState(FAILED_JOB_ID, JobState.FAILED);
     mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
 
-    assertThrows(
-        JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
+    LauncherVmStockoutException thrown =
+        assertThrows(
+            LauncherVmStockoutException.class,
+            () -> newClientWithRetries(3).launch(PROJECT, REGION, launchConfig()));
 
-    // The first launch plus 1 retry.
-    verify(launch, times(2)).execute();
+    // The first launch plus 3 retries.
+    verify(launch, times(4)).execute();
+    assertThat(thrown).hasMessageThat().contains("The job failed before launch!");
+    assertThat(thrown).hasMessageThat().contains("all 4 launch attempts");
+  }
+
+  @Test
+  public void testDefaultIsThreeStockoutRetries() throws IOException {
+    Launch launch =
+        mockLaunchReturning(FAILED_JOB_ID, FAILED_JOB_ID, FAILED_JOB_ID, FAILED_JOB_ID, JOB_ID);
+    mockJobState(FAILED_JOB_ID, JobState.FAILED);
+    mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
+    FlexTemplateClient flexClient = FlexTemplateClient.withDataflowClient(client);
+    flexClient.withLauncherStockoutRetry(
+        flexClient.launcherStockoutRetries(), Duration.ZERO, Duration.ZERO);
+
+    assertThrows(
+        LauncherVmStockoutException.class,
+        () -> flexClient.launch(PROJECT, REGION, launchConfig()));
+
+    verify(launch, times(4)).execute();
   }
 
   @Test
@@ -321,9 +343,13 @@ public final class FlexTemplateClientTest {
     mockJobState(FAILED_JOB_ID, JobState.FAILED);
     mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
 
-    assertThrows(
-        JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(0).launch(PROJECT, REGION, launchConfig()));
+    JobFailedBeforeLaunchException thrown =
+        assertThrows(
+            JobFailedBeforeLaunchException.class,
+            () -> newClientWithRetries(0).launch(PROJECT, REGION, launchConfig()));
+
+    // Left to the caller's own re-run, so it is not marked as an exhausted stockout.
+    assertThat(thrown).isNotInstanceOf(LauncherVmStockoutException.class);
 
     verify(launch, times(1)).execute();
   }

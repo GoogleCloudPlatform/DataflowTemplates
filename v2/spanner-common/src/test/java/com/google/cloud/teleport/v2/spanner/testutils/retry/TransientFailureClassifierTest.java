@@ -20,6 +20,8 @@ import static com.google.common.truth.Truth.assertThat;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
+import org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.JobFailedBeforeLaunchException;
+import org.apache.beam.it.gcp.dataflow.AbstractPipelineLauncher.LauncherVmStockoutException;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -122,6 +124,28 @@ public class TransientFailureClassifierTest {
             TransientFailureClassifier.matchingRetryablePattern(
                 new RuntimeException("The connection attempt failed.")))
         .isNotNull();
+  }
+
+  @Test
+  public void launcherStockoutAfterLaunchRetries_isNotRerun() {
+    // FlexTemplateClient already launched again; the test must not be re-run on top of that.
+    assertThat(
+            TransientFailureClassifier.isGenuine(
+                new LauncherVmStockoutException("The job failed before launch!")))
+        .isTrue();
+    assertThat(
+            TransientFailureClassifier.isGenuine(
+                new RuntimeException(
+                    "setup failed", new LauncherVmStockoutException("failed before launch"))))
+        .isTrue();
+  }
+
+  @Test
+  public void otherLaunchFailures_areStillRerun() {
+    assertThat(
+            TransientFailureClassifier.isGenuine(
+                new JobFailedBeforeLaunchException("The job failed before launch!")))
+        .isFalse();
   }
 
   @Test

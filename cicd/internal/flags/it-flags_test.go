@@ -48,3 +48,39 @@ func TestSpecPathPrefix(t *testing.T) {
 		})
 	}
 }
+
+func TestLauncherStockoutRetries(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "no_test_reruns",
+			input:    "0",
+			expected: "",
+		},
+		{
+			name:     "unset",
+			input:    "",
+			expected: "",
+		},
+		{
+			name:     "test_reruns",
+			input:    "3",
+			expected: "-DlauncherStockoutRetries=0",
+		},
+	}
+
+	orig := dRetryFailures
+	t.Cleanup(func() { dRetryFailures = orig })
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dRetryFailures = tc.input
+			if got := LauncherStockoutRetries(); got != tc.expected {
+				t.Errorf("LauncherStockoutRetries() = %q, want %q", got, tc.expected)
+			}
+		})
+	}
+}

@@ -154,6 +154,16 @@ func RetryFailures() string {
 	return "-Dsurefire.rerunFailingTestsCount=" + dRetryFailures
 }
 
+// LauncherStockoutRetries turns off the launcher VM stockout retry of the test framework (see
+// FlexTemplateClient) when failed tests are re-run as a whole (--it-retry-failures), so a stockout
+// is not retried by both.
+func LauncherStockoutRetries() string {
+	if dRetryFailures != "" && dRetryFailures != "0" {
+		return "-DlauncherStockoutRetries=0"
+	}
+	return ""
+}
+
 func CloudProxyHost() string {
 	return "-DcloudProxyHost=" + dCloudProxyHost
 }
