@@ -49,6 +49,9 @@ pipeline:
           _change_type:
             expression: "'INSERT'"
             output_type: string
+          _commit_snapshot_sequence_number:
+            expression: "0"
+            output_type: integer
         append: true
 
     - type: WriteToIceberg
