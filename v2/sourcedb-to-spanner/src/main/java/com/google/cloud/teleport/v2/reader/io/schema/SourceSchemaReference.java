@@ -18,6 +18,7 @@ package com.google.cloud.teleport.v2.reader.io.schema;
 import com.google.auto.value.AutoOneOf;
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.source.cassandra.reader.io.cassandra.schema.CassandraSchemaReference;
+import com.google.cloud.teleport.v2.source.neptune.NeptuneSchemaReference;
 import java.io.Serializable;
 
 /**
@@ -38,7 +39,8 @@ public abstract class SourceSchemaReference implements Serializable {
 
   public enum Kind {
     JDBC,
-    CASSANDRA
+    CASSANDRA,
+    NEPTUNE
   };
 
   public abstract Kind getKind();
@@ -47,6 +49,8 @@ public abstract class SourceSchemaReference implements Serializable {
 
   public abstract CassandraSchemaReference cassandra();
 
+  public abstract NeptuneSchemaReference neptune();
+
   public static SourceSchemaReference ofJdbc(JdbcSchemaReference jdbcSchemaReference) {
     return AutoOneOf_SourceSchemaReference.jdbc(jdbcSchemaReference);
   }
@@ -54,6 +58,10 @@ public abstract class SourceSchemaReference implements Serializable {
   public static SourceSchemaReference ofCassandra(
       CassandraSchemaReference cassandraSchemaReference) {
     return AutoOneOf_SourceSchemaReference.cassandra(cassandraSchemaReference);
+  }
+
+  public static SourceSchemaReference ofNeptune(NeptuneSchemaReference neptuneSchemaReference) {
+    return AutoOneOf_SourceSchemaReference.neptune(neptuneSchemaReference);
   }
 
   /**
@@ -67,6 +75,8 @@ public abstract class SourceSchemaReference implements Serializable {
         return this.jdbc().getName();
       case CASSANDRA:
         return this.cassandra().getName();
+      case NEPTUNE:
+        return this.neptune().getName();
       default:
         throw new IllegalStateException("name not implemented for kind " + this.getKind());
     }

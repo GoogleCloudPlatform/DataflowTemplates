@@ -23,6 +23,7 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.SQLDialect;
 import com.google.cloud.teleport.v2.source.cassandra.CassandraSrcToSpSourceConnector;
 import com.google.cloud.teleport.v2.source.jdbc.AbstractJdbcSrcToSpSourceConnector;
 import com.google.cloud.teleport.v2.source.mysql.MySqlSrcToSpSourceConnector;
+import com.google.cloud.teleport.v2.source.neptune.NeptuneSrcToSpSourceConnector;
 import com.google.cloud.teleport.v2.source.postgres.PostgresSrcToSpSourceConnector;
 import com.google.cloud.teleport.v2.source.sqlserver.SqlServerSrcToSpSourceConnector;
 import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
@@ -100,6 +101,16 @@ public class SourceConnectorFactoryTest {
     ISrcToSpSourceConnector connector = SourceConnectorFactory.getSourceConnectorByDialect(options);
 
     assertThat(connector).isInstanceOf(SqlServerSrcToSpSourceConnector.class);
+  }
+
+  @Test
+  public void testGetSourceConnectorByDialect_optionsNeptune() {
+    SourceDbToSpannerOptions options = PipelineOptionsFactory.as(SourceDbToSpannerOptions.class);
+    options.setSourceDbDialect(SourceDbToSpannerOptions.NEPTUNE_SOURCE_DIALECT);
+
+    ISrcToSpSourceConnector connector = SourceConnectorFactory.getSourceConnectorByDialect(options);
+
+    assertThat(connector).isInstanceOf(NeptuneSrcToSpSourceConnector.class);
   }
 
   @Test
@@ -209,6 +220,13 @@ public class SourceConnectorFactoryTest {
     ISrcToSpSourceConnector connector =
         SourceConnectorFactory.getSourceConnectorBySourceType(Constants.SQLSERVER_SOURCE_TYPE);
     assertThat(connector).isInstanceOf(SqlServerSrcToSpSourceConnector.class);
+  }
+
+  @Test
+  public void testGetSourceConnectorBySourceType_neptune() {
+    ISrcToSpSourceConnector connector =
+        SourceConnectorFactory.getSourceConnectorBySourceType(Constants.NEPTUNE_SOURCE_TYPE);
+    assertThat(connector).isInstanceOf(NeptuneSrcToSpSourceConnector.class);
   }
 
   @Test

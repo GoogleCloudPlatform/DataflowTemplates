@@ -17,12 +17,14 @@ package com.google.cloud.teleport.v2.reader.io.datasource;
 
 import com.google.auto.value.AutoOneOf;
 import com.google.cloud.teleport.v2.source.cassandra.reader.io.cassandra.iowrapper.CassandraDataSource;
+import com.google.cloud.teleport.v2.source.neptune.NeptuneDataSource;
 
 @AutoOneOf(DataSource.Kind.class)
 public abstract class DataSource {
   public enum Kind {
     JDBC,
-    CASSANDRA
+    CASSANDRA,
+    NEPTUNE
   };
 
   public abstract Kind getKind();
@@ -31,11 +33,17 @@ public abstract class DataSource {
 
   public abstract CassandraDataSource cassandra();
 
+  public abstract NeptuneDataSource neptune();
+
   public static DataSource ofJdbc(javax.sql.DataSource dataSource) {
     return AutoOneOf_DataSource.jdbc(dataSource);
   }
 
   public static DataSource ofCassandra(CassandraDataSource dataSource) {
     return AutoOneOf_DataSource.cassandra(dataSource);
+  }
+
+  public static DataSource ofNeptune(NeptuneDataSource dataSource) {
+    return AutoOneOf_DataSource.neptune(dataSource);
   }
 }

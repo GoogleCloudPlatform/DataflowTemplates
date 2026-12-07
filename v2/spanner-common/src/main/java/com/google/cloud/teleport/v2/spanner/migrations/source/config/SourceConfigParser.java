@@ -92,6 +92,22 @@ public class SourceConfigParser {
         String astraFileContent = FileLoader.readConfigFilePath(sourceConfigFilePath);
         Map<String, Object> astraConfigMap = parseConfigToConfigMap(astraFileContent);
         return mapper.convertValue(astraConfigMap, AstraConnectionConfig.class);
+      case NEPTUNE:
+        String neptuneFileContent = FileLoader.readConfigFilePath(sourceConfigFilePath);
+        Map<String, Object> neptuneConfigMap = parseConfigToConfigMap(neptuneFileContent);
+        NeptuneConnectionConfig neptuneConfig =
+            mapper.convertValue(neptuneConfigMap, NeptuneConnectionConfig.class);
+        if (resolveSecrets
+            && neptuneConfig.getSecretManagerUri() != null
+            && !neptuneConfig.getSecretManagerUri().isEmpty()) {
+          String resolvedSecret =
+              secretManagerAccessor.resolvePassword(
+                  neptuneConfig.getSecretManagerUri(),
+                  neptuneConfig.getGraphName(),
+                  neptuneConfig.getAwsSecretAccessKey());
+          neptuneConfig.setAwsSecretAccessKey(resolvedSecret);
+        }
+        return neptuneConfig;
       case ORACLE:
       case MYSQL:
       case PG:
