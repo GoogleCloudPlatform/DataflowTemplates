@@ -152,7 +152,6 @@ public class Neo4jConnection implements AutoCloseable, Serializable {
         dropSchema();
       } catch (Exception fallbackEx) {
         fallbackEx.addSuppressed(ex);
-        LOG.error("Fallback database reset failed", fallbackEx);
         throw new RuntimeException("Fallback database reset failed", fallbackEx);
       }
     }
