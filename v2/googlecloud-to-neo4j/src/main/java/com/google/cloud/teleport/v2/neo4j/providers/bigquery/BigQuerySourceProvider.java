@@ -22,6 +22,8 @@ import com.google.cloud.teleport.v2.neo4j.model.helpers.TargetQuerySpec;
 import com.google.cloud.teleport.v2.neo4j.model.job.OverlayTokens;
 import com.google.cloud.teleport.v2.neo4j.model.sources.BigQuerySource;
 import com.google.cloud.teleport.v2.neo4j.providers.SourceProvider;
+import com.google.cloud.teleport.v2.neo4j.transforms.Aggregation;
+import com.google.cloud.teleport.v2.neo4j.transforms.SourceTransformations;
 import com.google.cloud.teleport.v2.neo4j.utils.ModelUtils;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -32,6 +34,7 @@ import org.apache.beam.sdk.values.PBegin;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.Row;
 import org.apache.commons.lang3.StringUtils;
+import org.neo4j.importer.v1.pipeline.EntityTargetStep;
 import org.neo4j.importer.v1.pipeline.TargetStep;
 import org.neo4j.importer.v1.targets.PropertyMapping;
 
@@ -104,10 +107,33 @@ public class BigQuerySourceProvider implements SourceProvider {
         .build();
   }
 
+  /**
+   * Returns the fields that are available from the base source query.
+   *
+   * <p>Without launcher-side metadata, the best known approximation is the target's property source
+   * fields. Aggregation outputs are not columns of the base query though: they only exist as
+   * aliases in the generated SQL, so they must be excluded from the grouping columns.
+   */
   private static Set<String> targetSourceFields(TargetStep step) {
+    var aggregatedFields = aggregatedFieldNames(step);
     return ModelUtils.getAllPropertyMappings(step).stream()
         .map(PropertyMapping::getSourceField)
         .filter(StringUtils::isNotEmpty)
+        .filter(field -> !aggregatedFields.contains(field))
         .collect(Collectors.toSet());
+  }
+
+  private static Set<String> aggregatedFieldNames(TargetStep step) {
+    if (!(step instanceof EntityTargetStep entityStep)) {
+      return Set.of();
+    }
+    return entityStep
+        .extension(SourceTransformations.class)
+        .map(
+            transformations ->
+                transformations.aggregations().stream()
+                    .map(Aggregation::fieldName)
+                    .collect(Collectors.toSet()))
+        .orElseGet(Set::of);
   }
 }
