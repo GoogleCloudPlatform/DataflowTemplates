@@ -98,7 +98,7 @@
          libraries-bom does not manage io.opentelemetry itself, so without this the SDK
          version is decided by nearest-wins and can be dragged backwards. -->
     <opentelemetry.version>1.62.0</opentelemetry.version>
-    <parquet.version>1.17.0</parquet.version>
+    <parquet.version>1.18.2</parquet.version>
     <protobuf.version>4.36.2</protobuf.version>
     <protoc.version>4.29.4</protoc.version>
     <re2j.version>1.8</re2j.version>
