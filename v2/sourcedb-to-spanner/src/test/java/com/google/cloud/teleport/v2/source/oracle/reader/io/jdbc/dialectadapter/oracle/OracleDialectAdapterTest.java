@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.source.oracle.reader.io.jdbc.dialectadapter.oracle;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
@@ -72,15 +73,9 @@ public class OracleDialectAdapterTest {
     when(mockMetaData.getColumns(null, "TESTUSER", table, colName)).thenReturn(mockColResultSet);
     when(mockColResultSet.next()).thenReturn(true);
     when(mockColResultSet.getString("TYPE_NAME")).thenReturn(typeName);
-    if (typeName.toUpperCase().contains("CHAR") || typeName.toUpperCase().contains("CLOB")) {
-      when(mockColResultSet.getInt("COLUMN_SIZE")).thenReturn(columnSize);
-    } else if ((typeName.toUpperCase().contains("INT")
-            && !typeName.toUpperCase().contains("INTERVAL"))
-        || typeName.toUpperCase().contains("NUM")
-        || typeName.toUpperCase().contains("DEC")) {
-      when(mockColResultSet.getInt("DECIMAL_DIGITS")).thenReturn(decimalDigits);
-      when(mockColResultSet.wasNull()).thenReturn(decimalDigitsWasNull);
-    }
+    lenient().when(mockColResultSet.getInt("COLUMN_SIZE")).thenReturn(columnSize);
+    lenient().when(mockColResultSet.getInt("DECIMAL_DIGITS")).thenReturn(decimalDigits);
+    lenient().when(mockColResultSet.wasNull()).thenReturn(decimalDigitsWasNull);
   }
 
   @Test
@@ -158,9 +153,19 @@ public class OracleDialectAdapterTest {
         adapter.discoverTableIndexes(
             mockDataSource, sourceSchemaReference, ImmutableList.of("ITEMS_DECIMAL"));
 
-    SourceColumnIndexInfo info = indexes.get("ITEMS_DECIMAL").get(0);
-    assertThat(info.indexType()).isEqualTo(IndexType.DECIMAL);
-    assertThat(info.numericScale()).isEqualTo(4);
+    SourceColumnIndexInfo decInfo = indexes.get("ITEMS_DECIMAL").get(0);
+    assertThat(decInfo.indexType()).isEqualTo(IndexType.DECIMAL);
+    assertThat(decInfo.numericScale()).isEqualTo(4);
+
+    stubSinglePkColumn("ITEMS_INT", "ID", "INTEGER", 38, 0, false);
+
+    ImmutableMap<String, ImmutableList<SourceColumnIndexInfo>> intIndexes =
+        adapter.discoverTableIndexes(
+            mockDataSource, sourceSchemaReference, ImmutableList.of("ITEMS_INT"));
+
+    SourceColumnIndexInfo intInfo = intIndexes.get("ITEMS_INT").get(0);
+    assertThat(intInfo.indexType()).isEqualTo(IndexType.DECIMAL);
+    assertThat(intInfo.numericScale()).isEqualTo(0);
   }
 
   @Test
@@ -188,5 +193,16 @@ public class OracleDialectAdapterTest {
     assertThat(strInfo.indexType()).isEqualTo(IndexType.STRING);
     assertThat(strInfo.stringMaxLength()).isEqualTo(64);
     assertThat(strInfo.numericScale()).isNull();
+
+    stubSinglePkColumn("ITEMS_TS", "ID", "TIMESTAMP(6)", 11, 6, false);
+
+    ImmutableMap<String, ImmutableList<SourceColumnIndexInfo>> tsIndexes =
+        adapter.discoverTableIndexes(
+            mockDataSource, sourceSchemaReference, ImmutableList.of("ITEMS_TS"));
+
+    SourceColumnIndexInfo tsInfo = tsIndexes.get("ITEMS_TS").get(0);
+    assertThat(tsInfo.indexType()).isEqualTo(IndexType.TIME_STAMP);
+    assertThat(tsInfo.columnTypeName()).isEqualTo("TIMESTAMP");
+    assertThat(tsInfo.numericScale()).isNull();
   }
 }

@@ -227,7 +227,7 @@ public class BoundarySplitterFactoryTest {
                 new BigDecimal("-1.25"), new BigDecimal("99999999.99"), colScale0, null, null))
         .isEqualTo(new BigDecimal("49999999.37"));
 
-    // Negative-scale Oracle NUMBER(5,-2) with values returned at scale 0 or -2
+    // Negative-scale Oracle NUMBER(5,-2) preserves scale -2 even when JDBC returns scale-0 ints
     PartitionColumn colNegScale =
         PartitionColumn.builder()
             .setColumnTypeName("NUMBER")
@@ -238,11 +238,25 @@ public class BoundarySplitterFactoryTest {
     assertThat(
             splitter.getSplitPoint(
                 new BigDecimal("100"), new BigDecimal("500"), colNegScale, null, null))
-        .isEqualTo(new BigDecimal("300"));
+        .isEqualTo(new BigDecimal("3E+2"));
     assertThat(
             splitter.getSplitPoint(
                 new BigDecimal("1E+2"), new BigDecimal("5E+2"), colNegScale, null, null))
         .isEqualTo(new BigDecimal("3E+2"));
+    // Adjacent keys in NUMBER(5,-2) split back to start so Boundary.isSplittable() returns false
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("100"), new BigDecimal("200"), colNegScale, null, null))
+        .isEqualTo(new BigDecimal("1E+2"));
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("0"), new BigDecimal("100"), colNegScale, null, null))
+        .isEqualTo(new BigDecimal("0E+2"));
+    // Finer non-zero digits still widen scale without ArithmeticException
+    assertThat(
+            splitter.getSplitPoint(
+                new BigDecimal("100"), new BigDecimal("250"), colNegScale, null, null))
+        .isEqualTo(new BigDecimal("17E+1"));
   }
 
   @Test

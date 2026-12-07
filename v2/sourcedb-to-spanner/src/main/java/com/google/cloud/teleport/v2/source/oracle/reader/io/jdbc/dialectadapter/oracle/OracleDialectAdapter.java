@@ -276,7 +276,7 @@ public class OracleDialectAdapter implements DialectAdapter {
             SourceColumnIndexInfo.IndexType type = SourceColumnIndexInfo.IndexType.OTHER;
             String columnTypeName = "";
             int stringMaxLength = 0;
-            Integer numericScale = null;
+            int numericScale = 0;
             try (ResultSet crs = metaData.getColumns(null, schemaPattern, table, colName)) {
               if (crs.next()) {
                 String typeName = crs.getString("TYPE_NAME");
@@ -314,7 +314,7 @@ public class OracleDialectAdapter implements DialectAdapter {
                     .setColumnTypeName(columnTypeName);
 
             if (type == SourceColumnIndexInfo.IndexType.DECIMAL) {
-              infoBuilder.setNumericScale(numericScale != null ? numericScale : 0);
+              infoBuilder.setNumericScale(numericScale);
             }
 
             if (type == SourceColumnIndexInfo.IndexType.STRING) {

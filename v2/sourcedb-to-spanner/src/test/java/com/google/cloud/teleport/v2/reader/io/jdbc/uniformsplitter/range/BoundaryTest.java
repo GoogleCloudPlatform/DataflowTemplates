@@ -334,6 +334,15 @@ public class BoundaryTest {
     assertThat(decimalBoundary.isSplittable(null)).isFalse();
     assertThat(decimalBoundary.toBuilder().setEnd(new BigDecimal("0")).build().isSplittable(null))
         .isFalse();
+    // Adjacent negative-scale keys (e.g. Oracle NUMBER(5,-2) returned at scale 0) are not
+    // splittable
+    Boundary<BigDecimal> negScaleAdjacent =
+        decimalBoundary.toBuilder()
+            .setNumericScale(-2)
+            .setStart(new BigDecimal("100"))
+            .setEnd(new BigDecimal("200"))
+            .build();
+    assertThat(negScaleAdjacent.isSplittable(null)).isFalse();
 
     // BigDecimal merge across differing trailing-zero scales
     Boundary<BigDecimal> leftDecimal =
