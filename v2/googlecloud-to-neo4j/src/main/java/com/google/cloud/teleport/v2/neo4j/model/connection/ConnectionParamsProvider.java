@@ -20,9 +20,12 @@ import com.google.cloud.teleport.v2.neo4j.model.Json;
 import com.google.cloud.teleport.v2.neo4j.utils.FileSystemUtils;
 import com.google.cloud.teleport.v2.neo4j.utils.SerializableSupplier;
 import com.google.cloud.teleport.v2.utils.SecretManagerUtils;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import java.io.Serial;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import java.util.concurrent.ExecutionException;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -39,8 +42,17 @@ public class ConnectionParamsProvider implements SerializableSupplier<Connection
 
   // Workers are short-lived and may host many DoFn instances; sharing the resolved settings avoids
   // a Secret Manager or GCS call per DoFn. Nothing is serialized: this cache lives in the worker
-  // JVM only.
-  private static final Map<String, ConnectionParams> CACHE = new ConcurrentHashMap<>();
+  // JVM only. The size bound keeps memory in check and the write expiry lets rotated secrets and
+  // updated GCS files be picked up without restarting the pipeline.
+  private static final long CACHE_MAX_SIZE = 100L;
+
+  private static final Duration CACHE_EXPIRY_HOURS = Duration.of(1, ChronoUnit.HOURS);
+
+  private static final Cache<String, ConnectionParams> CACHE =
+      CacheBuilder.newBuilder()
+          .maximumSize(CACHE_MAX_SIZE)
+          .expireAfterWrite(CACHE_EXPIRY_HOURS)
+          .build();
 
   private final String secretId;
 
@@ -53,7 +65,18 @@ public class ConnectionParamsProvider implements SerializableSupplier<Connection
 
   @Override
   public ConnectionParams get() {
-    return CACHE.computeIfAbsent(cacheKey(), key -> resolve());
+    try {
+      return CACHE.get(cacheKey(), this::resolve);
+    } catch (ExecutionException e) {
+      Throwable cause = e.getCause();
+      if (cause instanceof RuntimeException) {
+        throw (RuntimeException) cause;
+      }
+      if (cause instanceof Error) {
+        throw (Error) cause;
+      }
+      throw new RuntimeException(cause);
+    }
   }
 
   private String cacheKey() {
