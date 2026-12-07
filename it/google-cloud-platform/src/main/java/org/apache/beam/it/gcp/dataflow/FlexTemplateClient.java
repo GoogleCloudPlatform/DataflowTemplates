@@ -48,7 +48,7 @@ public final class FlexTemplateClient extends AbstractPipelineLauncher {
    */
   static final String LAUNCHER_STOCKOUT_RETRIES_PROPERTY = "launcherStockoutRetries";
 
-  private static final int DEFAULT_LAUNCHER_STOCKOUT_RETRIES = 2;
+  private static final int DEFAULT_LAUNCHER_STOCKOUT_RETRIES = 1;
   private static final Duration DEFAULT_LAUNCHER_STOCKOUT_RETRY_DELAY = Duration.ofMinutes(2);
   private static final Duration DEFAULT_STOCKOUT_MESSAGE_CHECK_DELAY = Duration.ofSeconds(5);
 

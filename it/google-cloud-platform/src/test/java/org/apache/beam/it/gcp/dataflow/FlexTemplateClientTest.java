@@ -85,14 +85,31 @@ public final class FlexTemplateClientTest {
   private static final String SPEC_PATH = "gs://test-bucket/test-dir/test-spec.json";
 
   private static final String FAILED_JOB_ID = "failed-job-id";
+  // Error messages of real failed jobs, as returned by the Dataflow messages API, with the project
+  // and service account replaced.
   private static final String LAUNCHER_STOCKOUT_MESSAGE =
-      "Failed to start the launcher VM, launcher-123, because the zone has insufficient resources"
-          + " to create the requested machine type. Details: Unknown error in operation"
-          + " 'operation-1': [ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS] 'The zone"
-          + " 'projects/test-project/zones/us-east1-c' does not have enough resources available"
-          + " to fulfill the request.'";
+      "Failed to start the launcher VM, launcher-2026111011234416670086038381075998, because the"
+          + " zone has insufficient resources to create the requested machine type. To resolve,"
+          + " specify a different launcher machine type. For more details, see"
+          + " https://docs.cloud.google.com/dataflow/docs/guides/troubleshoot-templates#launcher-resource-exhaustion.\n"
+          + "Details: Unknown error in operation"
+          + " 'operation-1794339356075-65ff12fece49a-a2b7613f-1305c800':"
+          + " [ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS] 'The zone"
+          + " 'projects/test-project/zones/us-central1-c' does not have enough resources available"
+          + " to fulfill the request.  '(resource type:compute)'.'.";
   private static final String LAUNCHER_TIMEOUT_MESSAGE =
-      "Timeout in polling result file: gs://bucket/staging/template_launches/job/operation_result.";
+      "Timeout in polling result file:"
+          + " gs://dataflow-staging-us-central1-123/staging/template_launches/2026-11-10_11_23_44-16670086038381075998/operation_result.\n"
+          + "Service account: 123-compute@developer.gserviceaccount.com\n"
+          + "Image URL: gcr.io/test-project/source-db-to-spanner:2026-11-10-17-47-b2f723_IT\n"
+          + "Troubleshooting guide at"
+          + " https://cloud.google.com/dataflow/docs/guides/troubleshoot-templates#timeout-polling";
+  // Reported just before the stockout message when the launcher VM never ran.
+  private static final String RESULT_FILE_MISSING_MESSAGE =
+      "Failed to read the result file :"
+          + " gs://dataflow-staging-us-central1-123/staging/template_launches/2026-11-01_03_06_43-10879896467983619134/operation_result."
+          + " Please check the troubleshooting guide at"
+          + " https://cloud.google.com/dataflow/docs/guides/troubleshoot-templates#result-file.";
 
   private static final String PARAM_KEY = "key";
   private static final String PARAM_VALUE = "value";
@@ -212,9 +229,9 @@ public final class FlexTemplateClientTest {
     Launch launch = mockLaunchReturning(FAILED_JOB_ID, JOB_ID);
     mockJobState(FAILED_JOB_ID, JobState.FAILED);
     mockJobState(JOB_ID, JobState.RUNNING);
-    mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
+    mockErrorMessages(RESULT_FILE_MISSING_MESSAGE, LAUNCHER_STOCKOUT_MESSAGE);
 
-    LaunchInfo actual = newClientWithRetries(2).launch(PROJECT, REGION, launchConfig());
+    LaunchInfo actual = newClientWithRetries(1).launch(PROJECT, REGION, launchConfig());
 
     verify(launch, times(2)).execute();
     assertThat(actual.jobId()).isEqualTo(JOB_ID);
@@ -229,7 +246,7 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
@@ -247,7 +264,7 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
@@ -261,7 +278,7 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
@@ -279,23 +296,23 @@ public final class FlexTemplateClientTest {
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
 
     verify(launch, times(1)).execute();
   }
 
   @Test
-  public void testLaunchStopsAfterMaxStockoutRetries() throws IOException {
-    Launch launch = mockLaunchReturning(FAILED_JOB_ID, FAILED_JOB_ID, FAILED_JOB_ID, JOB_ID);
+  public void testLaunchRetriesStockoutOnlyOnce() throws IOException {
+    Launch launch = mockLaunchReturning(FAILED_JOB_ID, FAILED_JOB_ID, JOB_ID);
     mockJobState(FAILED_JOB_ID, JobState.FAILED);
     mockErrorMessages(LAUNCHER_STOCKOUT_MESSAGE);
 
     assertThrows(
         JobFailedBeforeLaunchException.class,
-        () -> newClientWithRetries(2).launch(PROJECT, REGION, launchConfig()));
+        () -> newClientWithRetries(1).launch(PROJECT, REGION, launchConfig()));
 
-    // The first launch plus 2 retries.
-    verify(launch, times(3)).execute();
+    // The first launch plus 1 retry.
+    verify(launch, times(2)).execute();
   }
 
   @Test
