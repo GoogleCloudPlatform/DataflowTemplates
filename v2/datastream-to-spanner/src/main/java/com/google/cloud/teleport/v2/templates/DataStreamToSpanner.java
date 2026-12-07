@@ -37,6 +37,7 @@ import com.google.cloud.teleport.v2.spanner.migrations.schema.SchemaStringOverri
 import com.google.cloud.teleport.v2.spanner.migrations.shard.Shard;
 import com.google.cloud.teleport.v2.spanner.migrations.shard.ShardingContext;
 import com.google.cloud.teleport.v2.spanner.migrations.source.config.JdbcShardConfig;
+import com.google.cloud.teleport.v2.spanner.migrations.source.config.NeptuneConnectionConfig;
 import com.google.cloud.teleport.v2.spanner.migrations.source.config.SourceConfigParser;
 import com.google.cloud.teleport.v2.spanner.migrations.source.config.SourceConnectionConfig;
 import com.google.cloud.teleport.v2.spanner.migrations.transformation.CustomTransformation;
@@ -45,8 +46,10 @@ import com.google.cloud.teleport.v2.spanner.migrations.utils.DataflowWorkerMachi
 import com.google.cloud.teleport.v2.spanner.migrations.utils.SecretManagerAccessorImpl;
 import com.google.cloud.teleport.v2.spanner.migrations.utils.SessionFileReader;
 import com.google.cloud.teleport.v2.spanner.migrations.utils.TransformationContextReader;
+import com.google.cloud.teleport.v2.spanner.source.SourceConstants;
 import com.google.cloud.teleport.v2.templates.constants.DatastreamToSpannerConstants;
 import com.google.cloud.teleport.v2.templates.source.DatastreamToSpannerSourceConnectorRegistry;
+import com.google.cloud.teleport.v2.templates.source.neptune.NeptuneStreamsIO;
 import com.google.cloud.teleport.v2.templates.spanner.ProcessInformationSchema;
 import com.google.cloud.teleport.v2.templates.transform.ChangeEventTransformerDoFn;
 import com.google.cloud.teleport.v2.transforms.DLQWriteTransform;
@@ -344,21 +347,29 @@ public class DataStreamToSpanner {
             .get(DeadLetterQueueManager.RETRYABLE_ERRORS)
             .setCoder(FailsafeElementCoder.of(StringUtf8Coder.of(), StringUtf8Coder.of()));
     if (isRegularMode) {
-      LOG.info("Regular Datastream flow");
-      PCollection<FailsafeElement<String, String>> datastreamJsonRecords =
-          pipeline.apply(
-              new DataStreamIO(
-                      options.getStreamName(),
-                      options.getInputFilePattern(),
-                      options.getInputFileFormat(),
-                      options.getGcsPubSubSubscription(),
-                      options.getRfcStartDateTime())
-                  .withFileReadConcurrency(options.getFileReadConcurrency())
-                  .withoutDatastreamRecordsReshuffle()
-                  .withDirectoryWatchDuration(
-                      org.joda.time.Duration.standardMinutes(
-                          options.getDirectoryWatchDurationInMinutes()))
-                  .withDatastreamSourceType(options.getDatastreamSourceType()));
+      PCollection<FailsafeElement<String, String>> datastreamJsonRecords;
+      if (SourceConstants.NEPTUNE_SOURCE_TYPE.equalsIgnoreCase(options.getDatastreamSourceType())) {
+        LOG.info("Direct Amazon Neptune Streams flow");
+        NeptuneConnectionConfig neptuneConfig = buildNeptuneConnectionConfig(options);
+        datastreamJsonRecords =
+            pipeline.apply("Read from Neptune Streams", new NeptuneStreamsIO(neptuneConfig));
+      } else {
+        LOG.info("Regular Datastream flow");
+        datastreamJsonRecords =
+            pipeline.apply(
+                new DataStreamIO(
+                        options.getStreamName(),
+                        options.getInputFilePattern(),
+                        options.getInputFileFormat(),
+                        options.getGcsPubSubSubscription(),
+                        options.getRfcStartDateTime())
+                    .withFileReadConcurrency(options.getFileReadConcurrency())
+                    .withoutDatastreamRecordsReshuffle()
+                    .withDirectoryWatchDuration(
+                        org.joda.time.Duration.standardMinutes(
+                            options.getDirectoryWatchDurationInMinutes()))
+                    .withDatastreamSourceType(options.getDatastreamSourceType()));
+      }
       int maxNumWorkers = options.getMaxNumWorkers() != 0 ? options.getMaxNumWorkers() : 1;
       jsonRecords =
           PCollectionList.of(datastreamJsonRecords)
@@ -546,6 +557,86 @@ public class DataStreamToSpanner {
                 .build());
 
     return pipeline;
+  }
+
+  static NeptuneConnectionConfig buildNeptuneConnectionConfig(DataStreamToSpannerOptions options) {
+    NeptuneConnectionConfig config = new NeptuneConnectionConfig();
+    boolean loadedFromFile = false;
+    if (!Strings.isNullOrEmpty(options.getSourceConfigURL())) {
+      try {
+        SourceConfigParser parser = new SourceConfigParser(new SecretManagerAccessorImpl());
+        SourceConnectionConfig parsed =
+            parser.parseConfiguration(
+                SourceConstants.NEPTUNE_SOURCE_TYPE,
+                options.getSourceConfigURL(),
+                /* resolveSecrets= */ true);
+        if (parsed instanceof NeptuneConnectionConfig neptuneConfig) {
+          config = neptuneConfig;
+          loadedFromFile = true;
+        }
+      } catch (Exception e) {
+        throw new RuntimeException("Failed to parse Neptune source config URL", e);
+      }
+    }
+    if (!Strings.isNullOrEmpty(options.getNeptuneEndpoint())) {
+      config.setEndpoint(options.getNeptuneEndpoint());
+    }
+    if (!loadedFromFile || (options.getNeptunePort() != null && options.getNeptunePort() != 8182)) {
+      if (options.getNeptunePort() != null && options.getNeptunePort() > 0) {
+        config.setPort(options.getNeptunePort());
+      }
+    }
+    if (!loadedFromFile
+        || (!Strings.isNullOrEmpty(options.getNeptuneRegion())
+            && !"us-east-1".equals(options.getNeptuneRegion()))) {
+      if (!Strings.isNullOrEmpty(options.getNeptuneRegion())) {
+        config.setRegion(options.getNeptuneRegion());
+      }
+    }
+    if (!loadedFromFile
+        || (options.getNeptuneUseIamAuth() != null && !options.getNeptuneUseIamAuth())) {
+      if (options.getNeptuneUseIamAuth() != null) {
+        config.setUseIamAuth(options.getNeptuneUseIamAuth());
+      }
+    }
+    if (!loadedFromFile
+        || (!Strings.isNullOrEmpty(options.getNeptuneIteratorType())
+            && !"TRIM_HORIZON".equals(options.getNeptuneIteratorType()))) {
+      if (!Strings.isNullOrEmpty(options.getNeptuneIteratorType())) {
+        config.setIteratorType(options.getNeptuneIteratorType());
+      }
+    }
+    if (options.getNeptuneCommitNum() != null && options.getNeptuneCommitNum() >= 0) {
+      config.setCommitNum(options.getNeptuneCommitNum());
+    }
+    if (options.getNeptuneOpNum() != null && options.getNeptuneOpNum() >= 0) {
+      config.setOpNum(options.getNeptuneOpNum());
+    }
+    if (!loadedFromFile
+        || (options.getNeptunePollIntervalMs() != null
+            && options.getNeptunePollIntervalMs() != 2000L)) {
+      if (options.getNeptunePollIntervalMs() != null && options.getNeptunePollIntervalMs() > 0) {
+        config.setPollIntervalMs(options.getNeptunePollIntervalMs());
+      }
+    }
+    if (!loadedFromFile
+        || (options.getNeptuneBatchLimit() != null && options.getNeptuneBatchLimit() != 100)) {
+      if (options.getNeptuneBatchLimit() != null && options.getNeptuneBatchLimit() > 0) {
+        config.setBatchLimit(options.getNeptuneBatchLimit());
+      }
+    }
+    if (!Strings.isNullOrEmpty(options.getNeptuneSocksProxyHost())) {
+      config.setSocksProxyHost(options.getNeptuneSocksProxyHost());
+    }
+    if (options.getNeptuneSocksProxyPort() != null && options.getNeptuneSocksProxyPort() > 0) {
+      config.setSocksProxyPort(options.getNeptuneSocksProxyPort());
+    }
+    if (Strings.isNullOrEmpty(config.getEndpoint())) {
+      throw new IllegalArgumentException(
+          "Neptune endpoint must be provided via --neptuneEndpoint or --sourceConfigURL when"
+              + " datastreamSourceType is 'neptune'.");
+    }
+    return config;
   }
 
   static ShardingContext getShardingContext(DataStreamToSpannerOptions options) {
