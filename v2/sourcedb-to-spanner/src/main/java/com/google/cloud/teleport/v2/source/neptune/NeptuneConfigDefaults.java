@@ -18,19 +18,13 @@ package com.google.cloud.teleport.v2.source.neptune;
 import org.apache.beam.sdk.util.FluentBackoff;
 import org.joda.time.Duration;
 
-/** Default configuration constants for the Amazon Neptune source connector. */
+/** Default configuration constants for the Amazon Neptune CSV export source connector. */
 public final class NeptuneConfigDefaults {
 
-  public static final int DEFAULT_PORT = 8182;
-  public static final int DEFAULT_FETCH_SIZE = 1000;
-  public static final int DEFAULT_MAX_CONNECTIONS = 8;
-  public static final int DEFAULT_MIN_CONNECTIONS = 1;
-  public static final int DEFAULT_CONNECTION_TIMEOUT_MS = 10_000;
-  public static final int DEFAULT_READ_TIMEOUT_MS = 120_000;
-  public static final int DEFAULT_MAX_CONTENT_LENGTH_BYTES = 16 * 1024 * 1024;
-  public static final int DEFAULT_SAMPLE_SIZE_FOR_DISCOVERY = 100;
-  public static final String AWS_NEPTUNE_SERVICE_NAME = "neptune-db";
-  public static final String GREMLIN_PATH = "/gremlin";
+  public static final String DEFAULT_NODES_SUBDIR = "nodes";
+  public static final String DEFAULT_EDGES_SUBDIR = "edges";
+  public static final String DEFAULT_CONFIG_FILE_NAME = "config.json";
+  public static final String CSV_GLOB_SUFFIX = "*.csv";
 
   public static final FluentBackoff DEFAULT_NEPTUNE_SCHEMA_DISCOVERY_BACKOFF =
       FluentBackoff.DEFAULT.withMaxCumulativeBackoff(Duration.standardMinutes(1)).withMaxRetries(3);

@@ -22,7 +22,8 @@ import javax.annotation.Nullable;
 
 /**
  * Describes how a logical Neptune Property Graph table (vertex label or edge label) maps to a
- * static {@link SourceTableSchema} in the hybrid schema model.
+ * static {@link SourceTableSchema} and {@code neptune-export} CSV file pattern in the hybrid schema
+ * model.
  */
 @AutoValue
 public abstract class NeptuneTableSpec implements Serializable {
@@ -36,6 +37,8 @@ public abstract class NeptuneTableSpec implements Serializable {
   public abstract String sourceTableName();
 
   public abstract EntityKind entityKind();
+
+  public abstract String csvFileGlob();
 
   public abstract String idColumnName();
 
@@ -51,10 +54,19 @@ public abstract class NeptuneTableSpec implements Serializable {
   @Nullable
   public abstract String overflowPropertiesColumnName();
 
+  public abstract boolean matchAllLabels();
+
+  public abstract boolean lowercaseLabels();
+
+  public abstract boolean lowercaseOverflowPropertyKeys();
+
   public abstract SourceTableSchema sourceTableSchema();
 
   public static Builder builder() {
-    return new AutoValue_NeptuneTableSpec.Builder();
+    return new AutoValue_NeptuneTableSpec.Builder()
+        .setMatchAllLabels(false)
+        .setLowercaseLabels(false)
+        .setLowercaseOverflowPropertyKeys(false);
   }
 
   @AutoValue.Builder
@@ -63,6 +75,8 @@ public abstract class NeptuneTableSpec implements Serializable {
     public abstract Builder setSourceTableName(String value);
 
     public abstract Builder setEntityKind(EntityKind value);
+
+    public abstract Builder setCsvFileGlob(String value);
 
     public abstract Builder setIdColumnName(String value);
 
@@ -73,6 +87,12 @@ public abstract class NeptuneTableSpec implements Serializable {
     public abstract Builder setLabelColumnName(@Nullable String value);
 
     public abstract Builder setOverflowPropertiesColumnName(@Nullable String value);
+
+    public abstract Builder setMatchAllLabels(boolean value);
+
+    public abstract Builder setLowercaseLabels(boolean value);
+
+    public abstract Builder setLowercaseOverflowPropertyKeys(boolean value);
 
     public abstract Builder setSourceTableSchema(SourceTableSchema value);
 

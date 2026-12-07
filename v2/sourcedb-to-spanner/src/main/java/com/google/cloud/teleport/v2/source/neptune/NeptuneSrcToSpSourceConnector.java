@@ -30,7 +30,7 @@ import org.apache.beam.sdk.Pipeline;
 import org.apache.beam.sdk.PipelineResult;
 import org.apache.beam.sdk.io.gcp.spanner.SpannerConfig;
 
-/** Amazon Neptune Property Graph implementation of {@link ISrcToSpSourceConnector}. */
+/** Amazon Neptune Property Graph CSV export implementation of {@link ISrcToSpSourceConnector}. */
 public class NeptuneSrcToSpSourceConnector implements ISrcToSpSourceConnector {
 
   @Override
@@ -62,13 +62,7 @@ public class NeptuneSrcToSpSourceConnector implements ISrcToSpSourceConnector {
         pipeline,
         spannerConfig,
         new DbConfigContainerDefaultImpl(
-            NeptuneIOWrapperFactory.fromConfig(
-                sourceConnectionConfig,
-                options.getNumPartitions(),
-                options.getFetchSize(),
-                options.getMaxConnections(),
-                ddl,
-                schemaMapper)),
+            NeptuneIOWrapperFactory.fromConfig(sourceConnectionConfig, ddl, schemaMapper)),
         ddl);
   }
 }

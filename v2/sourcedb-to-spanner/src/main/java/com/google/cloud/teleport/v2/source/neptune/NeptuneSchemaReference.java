@@ -19,15 +19,13 @@ import com.google.auto.value.AutoValue;
 import java.io.Serializable;
 import javax.annotation.Nullable;
 
-/** Schema reference identifying an Amazon Neptune Property Graph cluster/graph. */
+/** Schema reference identifying an Amazon Neptune Property Graph export dataset. */
 @AutoValue
 public abstract class NeptuneSchemaReference implements Serializable {
 
   public abstract @Nullable String graphName();
 
-  public abstract @Nullable String host();
-
-  public abstract int port();
+  public abstract @Nullable String exportDirectory();
 
   public String getName() {
     String name = (graphName() != null && !graphName().isEmpty()) ? graphName() : "neptune";
@@ -35,9 +33,7 @@ public abstract class NeptuneSchemaReference implements Serializable {
   }
 
   public static Builder builder() {
-    return new AutoValue_NeptuneSchemaReference.Builder()
-        .setGraphName("neptune")
-        .setPort(NeptuneConfigDefaults.DEFAULT_PORT);
+    return new AutoValue_NeptuneSchemaReference.Builder().setGraphName("neptune");
   }
 
   @AutoValue.Builder
@@ -45,9 +41,7 @@ public abstract class NeptuneSchemaReference implements Serializable {
 
     public abstract Builder setGraphName(@Nullable String value);
 
-    public abstract Builder setHost(@Nullable String value);
-
-    public abstract Builder setPort(int value);
+    public abstract Builder setExportDirectory(@Nullable String value);
 
     public abstract NeptuneSchemaReference build();
   }

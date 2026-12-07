@@ -20,44 +20,42 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Represents the connection and schema mapping configuration for an Amazon Neptune Property Graph
- * source.
+ * Represents the configuration for migrating an Amazon Neptune Property Graph from {@code
+ * neptune-export} CSV files stored in Cloud Storage (or local filesystem for testing).
  */
 public class NeptuneConnectionConfig implements SourceConnectionConfig, Serializable {
 
   private static final long serialVersionUID = 1L;
 
-  public static final int DEFAULT_PORT = 8182;
-  public static final int DEFAULT_FETCH_SIZE = 1000;
-  public static final int DEFAULT_MAX_CONNECTIONS = 8;
-  public static final String DEFAULT_PROTOCOL = "gremlin";
   public static final String DEFAULT_GRAPH_NAME = "neptune";
+  public static final String DEFAULT_NODES_SUBDIR = "nodes";
+  public static final String DEFAULT_EDGES_SUBDIR = "edges";
+  public static final String DEFAULT_CONFIG_FILE_NAME = "config.json";
   public static final String DEFAULT_ID_COLUMN = "id";
   public static final String DEFAULT_FROM_ID_COLUMN = "from_id";
   public static final String DEFAULT_TO_ID_COLUMN = "to_id";
   public static final String DEFAULT_LABEL_COLUMN = "label";
   public static final String DEFAULT_OVERFLOW_PROPERTIES_COLUMN = "properties";
 
-  private String host = "";
-  private int port = DEFAULT_PORT;
-  private boolean enableSsl = true;
-  private boolean sslSkipCertValidation = false;
-  private String trustStorePath = "";
-  private String trustStorePassword = "";
+  /**
+   * Root directory of the {@code neptune-export} output (e.g., {@code gs://bucket/export/runId}).
+   */
+  private String exportDirectory = "";
 
-  // AWS IAM SigV4 authentication settings
-  private boolean useIamAuth = false;
-  private String awsRegion = "";
-  private String awsAccessKeyId = "";
-  private String awsSecretAccessKey = "";
-  private String awsSessionToken = "";
-  private String secretManagerUri = "";
+  /**
+   * Optional explicit file pattern for node CSVs (overrides {@code <exportDirectory>/nodes/*.csv}).
+   */
+  private String nodesPath = "";
 
-  // Client & read settings
-  private String protocol = DEFAULT_PROTOCOL;
+  /**
+   * Optional explicit file pattern for edge CSVs (overrides {@code <exportDirectory>/edges/*.csv}).
+   */
+  private String edgesPath = "";
+
+  private String nodesSubdir = DEFAULT_NODES_SUBDIR;
+  private String edgesSubdir = DEFAULT_EDGES_SUBDIR;
+  private String configFileName = DEFAULT_CONFIG_FILE_NAME;
   private String graphName = DEFAULT_GRAPH_NAME;
-  private int fetchSize = DEFAULT_FETCH_SIZE;
-  private int maxConnections = DEFAULT_MAX_CONNECTIONS;
 
   // Hybrid Graph-to-Table schema projection settings
   private String idColumnName = DEFAULT_ID_COLUMN;
@@ -65,111 +63,59 @@ public class NeptuneConnectionConfig implements SourceConnectionConfig, Serializ
   private String toIdColumnName = DEFAULT_TO_ID_COLUMN;
   private String labelColumnName = DEFAULT_LABEL_COLUMN;
   private String overflowPropertiesColumnName = DEFAULT_OVERFLOW_PROPERTIES_COLUMN;
+  private String schemalessNodeTableName = "";
+  private String schemalessEdgeTableName = "";
+  private Boolean lowercaseLabels;
+  private Boolean lowercaseOverflowPropertyKeys;
   private List<String> vertexLabels = new ArrayList<>();
   private List<String> edgeLabels = new ArrayList<>();
 
-  public String getHost() {
-    return host;
+  public String getExportDirectory() {
+    return exportDirectory;
   }
 
-  public void setHost(String host) {
-    this.host = host;
+  public void setExportDirectory(String exportDirectory) {
+    this.exportDirectory = exportDirectory;
   }
 
-  public int getPort() {
-    return port;
+  public String getNodesPath() {
+    return nodesPath;
   }
 
-  public void setPort(int port) {
-    this.port = port;
+  public void setNodesPath(String nodesPath) {
+    this.nodesPath = nodesPath;
   }
 
-  public boolean isEnableSsl() {
-    return enableSsl;
+  public String getEdgesPath() {
+    return edgesPath;
   }
 
-  public void setEnableSsl(boolean enableSsl) {
-    this.enableSsl = enableSsl;
+  public void setEdgesPath(String edgesPath) {
+    this.edgesPath = edgesPath;
   }
 
-  public boolean isSslSkipCertValidation() {
-    return sslSkipCertValidation;
+  public String getNodesSubdir() {
+    return nodesSubdir;
   }
 
-  public void setSslSkipCertValidation(boolean sslSkipCertValidation) {
-    this.sslSkipCertValidation = sslSkipCertValidation;
+  public void setNodesSubdir(String nodesSubdir) {
+    this.nodesSubdir = nodesSubdir;
   }
 
-  public String getTrustStorePath() {
-    return trustStorePath;
+  public String getEdgesSubdir() {
+    return edgesSubdir;
   }
 
-  public void setTrustStorePath(String trustStorePath) {
-    this.trustStorePath = trustStorePath;
+  public void setEdgesSubdir(String edgesSubdir) {
+    this.edgesSubdir = edgesSubdir;
   }
 
-  public String getTrustStorePassword() {
-    return trustStorePassword;
+  public String getConfigFileName() {
+    return configFileName;
   }
 
-  public void setTrustStorePassword(String trustStorePassword) {
-    this.trustStorePassword = trustStorePassword;
-  }
-
-  public boolean isUseIamAuth() {
-    return useIamAuth;
-  }
-
-  public void setUseIamAuth(boolean useIamAuth) {
-    this.useIamAuth = useIamAuth;
-  }
-
-  public String getAwsRegion() {
-    return awsRegion;
-  }
-
-  public void setAwsRegion(String awsRegion) {
-    this.awsRegion = awsRegion;
-  }
-
-  public String getAwsAccessKeyId() {
-    return awsAccessKeyId;
-  }
-
-  public void setAwsAccessKeyId(String awsAccessKeyId) {
-    this.awsAccessKeyId = awsAccessKeyId;
-  }
-
-  public String getAwsSecretAccessKey() {
-    return awsSecretAccessKey;
-  }
-
-  public void setAwsSecretAccessKey(String awsSecretAccessKey) {
-    this.awsSecretAccessKey = awsSecretAccessKey;
-  }
-
-  public String getAwsSessionToken() {
-    return awsSessionToken;
-  }
-
-  public void setAwsSessionToken(String awsSessionToken) {
-    this.awsSessionToken = awsSessionToken;
-  }
-
-  public String getSecretManagerUri() {
-    return secretManagerUri;
-  }
-
-  public void setSecretManagerUri(String secretManagerUri) {
-    this.secretManagerUri = secretManagerUri;
-  }
-
-  public String getProtocol() {
-    return protocol;
-  }
-
-  public void setProtocol(String protocol) {
-    this.protocol = protocol;
+  public void setConfigFileName(String configFileName) {
+    this.configFileName = configFileName;
   }
 
   public String getGraphName() {
@@ -178,22 +124,6 @@ public class NeptuneConnectionConfig implements SourceConnectionConfig, Serializ
 
   public void setGraphName(String graphName) {
     this.graphName = graphName;
-  }
-
-  public int getFetchSize() {
-    return fetchSize;
-  }
-
-  public void setFetchSize(int fetchSize) {
-    this.fetchSize = fetchSize;
-  }
-
-  public int getMaxConnections() {
-    return maxConnections;
-  }
-
-  public void setMaxConnections(int maxConnections) {
-    this.maxConnections = maxConnections;
   }
 
   public String getIdColumnName() {
@@ -234,6 +164,38 @@ public class NeptuneConnectionConfig implements SourceConnectionConfig, Serializ
 
   public void setOverflowPropertiesColumnName(String overflowPropertiesColumnName) {
     this.overflowPropertiesColumnName = overflowPropertiesColumnName;
+  }
+
+  public String getSchemalessNodeTableName() {
+    return schemalessNodeTableName;
+  }
+
+  public void setSchemalessNodeTableName(String schemalessNodeTableName) {
+    this.schemalessNodeTableName = schemalessNodeTableName == null ? "" : schemalessNodeTableName;
+  }
+
+  public String getSchemalessEdgeTableName() {
+    return schemalessEdgeTableName;
+  }
+
+  public void setSchemalessEdgeTableName(String schemalessEdgeTableName) {
+    this.schemalessEdgeTableName = schemalessEdgeTableName == null ? "" : schemalessEdgeTableName;
+  }
+
+  public Boolean getLowercaseLabels() {
+    return lowercaseLabels;
+  }
+
+  public void setLowercaseLabels(Boolean lowercaseLabels) {
+    this.lowercaseLabels = lowercaseLabels;
+  }
+
+  public Boolean getLowercaseOverflowPropertyKeys() {
+    return lowercaseOverflowPropertyKeys;
+  }
+
+  public void setLowercaseOverflowPropertyKeys(Boolean lowercaseOverflowPropertyKeys) {
+    this.lowercaseOverflowPropertyKeys = lowercaseOverflowPropertyKeys;
   }
 
   public List<String> getVertexLabels() {

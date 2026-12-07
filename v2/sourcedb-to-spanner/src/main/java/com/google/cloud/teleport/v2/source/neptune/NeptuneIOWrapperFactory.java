@@ -38,22 +38,13 @@ public abstract class NeptuneIOWrapperFactory implements IoWrapperFactory {
   public abstract ISchemaMapper schemaMapper();
 
   public static NeptuneIOWrapperFactory fromConfig(
-      SourceConnectionConfig sourceConnectionConfig,
-      @Nullable Integer numPartitions,
-      @Nullable Integer fetchSize,
-      @Nullable Integer maxConnections,
-      Ddl spannerDdl,
-      ISchemaMapper schemaMapper) {
+      SourceConnectionConfig sourceConnectionConfig, Ddl spannerDdl, ISchemaMapper schemaMapper) {
     Preconditions.checkArgument(
         sourceConnectionConfig instanceof NeptuneConnectionConfig,
         "Expected NeptuneConnectionConfig but got: %s",
         sourceConnectionConfig == null ? "null" : sourceConnectionConfig.getClass().getName());
     NeptuneDataSource dataSource =
-        NeptuneDataSource.fromConfig(
-            (NeptuneConnectionConfig) sourceConnectionConfig,
-            numPartitions,
-            fetchSize,
-            maxConnections);
+        NeptuneDataSource.fromConfig((NeptuneConnectionConfig) sourceConnectionConfig);
     return new AutoValue_NeptuneIOWrapperFactory(dataSource, spannerDdl, schemaMapper);
   }
 

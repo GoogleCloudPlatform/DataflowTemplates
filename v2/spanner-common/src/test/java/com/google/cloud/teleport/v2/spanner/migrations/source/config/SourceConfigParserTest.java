@@ -383,34 +383,22 @@ public class SourceConfigParserTest {
     File tempFile = tempFolder.newFile("neptune-config.json");
     String neptuneJson =
         "{\n"
-            + "  \"host\": \"neptune-cluster.us-east-1.neptune.amazonaws.com\",\n"
-            + "  \"port\": 8182,\n"
-            + "  \"enableSsl\": true,\n"
-            + "  \"useIamAuth\": true,\n"
-            + "  \"awsRegion\": \"us-east-1\",\n"
-            + "  \"awsAccessKeyId\": \"AKIAEXAMPLE\",\n"
-            + "  \"secretManagerUri\": \"projects/123/secrets/neptune-key/versions/1\",\n"
+            + "  \"exportDirectory\": \"gs://test-bucket/neptune-export/run-1\",\n"
             + "  \"graphName\": \"social_graph\",\n"
+            + "  \"idColumnName\": \"neptune_id\",\n"
             + "  \"vertexLabels\": [\"Person\"],\n"
             + "  \"edgeLabels\": [\"KNOWS\"]\n"
             + "}";
     Files.writeString(tempFile.toPath(), neptuneJson);
-
-    when(mockSecretManagerAccessor.resolvePassword(
-            "projects/123/secrets/neptune-key/versions/1", "social_graph", ""))
-        .thenReturn("resolvedSecretKey");
 
     SourceConnectionConfig config =
         parser.parseConfiguration("neptune", tempFile.getAbsolutePath());
     assertNotNull(config);
     assertEquals(NeptuneConnectionConfig.class, config.getClass());
     NeptuneConnectionConfig neptuneConfig = (NeptuneConnectionConfig) config;
-    assertEquals("neptune-cluster.us-east-1.neptune.amazonaws.com", neptuneConfig.getHost());
-    assertEquals(8182, neptuneConfig.getPort());
-    assertEquals("us-east-1", neptuneConfig.getAwsRegion());
-    assertEquals("AKIAEXAMPLE", neptuneConfig.getAwsAccessKeyId());
-    assertEquals("resolvedSecretKey", neptuneConfig.getAwsSecretAccessKey());
+    assertEquals("gs://test-bucket/neptune-export/run-1", neptuneConfig.getExportDirectory());
     assertEquals("social_graph", neptuneConfig.getGraphName());
+    assertEquals("neptune_id", neptuneConfig.getIdColumnName());
     assertEquals(Collections.singletonList("Person"), neptuneConfig.getVertexLabels());
     assertEquals(Collections.singletonList("KNOWS"), neptuneConfig.getEdgeLabels());
   }

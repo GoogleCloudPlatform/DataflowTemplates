@@ -16,13 +16,11 @@
 package com.google.cloud.teleport.v2.source.neptune;
 
 import com.google.cloud.teleport.v2.reader.io.IoWrapper;
-import com.google.cloud.teleport.v2.reader.io.datasource.DataSource;
 import com.google.cloud.teleport.v2.reader.io.row.SourceRow;
-import com.google.cloud.teleport.v2.reader.io.schema.SchemaDiscovery;
-import com.google.cloud.teleport.v2.reader.io.schema.SchemaDiscoveryImpl;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceSchema;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceTableReference;
+import com.google.cloud.teleport.v2.source.neptune.NeptuneSchemaDiscovery.DiscoveredExportMetadata;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.migrations.source.config.NeptuneConnectionConfig;
@@ -38,7 +36,7 @@ import org.apache.beam.sdk.values.PCollection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** {@link IoWrapper} implementation for Amazon Neptune Property Graph sources. */
+/** {@link IoWrapper} implementation for AWS {@code neptune-export} CSV datasets. */
 public final class NeptuneIoWrapper implements IoWrapper {
 
   private static final Logger LOG = LoggerFactory.getLogger(NeptuneIoWrapper.class);
@@ -54,36 +52,18 @@ public final class NeptuneIoWrapper implements IoWrapper {
       Ddl spannerDdl,
       ISchemaMapper schemaMapper,
       @Nullable OnSignal<?> waitOnSignal) {
-    this(
-        neptuneDataSource,
-        sourceTables,
-        spannerDdl,
-        schemaMapper,
-        waitOnSignal,
-        new SchemaDiscoveryImpl(
-            new NeptuneSchemaDiscovery(),
-            NeptuneConfigDefaults.DEFAULT_NEPTUNE_SCHEMA_DISCOVERY_BACKOFF));
-  }
-
-  NeptuneIoWrapper(
-      NeptuneDataSource neptuneDataSource,
-      List<String> sourceTables,
-      Ddl spannerDdl,
-      ISchemaMapper schemaMapper,
-      @Nullable OnSignal<?> waitOnSignal,
-      SchemaDiscovery schemaDiscovery) {
     NeptuneConnectionConfig config = neptuneDataSource.connectionConfig();
-    DataSource dataSource = DataSource.ofNeptune(neptuneDataSource);
     SourceSchemaReference schemaReference =
         SourceSchemaReference.ofNeptune(
             NeptuneSchemaReference.builder()
                 .setGraphName(config.getGraphName())
-                .setHost(config.getHost())
-                .setPort(config.getPort())
+                .setExportDirectory(config.getExportDirectory())
                 .build());
 
-    ImmutableList<String> discoveredLabels =
-        schemaDiscovery.discoverTables(dataSource, schemaReference);
+    NeptuneSchemaDiscovery schemaDiscovery = new NeptuneSchemaDiscovery();
+    DiscoveredExportMetadata exportMetadata =
+        schemaDiscovery.discoverExportMetadata(neptuneDataSource);
+    ImmutableList<String> discoveredLabels = exportMetadata.allLabels();
     ImmutableSet<String> existingLabels = ImmutableSet.copyOf(discoveredLabels);
 
     ImmutableList<String> tablesToRead =
@@ -94,7 +74,7 @@ public final class NeptuneIoWrapper implements IoWrapper {
                 .collect(ImmutableList.toImmutableList());
 
     LOG.info(
-        "Neptune IO Wrapper: requestedTables={}, discoveredLabels={}, tablesToRead={}",
+        "Neptune CSV IO Wrapper: requestedTables={}, discoveredLabels={}, tablesToRead={}",
         sourceTables,
         discoveredLabels,
         tablesToRead);
@@ -107,7 +87,8 @@ public final class NeptuneIoWrapper implements IoWrapper {
 
     for (String tableName : tablesToRead) {
       NeptuneTableSpec tableSpec =
-          NeptuneSchemaDiscovery.buildHybridTableSpec(tableName, spannerDdl, schemaMapper, config);
+          NeptuneSchemaDiscovery.buildHybridTableSpec(
+              tableName, spannerDdl, schemaMapper, neptuneDataSource, exportMetadata);
       sourceSchemaBuilder.addTableSchema(tableSpec.sourceTableSchema());
 
       SourceTableReference tableReference =
@@ -118,8 +99,7 @@ public final class NeptuneIoWrapper implements IoWrapper {
               .build();
       readersBuilder.put(
           ImmutableList.of(tableReference),
-          new NeptuneTableReaderTransform(
-              neptuneDataSource, schemaReference, tableSpec, waitOnSignal));
+          new NeptuneCsvTableReaderTransform(schemaReference, tableSpec, waitOnSignal));
     }
 
     this.sourceSchema = sourceSchemaBuilder.build();

@@ -20,23 +20,20 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.google.cloud.teleport.v2.reader.io.row.SourceRow;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceTableSchema;
+import com.google.cloud.teleport.v2.source.neptune.NeptuneCsvParser.CsvColumnHeader;
 import java.io.Serializable;
 import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Base64;
-import java.util.Collection;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -46,16 +43,10 @@ import org.apache.avro.Schema;
 import org.apache.commons.codec.binary.Hex;
 
 /**
- * Maps a projected Gremlin Property Graph vertex/edge map into an Avro-backed {@link SourceRow}
- * conforming to a static {@link NeptuneTableSpec} (hybrid typed columns + optional JSON overflow).
+ * Maps a parsed {@code neptune-export} CSV row into an Avro-backed {@link SourceRow} conforming to
+ * a static {@link NeptuneTableSpec} (hybrid typed columns + optional JSON/JSONB overflow).
  */
 public final class NeptuneRowMapper implements Serializable {
-
-  public static final String KEY_ID = "id";
-  public static final String KEY_LABEL = "label";
-  public static final String KEY_FROM = "from";
-  public static final String KEY_TO = "to";
-  public static final String KEY_PROPS = "props";
 
   private static final ObjectMapper JSON_MAPPER =
       new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
@@ -69,25 +60,51 @@ public final class NeptuneRowMapper implements Serializable {
   }
 
   /**
-   * Converts a Gremlin projected map ({@code id}, {@code label}, optional {@code from}/{@code to},
-   * and {@code props}) into a {@link SourceRow}.
+   * Maps a parsed CSV row into a {@link SourceRow}, or returns {@code null} if the row's label does
+   * not match {@link NeptuneTableSpec#sourceTableName()}.
    */
-  public SourceRow map(Map<String, Object> projectedElement, long readTimeMicros) {
+  @Nullable
+  public SourceRow mapCsvRow(
+      List<CsvColumnHeader> headers, List<String> cells, long readTimeMicros) {
+    String sysId = null;
+    String sysLabel = null;
+    String sysFrom = null;
+    String sysTo = null;
+
+    Map<String, CsvPropertyCell> propCells = new TreeMap<>();
+    int count = Math.min(headers.size(), cells.size());
+    for (int i = 0; i < count; i++) {
+      CsvColumnHeader header = headers.get(i);
+      String value = cells.get(i);
+      switch (header.role()) {
+        case SYSTEM_ID:
+          sysId = value;
+          break;
+        case SYSTEM_LABEL:
+          sysLabel = value;
+          break;
+        case SYSTEM_FROM:
+          sysFrom = value;
+          break;
+        case SYSTEM_TO:
+          sysTo = value;
+          break;
+        case PROPERTY:
+          if (!header.propertyName().isEmpty()) {
+            propCells.put(header.propertyName(), new CsvPropertyCell(header, value));
+          }
+          break;
+      }
+    }
+
+    if (!tableSpec.matchAllLabels() && !matchesTargetLabel(sysLabel, tableSpec.sourceTableName())) {
+      return null;
+    }
+
     SourceTableSchema tableSchema = tableSpec.sourceTableSchema();
     Schema payloadSchema = tableSchema.getAvroPayload();
     SourceRow.Builder rowBuilder =
         SourceRow.builder(schemaReference, tableSchema, null, readTimeMicros);
-
-    @SuppressWarnings("unchecked")
-    Map<Object, Object> rawProps =
-        projectedElement.get(KEY_PROPS) instanceof Map<?, ?>
-            ? (Map<Object, Object>) projectedElement.get(KEY_PROPS)
-            : Map.of();
-
-    Map<String, Object> propsByName = new TreeMap<>();
-    for (Map.Entry<Object, Object> entry : rawProps.entrySet()) {
-      propsByName.put(String.valueOf(entry.getKey()), entry.getValue());
-    }
 
     Set<String> consumedPropKeys = new HashSet<>();
     String overflowCol = tableSpec.overflowPropertiesColumnName();
@@ -97,64 +114,84 @@ public final class NeptuneRowMapper implements Serializable {
       Schema fieldSchema = unwrapNullable(field.schema());
 
       if (overflowCol != null && fieldName.equals(overflowCol)) {
-        // Populated after all typed columns have been consumed.
         continue;
       }
 
-      Object rawValue;
+      Object avroValue;
       if (fieldName.equals(tableSpec.idColumnName())) {
-        rawValue = projectedElement.get(KEY_ID);
+        avroValue = convertStringToAvroValue(sysId, fieldSchema, false);
       } else if (tableSpec.fromIdColumnName() != null
           && fieldName.equals(tableSpec.fromIdColumnName())) {
-        rawValue = projectedElement.get(KEY_FROM);
+        avroValue = convertStringToAvroValue(sysFrom, fieldSchema, false);
       } else if (tableSpec.toIdColumnName() != null
           && fieldName.equals(tableSpec.toIdColumnName())) {
-        rawValue = projectedElement.get(KEY_TO);
+        avroValue = convertStringToAvroValue(sysTo, fieldSchema, false);
       } else if (tableSpec.labelColumnName() != null
           && fieldName.equals(tableSpec.labelColumnName())) {
-        rawValue = projectedElement.get(KEY_LABEL);
-        if (fieldSchema.getType() == Schema.Type.ARRAY && rawValue != null) {
-          rawValue = splitLabels(String.valueOf(rawValue));
+        if (fieldSchema.getType() == Schema.Type.ARRAY) {
+          if (sysLabel == null) {
+            avroValue = null;
+          } else {
+            List<String> labels = splitLabels(sysLabel);
+            if (tableSpec.lowercaseLabels()) {
+              List<String> lowered = new ArrayList<>(labels.size());
+              for (String l : labels) {
+                lowered.add(l.toLowerCase(Locale.ROOT));
+              }
+              avroValue = lowered;
+            } else {
+              avroValue = labels;
+            }
+          }
+        } else {
+          String effectiveLabel =
+              (sysLabel != null && tableSpec.lowercaseLabels())
+                  ? sysLabel.toLowerCase(Locale.ROOT)
+                  : sysLabel;
+          avroValue = convertStringToAvroValue(effectiveLabel, fieldSchema, false);
         }
       } else {
-        rawValue = findPropertyValue(propsByName, fieldName, consumedPropKeys);
+        CsvPropertyCell cell = findPropertyCell(propCells, fieldName, consumedPropKeys);
+        if (cell == null || cell.rawValue == null) {
+          avroValue = null;
+        } else {
+          avroValue =
+              convertStringToAvroValue(cell.rawValue, fieldSchema, cell.header.isMultiValued());
+        }
       }
-
-      Object avroValue = convertToAvroValue(rawValue, fieldSchema);
       rowBuilder.setField(fieldName, avroValue);
     }
 
     if (overflowCol != null && payloadSchema.getField(overflowCol) != null) {
       Map<String, Object> extraProps = new TreeMap<>();
-      for (Map.Entry<String, Object> entry : propsByName.entrySet()) {
-        if (!consumedPropKeys.contains(entry.getKey())) {
-          extraProps.put(entry.getKey(), normalizeForJson(entry.getValue()));
+      for (Map.Entry<String, CsvPropertyCell> entry : propCells.entrySet()) {
+        if (!consumedPropKeys.contains(entry.getKey()) && entry.getValue().rawValue != null) {
+          String jsonKey =
+              tableSpec.lowercaseOverflowPropertyKeys()
+                  ? entry.getKey().toLowerCase(Locale.ROOT)
+                  : entry.getKey();
+          extraProps.put(jsonKey, parseForJsonOverflow(entry.getValue()));
         }
       }
-      if (extraProps.isEmpty()) {
-        rowBuilder.setField(overflowCol, null);
-      } else {
-        rowBuilder.setField(overflowCol, toJsonString(extraProps));
-      }
+      rowBuilder.setField(overflowCol, extraProps.isEmpty() ? null : toJsonString(extraProps));
     }
 
     return rowBuilder.build();
   }
 
-  @Nullable
-  private static Object findPropertyValue(
-      Map<String, Object> propsByName, String fieldName, Set<String> consumedPropKeys) {
-    if (propsByName.containsKey(fieldName)) {
-      consumedPropKeys.add(fieldName);
-      return propsByName.get(fieldName);
+  private static boolean matchesTargetLabel(@Nullable String rawLabel, String targetLabel) {
+    if (rawLabel == null || rawLabel.isBlank()) {
+      return false;
     }
-    for (Map.Entry<String, Object> entry : propsByName.entrySet()) {
-      if (entry.getKey().equalsIgnoreCase(fieldName)) {
-        consumedPropKeys.add(entry.getKey());
-        return entry.getValue();
+    if (rawLabel.equals(targetLabel)) {
+      return true;
+    }
+    for (String part : splitLabels(rawLabel)) {
+      if (part.equals(targetLabel)) {
+        return true;
       }
     }
-    return null;
+    return false;
   }
 
   private static List<String> splitLabels(String rawLabel) {
@@ -169,131 +206,181 @@ public final class NeptuneRowMapper implements Serializable {
   }
 
   @Nullable
-  static Object convertToAvroValue(@Nullable Object rawValue, Schema targetSchema) {
+  private static CsvPropertyCell findPropertyCell(
+      Map<String, CsvPropertyCell> propCells, String fieldName, Set<String> consumedPropKeys) {
+    if (propCells.containsKey(fieldName)) {
+      consumedPropKeys.add(fieldName);
+      return propCells.get(fieldName);
+    }
+    for (Map.Entry<String, CsvPropertyCell> entry : propCells.entrySet()) {
+      if (entry.getKey().equalsIgnoreCase(fieldName)) {
+        consumedPropKeys.add(entry.getKey());
+        return entry.getValue();
+      }
+    }
+    return null;
+  }
+
+  @Nullable
+  static Object convertStringToAvroValue(
+      @Nullable String rawValue, Schema targetSchema, boolean headerIsMultiValued) {
     if (rawValue == null) {
       return null;
     }
 
     if (targetSchema.getType() == Schema.Type.ARRAY) {
-      Schema elemSchema = unwrapNullable(targetSchema.getElementType());
-      List<Object> items = new ArrayList<>();
-      if (rawValue instanceof Collection<?>) {
-        for (Object item : (Collection<?>) rawValue) {
-          items.add(convertScalarToAvroValue(item, elemSchema));
-        }
-      } else if (rawValue.getClass().isArray()) {
-        int len = java.lang.reflect.Array.getLength(rawValue);
-        for (int i = 0; i < len; i++) {
-          items.add(convertScalarToAvroValue(java.lang.reflect.Array.get(rawValue, i), elemSchema));
-        }
-      } else {
-        items.add(convertScalarToAvroValue(rawValue, elemSchema));
+      if (rawValue.isEmpty()) {
+        return new ArrayList<>();
       }
-      return items;
+      Schema elemSchema = unwrapNullable(targetSchema.getElementType());
+      List<String> rawItems = parseArrayStrings(rawValue);
+      List<Object> converted = new ArrayList<>(rawItems.size());
+      for (String item : rawItems) {
+        converted.add(convertScalarStringToAvro(item, elemSchema));
+      }
+      return converted;
     }
 
-    // For JSON fields, preserve multi-element lists/maps as JSON rather than unwrapping.
     if ("json".equals(targetSchema.getProp("logicalType"))) {
-      Object normalized = normalizeForJson(rawValue);
-      return (normalized instanceof String && isJsonLiteral((String) normalized))
-          ? normalized
-          : toJsonString(normalized);
+      String trimmed = rawValue.trim();
+      if ((trimmed.startsWith("{") && trimmed.endsWith("}"))
+          || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+        return trimmed;
+      }
+      if (headerIsMultiValued) {
+        return toJsonString(NeptuneCsvParser.splitNeptuneSemicolonList(rawValue));
+      }
+      return toJsonString(rawValue);
     }
 
-    // TinkerPop valueMap() wraps every vertex property value in a List; unwrap single-value lists.
-    Object scalar = unwrapSingleValue(rawValue);
-    return convertScalarToAvroValue(scalar, targetSchema);
+    return convertScalarStringToAvro(rawValue, targetSchema);
+  }
+
+  private static List<String> parseArrayStrings(String rawValue) {
+    String trimmed = rawValue.trim();
+    // Support both Neptune CSV semicolon lists ("a;b;c") and JSON array syntax ("[0.1, 0.2, 0.3]")
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        List<?> parsed = JSON_MAPPER.readValue(trimmed, List.class);
+        List<String> out = new ArrayList<>(parsed.size());
+        for (Object item : parsed) {
+          out.add(item == null ? null : String.valueOf(item));
+        }
+        return out;
+      } catch (Exception ignored) {
+        // Fall through to semicolon list parsing.
+      }
+    }
+    return NeptuneCsvParser.splitNeptuneSemicolonList(rawValue);
   }
 
   @Nullable
-  private static Object convertScalarToAvroValue(@Nullable Object value, Schema schema) {
-    if (value == null) {
+  private static Object convertScalarStringToAvro(@Nullable String rawValue, Schema schema) {
+    if (rawValue == null) {
       return null;
     }
+    String trimmed = rawValue.trim();
 
     if (schema.getLogicalType() instanceof LogicalTypes.Date) {
-      LocalDate localDate = toLocalDate(value);
+      if (trimmed.isEmpty()) {
+        return null;
+      }
+      LocalDate localDate = parseLocalDate(trimmed);
       return (int) localDate.toEpochDay();
     }
     if (schema.getLogicalType() instanceof LogicalTypes.TimestampMicros) {
-      Instant instant = toInstant(value);
+      if (trimmed.isEmpty()) {
+        return null;
+      }
+      Instant instant = parseInstant(trimmed);
       return instant.getEpochSecond() * 1_000_000L + instant.getNano() / 1_000L;
     }
     if ("json".equals(schema.getProp("logicalType"))) {
-      Object normalized = normalizeForJson(value);
-      return (normalized instanceof String && isJsonLiteral((String) normalized))
-          ? normalized
-          : toJsonString(normalized);
+      if ((trimmed.startsWith("{") && trimmed.endsWith("}"))
+          || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+        return trimmed;
+      }
+      return toJsonString(rawValue);
     }
     if ("number".equals(schema.getProp("logicalType"))) {
-      if (value instanceof BigDecimal) {
-        return ((BigDecimal) value).toPlainString();
+      if (trimmed.isEmpty()) {
+        return null;
       }
-      if (value instanceof BigInteger) {
-        return value.toString();
-      }
-      return new BigDecimal(value.toString().trim()).toPlainString();
+      return new BigDecimal(trimmed).toPlainString();
     }
 
     switch (schema.getType()) {
       case BOOLEAN:
-        return toBoolean(value);
+        if (trimmed.isEmpty()) {
+          return null;
+        }
+        return "true".equalsIgnoreCase(trimmed) || "1".equals(trimmed);
       case INT:
-        return toLong(value).intValue();
+        return trimmed.isEmpty() ? null : Integer.parseInt(trimmed);
       case LONG:
-        return toLong(value);
+        return trimmed.isEmpty() ? null : Long.parseLong(trimmed);
       case FLOAT:
-        return toFloat(value);
+        return trimmed.isEmpty() ? null : Float.valueOf(normalizeSpecialFloat(trimmed));
       case DOUBLE:
-        return toDouble(value);
+        return trimmed.isEmpty() ? null : Double.valueOf(normalizeSpecialFloat(trimmed));
       case BYTES:
-        return toByteBuffer(value);
+        return parseByteBuffer(trimmed);
       case STRING:
-        return toStringValue(value);
+        return rawValue;
       default:
-        return value.toString();
+        return rawValue;
     }
   }
 
-  private static Boolean toBoolean(Object value) {
-    if (value instanceof Boolean) {
-      return (Boolean) value;
+  private static Object parseForJsonOverflow(CsvPropertyCell cell) {
+    String raw = cell.rawValue;
+    String type = cell.header.neptuneType();
+    if (cell.header.isMultiValued()) {
+      List<String> parts = parseArrayStrings(raw);
+      String elemType = type.endsWith("[]") ? type.substring(0, type.length() - 2) : type;
+      List<Object> typedList = new ArrayList<>(parts.size());
+      for (String p : parts) {
+        typedList.add(parseJsonScalar(p, elemType));
+      }
+      return typedList;
     }
-    String s = value.toString().trim();
-    if ("1".equals(s) || "true".equalsIgnoreCase(s)) {
-      return Boolean.TRUE;
-    }
-    if ("0".equals(s) || "false".equalsIgnoreCase(s)) {
-      return Boolean.FALSE;
-    }
-    return Boolean.parseBoolean(s);
+    return parseJsonScalar(raw, type);
   }
 
-  private static Long toLong(Object value) {
-    if (value instanceof Number) {
-      return ((Number) value).longValue();
+  @Nullable
+  private static Object parseJsonScalar(@Nullable String raw, String neptuneType) {
+    if (raw == null) {
+      return null;
     }
-    return Long.parseLong(value.toString().trim());
-  }
-
-  private static Float toFloat(Object value) {
-    if (value instanceof Float) {
-      return (Float) value;
+    String trimmed = raw.trim();
+    try {
+      switch (neptuneType) {
+        case "BOOL":
+        case "BOOLEAN":
+          return "true".equalsIgnoreCase(trimmed) || "1".equals(trimmed);
+        case "BYTE":
+        case "SHORT":
+        case "INT":
+        case "INTEGER":
+        case "LONG":
+        case "UNSIGNEDBYTE":
+        case "UNSIGNEDSHORT":
+        case "UNSIGNEDINT":
+          return Long.parseLong(trimmed);
+        case "FLOAT":
+        case "DOUBLE":
+          double d = Double.parseDouble(normalizeSpecialFloat(trimmed));
+          return Double.isFinite(d) ? d : trimmed;
+        case "UNSIGNEDLONG":
+        case "BIGINTEGER":
+        case "BIGDECIMAL":
+          return new BigDecimal(trimmed);
+        default:
+          return raw;
+      }
+    } catch (Exception e) {
+      return raw;
     }
-    if (value instanceof Number) {
-      return ((Number) value).floatValue();
-    }
-    return Float.valueOf(normalizeSpecialFloat(value.toString().trim()));
-  }
-
-  private static Double toDouble(Object value) {
-    if (value instanceof Double) {
-      return (Double) value;
-    }
-    if (value instanceof Number) {
-      return ((Number) value).doubleValue();
-    }
-    return Double.valueOf(normalizeSpecialFloat(value.toString().trim()));
   }
 
   private static String normalizeSpecialFloat(String raw) {
@@ -306,14 +393,10 @@ public final class NeptuneRowMapper implements Serializable {
     return raw;
   }
 
-  private static ByteBuffer toByteBuffer(Object value) {
-    if (value instanceof ByteBuffer) {
-      return ((ByteBuffer) value).duplicate();
+  private static ByteBuffer parseByteBuffer(String s) {
+    if (s.isEmpty()) {
+      return ByteBuffer.wrap(new byte[0]);
     }
-    if (value instanceof byte[]) {
-      return ByteBuffer.wrap((byte[]) value);
-    }
-    String s = value.toString().trim();
     if (s.startsWith("0x") || s.startsWith("0X")) {
       try {
         String hex = s.substring(2);
@@ -328,64 +411,14 @@ public final class NeptuneRowMapper implements Serializable {
     return ByteBuffer.wrap(Base64.getDecoder().decode(s));
   }
 
-  private static String toStringValue(Object value) {
-    if (value instanceof Date) {
-      return ((Date) value)
-          .toInstant()
-          .atOffset(ZoneOffset.UTC)
-          .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-    }
-    if (value instanceof Instant) {
-      return ((Instant) value)
-          .atOffset(ZoneOffset.UTC)
-          .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-    }
-    if (value instanceof ByteBuffer) {
-      ByteBuffer dup = ((ByteBuffer) value).duplicate();
-      byte[] bytes = new byte[dup.remaining()];
-      dup.get(bytes);
-      return Hex.encodeHexString(bytes);
-    }
-    if (value instanceof byte[]) {
-      return Hex.encodeHexString((byte[]) value);
-    }
-    return value.toString();
-  }
-
-  private static LocalDate toLocalDate(Object value) {
-    if (value instanceof LocalDate) {
-      return (LocalDate) value;
-    }
-    if (value instanceof Date) {
-      return ((Date) value).toInstant().atOffset(ZoneOffset.UTC).toLocalDate();
-    }
-    if (value instanceof Instant) {
-      return ((Instant) value).atOffset(ZoneOffset.UTC).toLocalDate();
-    }
-    String s = value.toString().trim();
+  private static LocalDate parseLocalDate(String s) {
     if (s.length() == 10 && s.charAt(4) == '-' && s.charAt(7) == '-') {
       return LocalDate.parse(s, DateTimeFormatter.ISO_LOCAL_DATE);
     }
-    return toInstant(s).atOffset(ZoneOffset.UTC).toLocalDate();
+    return parseInstant(s).atOffset(ZoneOffset.UTC).toLocalDate();
   }
 
-  private static Instant toInstant(Object value) {
-    if (value instanceof Instant) {
-      return (Instant) value;
-    }
-    if (value instanceof Date) {
-      return ((Date) value).toInstant();
-    }
-    if (value instanceof OffsetDateTime) {
-      return ((OffsetDateTime) value).toInstant();
-    }
-    if (value instanceof ZonedDateTime) {
-      return ((ZonedDateTime) value).toInstant();
-    }
-    if (value instanceof LocalDate) {
-      return ((LocalDate) value).atStartOfDay(ZoneOffset.UTC).toInstant();
-    }
-    String s = value.toString().trim();
+  private static Instant parseInstant(String s) {
     if (s.length() == 10 && s.charAt(4) == '-' && s.charAt(7) == '-') {
       return LocalDate.parse(s, DateTimeFormatter.ISO_LOCAL_DATE)
           .atStartOfDay(ZoneOffset.UTC)
@@ -394,80 +427,11 @@ public final class NeptuneRowMapper implements Serializable {
     return OffsetDateTime.parse(s, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant();
   }
 
-  @Nullable
-  private static Object unwrapSingleValue(@Nullable Object value) {
-    if (value instanceof List<?>) {
-      List<?> list = (List<?>) value;
-      if (list.isEmpty()) {
-        return null;
-      }
-      return list.size() == 1 ? list.get(0) : list;
-    }
-    return value;
-  }
-
-  @Nullable
-  private static Object normalizeForJson(@Nullable Object value) {
-    if (value == null) {
-      return null;
-    }
-    if (value instanceof List<?>) {
-      List<?> list = (List<?>) value;
-      if (list.size() == 1) {
-        return normalizeForJson(list.get(0));
-      }
-      List<Object> normalizedList = new ArrayList<>(list.size());
-      for (Object item : list) {
-        normalizedList.add(normalizeForJson(item));
-      }
-      return normalizedList;
-    }
-    if (value instanceof Collection<?>) {
-      List<Object> normalizedList = new ArrayList<>();
-      for (Object item : (Collection<?>) value) {
-        normalizedList.add(normalizeForJson(item));
-      }
-      return normalizedList;
-    }
-    if (value instanceof Map<?, ?>) {
-      Map<String, Object> normalizedMap = new TreeMap<>();
-      for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
-        normalizedMap.put(String.valueOf(entry.getKey()), normalizeForJson(entry.getValue()));
-      }
-      return normalizedMap;
-    }
-    if (value instanceof Date) {
-      return ((Date) value).toInstant().toString();
-    }
-    if (value instanceof Instant || value instanceof LocalDate) {
-      return value.toString();
-    }
-    if (value instanceof byte[]) {
-      return Base64.getEncoder().encodeToString((byte[]) value);
-    }
-    if (value instanceof ByteBuffer) {
-      ByteBuffer dup = ((ByteBuffer) value).duplicate();
-      byte[] bytes = new byte[dup.remaining()];
-      dup.get(bytes);
-      return Base64.getEncoder().encodeToString(bytes);
-    }
-    if (value instanceof Object[]) {
-      return normalizeForJson(Arrays.asList((Object[]) value));
-    }
-    return value;
-  }
-
-  private static boolean isJsonLiteral(String s) {
-    String trimmed = s.trim();
-    return (trimmed.startsWith("{") && trimmed.endsWith("}"))
-        || (trimmed.startsWith("[") && trimmed.endsWith("]"));
-  }
-
   private static String toJsonString(Object obj) {
     try {
       return JSON_MAPPER.writeValueAsString(obj);
     } catch (Exception e) {
-      throw new IllegalStateException("Failed to serialize Neptune property value to JSON", e);
+      throw new IllegalStateException("Failed to serialize Neptune CSV property to JSON", e);
     }
   }
 
@@ -480,5 +444,15 @@ public final class NeptuneRowMapper implements Serializable {
       }
     }
     return schema;
+  }
+
+  private static final class CsvPropertyCell {
+    final CsvColumnHeader header;
+    @Nullable final String rawValue;
+
+    CsvPropertyCell(CsvColumnHeader header, @Nullable String rawValue) {
+      this.header = header;
+      this.rawValue = rawValue;
+    }
   }
 }

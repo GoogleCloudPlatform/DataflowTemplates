@@ -17,64 +17,76 @@ package com.google.cloud.teleport.v2.source.neptune;
 
 import com.google.auto.value.AutoValue;
 import com.google.cloud.teleport.v2.spanner.migrations.source.config.NeptuneConnectionConfig;
+import com.google.common.base.Preconditions;
 import java.io.Serializable;
 import javax.annotation.Nullable;
 
-/** Serializable data source descriptor for an Amazon Neptune Property Graph cluster. */
+/** Serializable data source descriptor for a {@code neptune-export} CSV dataset. */
 @AutoValue
 public abstract class NeptuneDataSource implements Serializable {
 
   public abstract NeptuneConnectionConfig connectionConfig();
 
+  public abstract String nodesGlob();
+
+  public abstract String edgesGlob();
+
   @Nullable
-  public abstract Integer numPartitions();
+  public abstract String configJsonPath();
 
-  public abstract int fetchSize();
+  public static NeptuneDataSource fromConfig(NeptuneConnectionConfig config) {
+    Preconditions.checkNotNull(config, "NeptuneConnectionConfig must not be null");
+    String baseDir = trimTrailingSlash(config.getExportDirectory());
 
-  public abstract int maxConnections();
+    String nodesGlob =
+        !isBlank(config.getNodesPath())
+            ? config.getNodesPath().trim()
+            : buildSubdirGlob(
+                baseDir,
+                isBlank(config.getNodesSubdir())
+                    ? NeptuneConfigDefaults.DEFAULT_NODES_SUBDIR
+                    : config.getNodesSubdir().trim());
+    String edgesGlob =
+        !isBlank(config.getEdgesPath())
+            ? config.getEdgesPath().trim()
+            : buildSubdirGlob(
+                baseDir,
+                isBlank(config.getEdgesSubdir())
+                    ? NeptuneConfigDefaults.DEFAULT_EDGES_SUBDIR
+                    : config.getEdgesSubdir().trim());
 
-  public static Builder builder() {
-    return new AutoValue_NeptuneDataSource.Builder()
-        .setFetchSize(NeptuneConfigDefaults.DEFAULT_FETCH_SIZE)
-        .setMaxConnections(NeptuneConfigDefaults.DEFAULT_MAX_CONNECTIONS);
+    Preconditions.checkArgument(
+        !isBlank(nodesGlob) || !isBlank(edgesGlob),
+        "Neptune config must specify exportDirectory (or nodesPath / edgesPath).");
+
+    String configFileName =
+        isBlank(config.getConfigFileName())
+            ? NeptuneConfigDefaults.DEFAULT_CONFIG_FILE_NAME
+            : config.getConfigFileName().trim();
+    String configJsonPath = isBlank(baseDir) ? null : baseDir + "/" + configFileName;
+
+    return new AutoValue_NeptuneDataSource(config, nodesGlob, edgesGlob, configJsonPath);
   }
 
-  public static NeptuneDataSource fromConfig(
-      NeptuneConnectionConfig config,
-      @Nullable Integer numPartitions,
-      @Nullable Integer fetchSizeOverride,
-      @Nullable Integer maxConnectionsOverride) {
-    int resolvedFetchSize =
-        (fetchSizeOverride != null && fetchSizeOverride > 0)
-            ? fetchSizeOverride
-            : (config.getFetchSize() > 0
-                ? config.getFetchSize()
-                : NeptuneConfigDefaults.DEFAULT_FETCH_SIZE);
-    int resolvedMaxConnections =
-        (maxConnectionsOverride != null && maxConnectionsOverride > 0)
-            ? maxConnectionsOverride
-            : (config.getMaxConnections() > 0
-                ? config.getMaxConnections()
-                : NeptuneConfigDefaults.DEFAULT_MAX_CONNECTIONS);
-    return builder()
-        .setConnectionConfig(config)
-        .setNumPartitions(numPartitions)
-        .setFetchSize(resolvedFetchSize)
-        .setMaxConnections(resolvedMaxConnections)
-        .build();
+  private static String buildSubdirGlob(String baseDir, String subdir) {
+    if (isBlank(baseDir)) {
+      return "";
+    }
+    return baseDir + "/" + trimTrailingSlash(subdir) + "/" + NeptuneConfigDefaults.CSV_GLOB_SUFFIX;
   }
 
-  @AutoValue.Builder
-  public abstract static class Builder {
+  private static String trimTrailingSlash(@Nullable String path) {
+    if (path == null) {
+      return "";
+    }
+    String trimmed = path.trim();
+    while (trimmed.endsWith("/")) {
+      trimmed = trimmed.substring(0, trimmed.length() - 1);
+    }
+    return trimmed;
+  }
 
-    public abstract Builder setConnectionConfig(NeptuneConnectionConfig value);
-
-    public abstract Builder setNumPartitions(@Nullable Integer value);
-
-    public abstract Builder setFetchSize(int value);
-
-    public abstract Builder setMaxConnections(int value);
-
-    public abstract NeptuneDataSource build();
+  private static boolean isBlank(@Nullable String s) {
+    return s == null || s.trim().isEmpty();
   }
 }
