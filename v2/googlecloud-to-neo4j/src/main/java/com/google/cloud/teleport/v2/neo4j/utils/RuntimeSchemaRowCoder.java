@@ -35,7 +35,6 @@ import org.apache.beam.sdk.coders.VarIntCoder;
 import org.apache.beam.sdk.schemas.Schema;
 import org.apache.beam.sdk.schemas.SchemaTranslation;
 import org.apache.beam.sdk.values.Row;
-import org.jspecify.annotations.NonNull;
 
 /**
  * Coder for {@link Row rows} whose schema is only known at pipeline execution time.
@@ -72,7 +71,7 @@ public class RuntimeSchemaRowCoder extends Coder<Row> {
       CacheBuilder.newBuilder().maximumSize(MAX_CACHED_SCHEMAS).build();
 
   @Override
-  public void encode(Row value, @NonNull OutputStream out) throws IOException {
+  public void encode(Row value, OutputStream out) throws IOException {
     var encodedSchema = encodedFor(value.getSchema());
     LENGTH_CODER.encode(encodedSchema.bytes.length, out);
     out.write(encodedSchema.bytes);
@@ -80,7 +79,7 @@ public class RuntimeSchemaRowCoder extends Coder<Row> {
   }
 
   @Override
-  public Row decode(@NonNull InputStream in) throws IOException {
+  public Row decode(InputStream in) throws IOException {
     int schemaSize = LENGTH_CODER.decode(in);
     var serializedSchema = new byte[schemaSize];
     ByteStreams.readFully(in, serializedSchema);
@@ -123,7 +122,7 @@ public class RuntimeSchemaRowCoder extends Coder<Row> {
   }
 
   @Override
-  public @NonNull List<? extends Coder<?>> getCoderArguments() {
+  public List<? extends Coder<?>> getCoderArguments() {
     return Collections.emptyList();
   }
 
