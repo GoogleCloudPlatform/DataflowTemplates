@@ -89,9 +89,15 @@ pipeline:
       name: ReadSourceData
       config:
         path: "{{ csvPath }}"
-        delimiter: {{ delimiter }}
-        comment: {{ comment }}
-        filename_column: {{ filenameColumn }}
+        {% if delimiter %}
+        delimiter: "{{ delimiter }}"
+        {% endif %}
+        {% if comment %}
+        comment: "{{ comment }}"
+        {% endif %}
+        {% if filenameColumn %}
+        filename_column: "{{ filenameColumn }}"
+        {% endif %}
 
     - type: MapToFields
       name: PrepareEmbeddingColumn
@@ -120,7 +126,9 @@ pipeline:
       config:
         url: "{{ jdbcUrl }}"
         query: "{{ query | default('INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)') }}"
+        {% if username %}
         username: "{{ username }}"
+        {% endif %}
         {% if password %}
         password: {{ password | tojson }}
         {% endif %}
