@@ -33,8 +33,15 @@ import org.apache.kafka.common.config.SslConfigs;
  */
 public class KafkaConfig {
   private static final String SCHEMA_REGISTRY_PREFIX = "schema.registry.";
+  private static final String MANAGED_SCHEMA_REGISTRY_URL_PREFIX =
+      "https://managedkafka.googleapis.com/";
 
   public static Map<String, Object> fromReadOptions(KafkaReadOptions options) {
+    checkManagedKafkaServers(
+        options.getKafkaReadAuthenticationMode(),
+        options.getReadBootstrapServerAndTopic(),
+        options.getKafkaReadValidateManagedKafkaEndpoints(),
+        "kafkaReadValidateManagedKafkaEndpoints");
     Map<String, Object> properties =
         from(
             options.getKafkaReadAuthenticationMode(),
@@ -56,6 +63,11 @@ public class KafkaConfig {
   }
 
   public static Map<String, Object> fromWriteOptions(KafkaWriteOptions options) {
+    checkManagedKafkaServers(
+        options.getKafkaWriteAuthenticationMethod(),
+        options.getWriteBootstrapServerAndTopic(),
+        options.getKafkaWriteValidateManagedKafkaEndpoints(),
+        "kafkaWriteValidateManagedKafkaEndpoints");
     return from(
         options.getKafkaWriteAuthenticationMethod(),
         options.getKafkaWriteKeystoreLocation(),
@@ -154,6 +166,24 @@ public class KafkaConfig {
     } else if (options
         .getSchemaRegistryAuthenticationMode()
         .equals(KafkaAuthenticationMethod.APPLICATION_DEFAULT_CREDENTIALS)) {
+      String url = options.getSchemaRegistryConnectionUrl();
+      // Required even when the endpoint check is turned off.
+      if (url == null || !url.startsWith("https://")) {
+        throw new IllegalArgumentException(
+            "APPLICATION_DEFAULT_CREDENTIALS Schema Registry authentication requires an https://"
+                + " Schema Registry URL.");
+      }
+      // The source endpoint check also covers the Schema Registry.
+      Boolean validate =
+          options.as(KafkaReadOptions.class).getKafkaReadValidateManagedKafkaEndpoints();
+      if (!Boolean.FALSE.equals(validate) && !url.startsWith(MANAGED_SCHEMA_REGISTRY_URL_PREFIX)) {
+        throw new IllegalArgumentException(
+            "APPLICATION_DEFAULT_CREDENTIALS Schema Registry authentication is only supported for"
+                + " Google Cloud Managed Service for Apache Kafka schema registries ("
+                + MANAGED_SCHEMA_REGISTRY_URL_PREFIX
+                + "...). Set kafkaReadValidateManagedKafkaEndpoints=false to turn off this"
+                + " check.");
+      }
       properties.put(SchemaRegistryClientConfig.BEARER_AUTH_CREDENTIALS_SOURCE, (Object) "CUSTOM");
       properties.put(
           SchemaRegistryClientConfig.BEARER_AUTH_CUSTOM_PROVIDER_CLASS,
@@ -235,6 +265,36 @@ public class KafkaConfig {
       throw new RuntimeException("Authentication method not supported: " + authMode);
     }
     return properties;
+  }
+
+  /**
+   * Throws {@link IllegalArgumentException} if {@code authMode} is APPLICATION_DEFAULT_CREDENTIALS,
+   * {@code validate} is not false, and any bootstrap server in {@code bootstrapServerAndTopic} is
+   * not a Google Cloud Managed Service for Apache Kafka bootstrap server. {@code parameterName} is
+   * the template parameter that turns the check off.
+   */
+  private static void checkManagedKafkaServers(
+      String authMode, String bootstrapServerAndTopic, Boolean validate, String parameterName) {
+    if (!KafkaAuthenticationMethod.APPLICATION_DEFAULT_CREDENTIALS.equals(authMode)
+        || Boolean.FALSE.equals(validate)
+        || bootstrapServerAndTopic == null) {
+      return;
+    }
+    // Resolve the servers the same way the templates do; the project argument is not used.
+    String servers =
+        KafkaTopicUtils.getBootstrapServerAndTopic(bootstrapServerAndTopic, null).get(0);
+    for (String server : servers.split(",")) {
+      if (!KafkaTopicUtils.isManagedKafkaBootstrapServer(server)) {
+        throw new IllegalArgumentException(
+            "APPLICATION_DEFAULT_CREDENTIALS authentication is only supported for Google Cloud"
+                + " Managed Service for Apache Kafka bootstrap servers"
+                + " (bootstrap.<cluster>.<region>.managedkafka.<project>.cloud.goog), got: "
+                + server
+                + ". Set "
+                + parameterName
+                + "=false to turn off this check.");
+      }
+    }
   }
 
   public static void createIllegalArgumentException(
