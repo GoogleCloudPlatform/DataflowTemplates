@@ -25,7 +25,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **catalogName**: The name of the Iceberg catalog that contains the table. For example, `my_hadoop_catalog`.
 * **catalogProperties**: A map of properties for setting up the Iceberg catalog. For example, `{"type": "hadoop", "warehouse": "gs://your-bucket/warehouse"}`.
 * **fields**: The output fields to compute, each mapping to the expression or callable that creates them. When writing to Bigtable, the expected mutation schema fields are: 'key' (bytes), 'type' (string: 'SetCell', 'DeleteFromColumn', 'DeleteFromFamily', or 'DeleteFromRow'), 'family_name' (string), 'column_qualifier' (bytes), 'value' (bytes), and 'timestamp_micros' (integer, optional; defaults to -1 for current Bigtable server time). For example, `{"key": {"expression": "key.encode('utf-8')", "output_type": "bytes"}, "type": {"expression": "'SetCell'", "output_type": "string"}, "family_name": {"expression": "'cf1'", "output_type": "string"}, "column_qualifier": {"expression": "b'cq1'", "output_type": "bytes"}, "value": {"expression": "value.encode('utf-8')", "output_type": "bytes"}, "timestamp_micros": {"expression": "timestamp_micros", "output_type": "integer"}}`.
-* **windowing**: Windowing options - see https://beam.apache.org/documentation/sdks/yaml/#windowing. For example, `{"type": "fixed", "size": "10s"}`.
+* **windowing**: Windowing options - see https://beam.apache.org/documentation/sdks/yaml/#windowing For example, `{"type": "fixed", "size": "10s"}`.
 * **projectId**: The Google Cloud project ID of the Bigtable instance. For example, `my-gcp-project`.
 * **instanceId**: The Bigtable instance ID. For example, `my-bigtable-instance`.
 * **tableId**: Bigtable table ID to write the output to. For example, `my-bigtable-table`.
@@ -147,8 +147,8 @@ export CONFIG_PROPERTIES=<configProperties>
 export DROP=<drop>
 export KEEP=<keep>
 export FILTER=<filter>
-export STARTING_STRATEGY=<startingStrategy>
-export POLL_INTERVAL_SECONDS=<pollIntervalSeconds>
+export STARTING_STRATEGY=latest
+export POLL_INTERVAL_SECONDS=60
 export LANGUAGE=python
 
 gcloud dataflow flex-template run "iceberg-cdc-to-bigtable-yaml-job" \
@@ -204,8 +204,8 @@ export CONFIG_PROPERTIES=<configProperties>
 export DROP=<drop>
 export KEEP=<keep>
 export FILTER=<filter>
-export STARTING_STRATEGY=<startingStrategy>
-export POLL_INTERVAL_SECONDS=<pollIntervalSeconds>
+export STARTING_STRATEGY=latest
+export POLL_INTERVAL_SECONDS=60
 export LANGUAGE=python
 
 mvn clean package -PtemplatesRun \
@@ -273,7 +273,7 @@ resource "google_dataflow_flex_template_job" "iceberg_cdc_to_bigtable_yaml" {
     # drop = "<drop>"
     # keep = "<keep>"
     # filter = "<filter>"
-    # startingStrategy = "earliest"
+    # startingStrategy = "latest"
     # pollIntervalSeconds = "60"
     # language = "python"
   }
