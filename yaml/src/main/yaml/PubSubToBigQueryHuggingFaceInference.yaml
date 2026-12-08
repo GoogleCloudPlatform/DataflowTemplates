@@ -103,15 +103,19 @@ pipeline:
             callable: |
               def get_label(row) -> str:
                 pred = row.sentiment.inference
+                if not pred:
+                  return ""
                 item = pred[0] if isinstance(pred, list) else pred
-                return str(item['label'])
+                return str(item.get('label', '')) if isinstance(item, dict) else ""
             output_type: string
           sentiment_score:
             callable: |
               def get_score(row) -> float:
                 pred = row.sentiment.inference
+                if not pred:
+                  return 0.0
                 item = pred[0] if isinstance(pred, list) else pred
-                return float(item['score'])
+                return float(item.get('score', 0.0)) if isinstance(item, dict) else 0.0
             output_type: number
 
     - type: WriteToBigQuery
