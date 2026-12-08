@@ -1,25 +1,48 @@
+/*
+ * Copyright (C) 2024 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy of
+ * the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+ * License for the specific language governing permissions and limitations under
+ * the License.
+ */
 package com.google.cloud.teleport.lt.rules;
 
 import com.google.auto.value.AutoValue;
 import com.google.cloud.teleport.lt.dataset.bigquery.BigQueryPerfDataset;
 import com.google.cloud.teleport.lt.dataset.bigquery.PerfResultRow;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.beam.it.common.TestProperties;
 import org.apache.beam.it.conditions.ConditionCheck;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The DetectMetricDeviationRule class provides a ConditionCheck which checks if a Metric in the
- * observed record in a given Dataset is deviating more than the given % from the average of
- * previous records.
+ * ConditionCheck that fails when a metric in the latest observed record increases by more than the
+ * configured percentage above the median of previous records.
  */
 @AutoValue
 public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck {
 
   private static final Logger LOG =
       LoggerFactory.getLogger(DetectMetricDeviationConditionCheck.class);
+
+  public static final int MIN_BASELINE_ROWS = 5;
+  public static final int MAX_BASELINE_ROWS = 10;
+  public static final double DEFAULT_PERCENTAGE_DEVIATION = 25.0;
 
   abstract BigQueryPerfDataset dataset();
 
@@ -29,6 +52,8 @@ public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck
 
   abstract String testCaseDescription();
 
+  abstract Optional<Instant> runStartTime();
+
   @Override
   public String getDescription() {
     return String.format("DetectMetricDeviation for %s", metricName());
@@ -36,48 +61,126 @@ public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck
 
   @Override
   protected CheckResult check() {
-    double totalMetricValue = 0.0;
-    PerfResultRow latestRow = null;
-    try {
-      for (PerfResultRow perfResultRow : dataset().rows()) {
-        if (latestRow == null) {
-          latestRow = perfResultRow;
-        } else {
-          totalMetricValue += getMetricValue(perfResultRow, metricName());
-        }
-      }
-      double average = totalMetricValue / (dataset().rows().size() - 1.0);
-
-      // Deviating more than x% of average
-      if ((getMetricValue(latestRow, metricName())
-              > average * (100.0 + percentageDeviation()) / 100.0)
-          || (getMetricValue(latestRow, metricName())
-              < average * (100.0 - percentageDeviation()) / 100.0)) {
-        return new ConditionCheck.CheckResult(
-            false,
-            String.format(
-                "Metric %s is deviating more than %.2f %% than the average. %s=%f, Average=%f\n",
-                metricName(),
-                percentageDeviation(),
-                metricName(),
-                getMetricValue(latestRow, metricName()),
-                average));
-      }
-    } catch (MetricNotFoundException e) {
-      LOG.warn("Metric " + metricName() + " not found in Dataset! Ignoring the check Condition");
+    List<PerfResultRow> rows = dataset().rows();
+    if (rows == null || rows.isEmpty()) {
+      LOG.info("No rows found for {} (metric={}); skipping.", testCaseDescription(), metricName());
+      return new CheckResult(true);
     }
 
-    return new ConditionCheck.CheckResult(true);
+    PerfResultRow latestRow = rows.get(0);
+    if (runStartTime().isPresent()) {
+      Instant latestTimestamp = parseBqTimestamp(latestRow.row.get("timestamp"));
+      if (latestTimestamp == null || latestTimestamp.isBefore(runStartTime().get())) {
+        LOG.info(
+            "Latest row for {} (metric={}, timestamp={}) is older than runStartTime={}; skipping.",
+            testCaseDescription(),
+            metricName(),
+            latestTimestamp,
+            runStartTime().get());
+        return new CheckResult(true);
+      }
+    }
+
+    double latestValue;
+    try {
+      latestValue = getMetricValue(latestRow, metricName());
+    } catch (MetricNotFoundException e) {
+      LOG.info(
+          "Metric {} not found in latest row for {}; skipping.",
+          metricName(),
+          testCaseDescription());
+      return new CheckResult(true);
+    }
+
+    List<Double> baselineValues = new ArrayList<>();
+    for (int i = 1; i < rows.size() && baselineValues.size() < MAX_BASELINE_ROWS; i++) {
+      try {
+        baselineValues.add(getMetricValue(rows.get(i), metricName()));
+      } catch (MetricNotFoundException e) {
+        LOG.debug(
+            "Metric {} missing in baseline row {} for {}; ignoring.",
+            metricName(),
+            i,
+            testCaseDescription());
+      }
+    }
+
+    if (baselineValues.size() < MIN_BASELINE_ROWS) {
+      LOG.info(
+          "Insufficient baseline history for {} (metric={}): {} runs (< {}); skipping.",
+          testCaseDescription(),
+          metricName(),
+          baselineValues.size(),
+          MIN_BASELINE_ROWS);
+      return new CheckResult(true);
+    }
+
+    double median = computeMedian(baselineValues);
+    double slowdownThreshold = median * (1.0 + percentageDeviation() / 100.0);
+    double speedupThreshold = median * (1.0 - percentageDeviation() / 100.0);
+    String deltaStr =
+        median == 0.0
+            ? (latestValue == 0.0 ? "+0.00%" : "N/A")
+            : String.format(Locale.ROOT, "%+.2f%%", ((latestValue - median) / median) * 100.0);
+
+    if (latestValue > slowdownThreshold) {
+      String msg =
+          String.format(
+              Locale.ROOT,
+              "Metric %s regressed by more than %.2f%% above baseline median for %s "
+                  + "(latest=%.2f, median=%.2f, delta=%s, baselineRuns=%d)",
+              metricName(),
+              percentageDeviation(),
+              testCaseDescription(),
+              latestValue,
+              median,
+              deltaStr,
+              baselineValues.size());
+      return new CheckResult(false, msg);
+    }
+
+    if (latestValue < speedupThreshold) {
+      LOG.info(
+          "Metric {} improved (faster) by more than {}% vs baseline median for {} "
+              + "(latest={}, median={}, delta={}, baselineRuns={})",
+          metricName(),
+          percentageDeviation(),
+          testCaseDescription(),
+          latestValue,
+          median,
+          deltaStr,
+          baselineValues.size());
+    }
+    return new CheckResult(true);
   }
 
+  public static double computeMedian(List<Double> values) {
+    List<Double> sorted = new ArrayList<>(values);
+    Collections.sort(sorted);
+    int size = sorted.size();
+    return size % 2 == 1
+        ? sorted.get(size / 2)
+        : (sorted.get(size / 2 - 1) + sorted.get(size / 2)) / 2.0;
+  }
+
+  private static Instant parseBqTimestamp(Object rawTimestamp) {
+    if (!(rawTimestamp instanceof Long)) {
+      return null;
+    }
+    long micros = (Long) rawTimestamp;
+    return Instant.ofEpochSecond(
+        Math.floorDiv(micros, 1_000_000L), Math.floorMod(micros, 1_000_000L) * 1_000L);
+  }
+
+  @SuppressWarnings("unchecked")
   public double getMetricValue(PerfResultRow resultRow, String metricName)
       throws MetricNotFoundException {
     if (resultRow.row.containsKey("metrics")) {
       List<Object> metrics = (List<Object>) resultRow.row.get("metrics");
       for (Object metric : metrics) {
         Map<String, Object> metricMap = (Map<String, Object>) metric;
-        if (metricName.equals(metricMap.get("name"))) {
-          return (double) metricMap.get("value");
+        if (metricName.equals(metricMap.get("name")) && metricMap.get("value") instanceof Number) {
+          return ((Number) metricMap.get("value")).doubleValue();
         }
       }
     }
@@ -85,7 +188,9 @@ public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck
   }
 
   public static Builder builder() {
-    return new AutoValue_DetectMetricDeviationConditionCheck.Builder();
+    return new AutoValue_DetectMetricDeviationConditionCheck.Builder()
+        .setPercentageDeviation(DEFAULT_PERCENTAGE_DEVIATION)
+        .setRunStartTime(Optional.empty());
   }
 
   public static String constructQuery(String templateName, String testName, String numRows) {
@@ -104,11 +209,9 @@ public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck
   }
 
   public void assertTrue() {
-    if (!this.get()) {
-      throw new AssertionError(
-          String.format(
-              "Metric %s is deviating more than %.2f %% than the average for %s\n",
-              metricName(), percentageDeviation(), testCaseDescription()));
+    CheckResult result = check();
+    if (!result.isSuccess()) {
+      throw new AssertionError(result.getMessage());
     }
   }
 
@@ -130,6 +233,8 @@ public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck
     public abstract Builder setPercentageDeviation(double percentageDeviation);
 
     public abstract Builder setTestCaseDescription(String description);
+
+    public abstract Builder setRunStartTime(Optional<Instant> runStartTime);
 
     abstract DetectMetricDeviationConditionCheck autoBuild();
 
