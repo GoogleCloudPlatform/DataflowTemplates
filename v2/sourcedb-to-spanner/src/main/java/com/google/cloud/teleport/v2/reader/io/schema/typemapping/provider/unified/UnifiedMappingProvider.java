@@ -59,7 +59,9 @@ public final class UnifiedMappingProvider {
     TIME,
     TIME_INTERVAL,
     TIMESTAMP,
+    TIMESTAMP_NANO,
     TIMESTAMP_WITH_TIME_ZONE,
+    TIMESTAMP_WITH_TIME_ZONE_NANO,
     TIME_WITH_TIME_ZONE,
     VARCHAR,
     UNSUPPORTED,
@@ -93,7 +95,9 @@ public final class UnifiedMappingProvider {
                       Type.TIMESTAMP,
                       LogicalTypes.timestampMicros()
                           .addToSchema(SchemaBuilder.builder().longType()))
+                  .put(Type.TIMESTAMP_NANO, CustomSchema.TimestampNano.SCHEMA)
                   .put(Type.TIMESTAMP_WITH_TIME_ZONE, CustomSchema.TimeStampTz.SCHEMA)
+                  .put(Type.TIMESTAMP_WITH_TIME_ZONE_NANO, CustomSchema.TimeStampTzNano.SCHEMA)
                   .put(Type.TIME_WITH_TIME_ZONE, CustomSchema.TimeTz.SCHEMA)
                   .put(Type.INTERVAL_NANO, IntervalNano.SCHEMA)
                   .build()

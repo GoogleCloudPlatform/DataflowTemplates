@@ -20,6 +20,7 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMapper;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMappingsProvider;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueExtractor;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueMapper;
+import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import com.google.common.collect.ImmutableMap;
 import java.math.BigDecimal;
@@ -27,8 +28,13 @@ import java.nio.ByteBuffer;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.TimeZone;
+import org.apache.avro.generic.GenericRecordBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,6 +49,30 @@ public class SqlServerJdbcValueMappings implements JdbcValueMappingsProvider {
 
   private static final ResultSetValueMapper<Timestamp> sqlTimestampToAvroTimestampMicros =
       (value, schema) -> value.getTime() * 1000 + (value.getNanos() / 1000) % 1000;
+
+  private static final ResultSetValueExtractor<LocalDateTime> localDateTimeExtractor =
+      (rs, index) -> rs.getObject(index, LocalDateTime.class);
+
+  private static final ResultSetValueMapper<LocalDateTime> localDateTimeToAvroTimestampNano =
+      (value, schema) -> {
+        Instant instant = value.toInstant(ZoneOffset.UTC);
+        return new GenericRecordBuilder(TimestampNano.SCHEMA)
+            .set(TimestampNano.SECONDS_FIELD_NAME, instant.getEpochSecond())
+            .set(TimestampNano.NANOS_FIELD_NAME, instant.getNano())
+            .build();
+      };
+
+  private static final ResultSetValueExtractor<OffsetDateTime> offsetDateTimeExtractor =
+      (rs, index) -> rs.getObject(index, OffsetDateTime.class);
+
+  private static final ResultSetValueMapper<OffsetDateTime> offsetDateTimeToAvroTimestampNano =
+      (value, schema) -> {
+        Instant instant = value.toInstant();
+        return new GenericRecordBuilder(TimestampNano.SCHEMA)
+            .set(TimestampNano.SECONDS_FIELD_NAME, instant.getEpochSecond())
+            .set(TimestampNano.NANOS_FIELD_NAME, instant.getNano())
+            .build();
+      };
 
   /* Extract UTC Values for date and time related types */
   private static final ResultSetValueExtractor<Timestamp> utcTimeStampExtractor =
@@ -110,8 +140,8 @@ public class SqlServerJdbcValueMappings implements JdbcValueMappingsProvider {
           .put("REAL", ResultSet::getFloat, valuePassThrough, 4)
           .put("DATE", utcDateExtractor, sqlDateToAvroDate, 3)
           .put("TIME", ResultSet::getString, valuePassThrough, 5)
-          .put("DATETIME2", utcTimeStampExtractor, sqlTimestampToAvroTimestampMicros, 8)
-          .put("DATETIMEOFFSET", utcTimeStampExtractor, sqlTimestampToAvroTimestampMicros, 8)
+          .put("DATETIME2", localDateTimeExtractor, localDateTimeToAvroTimestampNano, 8)
+          .put("DATETIMEOFFSET", offsetDateTimeExtractor, offsetDateTimeToAvroTimestampNano, 8)
           .put("DATETIME", utcTimeStampExtractor, sqlTimestampToAvroTimestampMicros, 10)
           .put("SMALLDATETIME", utcTimeStampExtractor, sqlTimestampToAvroTimestampMicros, 4)
           .put(

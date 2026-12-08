@@ -149,6 +149,60 @@ public final class CustomSchema {
     private TimeStampTz() {}
   }
 
+  /**
+   * Schema to represent a UTC timestamp with nanosecond precision across the full 0001-01-01 to
+   * 9999-12-31 range without signed 64-bit nanosecond overflow.
+   */
+  public static final class TimestampNano {
+    public static final String RECORD_NAME = "timestampNano";
+    public static final String SECONDS_FIELD_NAME = "seconds";
+    public static final String NANOS_FIELD_NAME = "nanos";
+
+    public static final Schema SCHEMA =
+        SchemaBuilder.builder()
+            .record(RECORD_NAME)
+            .fields()
+            .name(SECONDS_FIELD_NAME)
+            .type(Schema.create(Schema.Type.LONG))
+            .noDefault()
+            .name(NANOS_FIELD_NAME)
+            .type(Schema.create(Schema.Type.INT))
+            .noDefault()
+            .endRecord();
+
+    /** Static final class wrapping only constants. * */
+    private TimestampNano() {}
+  }
+
+  /**
+   * Schema to represent a timestamp with time zone and nanosecond precision across the full
+   * 0001-01-01 to 9999-12-31 range without signed 64-bit nanosecond overflow.
+   */
+  public static final class TimeStampTzNano {
+    public static final String RECORD_NAME = "timestampTzNano";
+    public static final String SECONDS_FIELD_NAME = "seconds";
+    public static final String NANOS_FIELD_NAME = "nanos";
+    public static final String OFFSET_FIELD_NAME = "offset";
+
+    public static final Schema SCHEMA =
+        SchemaBuilder.builder()
+            .record(RECORD_NAME)
+            .fields()
+            .name(SECONDS_FIELD_NAME)
+            .type(Schema.create(Schema.Type.LONG))
+            .noDefault()
+            .name(NANOS_FIELD_NAME)
+            .type(Schema.create(Schema.Type.INT))
+            .noDefault()
+            .name(OFFSET_FIELD_NAME)
+            .type(Schema.create(Schema.Type.INT))
+            .noDefault()
+            .endRecord();
+
+    /** Static final class wrapping only constants. * */
+    private TimeStampTzNano() {}
+  }
+
   public static final class TimeTz {
     public static final String RECORD_NAME = "timeTz";
     public static final String TIME_FIELD_NAME = "time";

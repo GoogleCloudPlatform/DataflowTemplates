@@ -86,7 +86,9 @@ public class UnifiedMappingProviderTest {
         .add(UnifiedMappingProvider.Type.TIME)
         .add(UnifiedMappingProvider.Type.TIME_INTERVAL)
         .add(UnifiedMappingProvider.Type.TIMESTAMP)
+        .add(UnifiedMappingProvider.Type.TIMESTAMP_NANO)
         .add(UnifiedMappingProvider.Type.TIMESTAMP_WITH_TIME_ZONE)
+        .add(UnifiedMappingProvider.Type.TIMESTAMP_WITH_TIME_ZONE_NANO)
         .add(UnifiedMappingProvider.Type.TIME_WITH_TIME_ZONE)
         .add(UnifiedMappingProvider.Type.UNSUPPORTED)
         .build();
@@ -123,6 +125,13 @@ public class UnifiedMappingProviderTest {
         .put("TIME_INTERVAL", "{\"type\":\"long\", \"logicalType\":\"time-interval-micros\"}")
         .put("TIMESTAMP", "{\"type\":\"long\", \"logicalType\":\"timestamp-micros\"}")
         .put(
+            "TIMESTAMP_NANO",
+            "{\"type\":\"record\","
+                + "\"name\":\"timestampNano\","
+                + "\"fields\":["
+                + "{\"name\":\"seconds\",\"type\":\"long\"},"
+                + "{\"name\":\"nanos\",\"type\":\"int\"}]}")
+        .put(
             "TIMESTAMP_WITH_TIME_ZONE",
             "{\"type\":\"record\","
                 + "\"name\":\"timestampTz\","
@@ -131,6 +140,14 @@ public class UnifiedMappingProviderTest {
                 + "{\"type\":\"long\",\"logicalType\":\"timestamp-micros\"}},"
                 + "{\"name\":\"offset\",\"type\":"
                 + "{\"type\":\"int\",\"logicalType\":\"time-millis\"}}]}")
+        .put(
+            "TIMESTAMP_WITH_TIME_ZONE_NANO",
+            "{\"type\":\"record\","
+                + "\"name\":\"timestampTzNano\","
+                + "\"fields\":["
+                + "{\"name\":\"seconds\",\"type\":\"long\"},"
+                + "{\"name\":\"nanos\",\"type\":\"int\"},"
+                + "{\"name\":\"offset\",\"type\":\"int\"}]}")
         .put(
             "TIME_WITH_TIME_ZONE",
             "{\"type\":\"record\","

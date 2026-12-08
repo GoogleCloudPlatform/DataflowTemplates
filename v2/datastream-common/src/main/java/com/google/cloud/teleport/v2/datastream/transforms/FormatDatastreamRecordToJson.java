@@ -659,6 +659,16 @@ public class FormatDatastreamRecordToJson
                   .withZoneSameInstant(ZoneId.of("UTC"))
                   .format(DEFAULT_TIMESTAMP_WITH_TZ_FORMATTER));
           break;
+        case "timestampNano":
+        case "timestampTzNano":
+          // seconds and nanos are already UTC epoch coordinates.
+          long tsNanoSeconds = ((Number) element.get("seconds")).longValue();
+          int tsNanoNanos = ((Number) element.get("nanos")).intValue();
+          Instant tsNanoInstant = Instant.ofEpochSecond(tsNanoSeconds, tsNanoNanos);
+          jsonObject.put(
+              fieldName,
+              tsNanoInstant.atOffset(ZoneOffset.UTC).format(DEFAULT_TIMESTAMP_WITH_TZ_FORMATTER));
+          break;
         case "datetime":
           // Datastream's zone-less datetime (SQL Server datetime, datetime2, smalldatetime):
           // days since the epoch plus microseconds of day. The wall-clock value is rendered as a

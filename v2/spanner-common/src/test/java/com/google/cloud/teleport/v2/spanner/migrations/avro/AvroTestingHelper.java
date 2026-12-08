@@ -36,6 +36,31 @@ public class AvroTestingHelper {
           .noDefault()
           .endRecord();
 
+  public static final Schema TIMESTAMP_NANO_SCHEMA =
+      SchemaBuilder.record("timestampNano")
+          .fields()
+          .name("seconds")
+          .type(Schema.create(Schema.Type.LONG))
+          .noDefault()
+          .name("nanos")
+          .type(Schema.create(Schema.Type.INT))
+          .noDefault()
+          .endRecord();
+
+  public static final Schema TIMESTAMPTZ_NANO_SCHEMA =
+      SchemaBuilder.record("timestampTzNano")
+          .fields()
+          .name("seconds")
+          .type(Schema.create(Schema.Type.LONG))
+          .noDefault()
+          .name("nanos")
+          .type(Schema.create(Schema.Type.INT))
+          .noDefault()
+          .name("offset")
+          .type(Schema.create(Schema.Type.INT))
+          .noDefault()
+          .endRecord();
+
   public static final Schema DATETIME_SCHEMA =
       SchemaBuilder.record("datetime")
           .fields()
@@ -114,6 +139,22 @@ public class AvroTestingHelper {
   public static GenericRecord createTimestampTzRecord(Long timestamp, Integer offset) {
     GenericRecord genericRecord = new GenericData.Record(TIMESTAMPTZ_SCHEMA);
     genericRecord.put("timestamp", timestamp);
+    genericRecord.put("offset", offset);
+    return genericRecord;
+  }
+
+  public static GenericRecord createTimestampNanoRecord(Long seconds, Integer nanos) {
+    GenericRecord genericRecord = new GenericData.Record(TIMESTAMP_NANO_SCHEMA);
+    genericRecord.put("seconds", seconds);
+    genericRecord.put("nanos", nanos);
+    return genericRecord;
+  }
+
+  public static GenericRecord createTimestampTzNanoRecord(
+      Long seconds, Integer nanos, Integer offset) {
+    GenericRecord genericRecord = new GenericData.Record(TIMESTAMPTZ_NANO_SCHEMA);
+    genericRecord.put("seconds", seconds);
+    genericRecord.put("nanos", nanos);
     genericRecord.put("offset", offset);
     return genericRecord;
   }

@@ -716,6 +716,13 @@ public class GenericRecordTypeConvertor {
       return fullDate
           .withZoneSameInstant(ZoneId.of("UTC"))
           .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+    } else if (fieldSchema.getName().equals("timestampNano")
+        || fieldSchema.getName().equals("timestampTzNano")) {
+      // seconds and nanos are already UTC epoch coordinates.
+      long seconds = ((Number) element.get("seconds")).longValue();
+      int nanos = ((Number) element.get("nanos")).intValue();
+      Instant timestamp = Instant.ofEpochSecond(seconds, nanos);
+      return timestamp.atOffset(ZoneOffset.UTC).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     } else if (fieldSchema.getName().equals("timeTz")) {
       Long nanoseconds =
           ((Number) getOrDefault(element, "time", 0L)).longValue()
