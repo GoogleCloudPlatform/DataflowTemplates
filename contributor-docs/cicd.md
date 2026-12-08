@@ -196,7 +196,8 @@ As soon as the new runners show up as Idle on GitHub:
   settings.
 - **The token is exposed while it is in the secret.** The runner VMs' service account can read the secret, so any
   workflow job running on a self-hosted runner during that window (including PR jobs on `it` runners) could read it.
-  Keep the window to minutes and use the narrowest, shortest-lived token possible.
+  Keep the window to minutes and use the narrowest, shortest-lived token possible. Fork pull request CI runs
+  do require manual approval, so there is not much risk, but keeping the window short-lived reduces risk.
 - **The token is tied to a personal account.** Registration is performed as the token owner and stops working if that
   person loses admin access.
 - **Runner version must be current.** GitHub rejects registration from runners below its enforced minimum version
