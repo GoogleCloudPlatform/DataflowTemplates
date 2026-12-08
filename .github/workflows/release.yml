@@ -201,7 +201,7 @@ jobs:
 
   release-it-spanner:
     name: Create Release - IT Spanner
-    needs: [release-it-datastream]
+    needs: [release]
     runs-on: [self-hosted, release]
     steps:
       - name: Get releaser identity
@@ -258,7 +258,7 @@ jobs:
 
   release-it-yaml:
     name: Create Release - IT YAML
-    needs: [release-it-spanner]
+    needs: [release]
     runs-on: [self-hosted, release]
     steps:
       - name: Get releaser identity
@@ -313,7 +313,7 @@ jobs:
 
   finalize-release:
     name: Finalize Release
-    needs: [release-it-spanner]
+    needs: [release-it-datastream, release-it-spanner, release-it-yaml]
     permissions:
       contents: write
     runs-on: [self-hosted, release]
