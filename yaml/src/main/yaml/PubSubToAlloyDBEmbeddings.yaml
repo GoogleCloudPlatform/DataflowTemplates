@@ -140,7 +140,9 @@ pipeline:
               model_name: "{{ embeddingModelName | default('text-embedding-005') }}"
               columns: ["embedding"]
               task_type: "{{ taskType | default('RETRIEVAL_DOCUMENT') }}"
-              project: {{ gcpProject }}
+              {% if gcpProject %}
+              project: "{{ gcpProject }}"
+              {% endif %}
               location: "{{ gcpLocation | default('us-central1') }}"
 
     - type: WriteToPostgres
@@ -149,7 +151,9 @@ pipeline:
       config:
         url: "{{ jdbcUrl }}"
         query: "{{ query | default('INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)') }}"
+        {% if username %}
         username: "{{ username }}"
+        {% endif %}
         {% if password %}
         password: {{ password | tojson }}
         {% endif %}
@@ -178,7 +182,9 @@ pipeline:
       config:
         url: "{{ jdbcUrl }}"
         table: "{{ alloydbErrorTable }}"
+        {% if username %}
         username: "{{ username }}"
+        {% endif %}
         {% if password %}
         password: {{ password | tojson }}
         {% endif %}
