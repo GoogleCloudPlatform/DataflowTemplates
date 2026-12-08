@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # For running the script, see
-# https://github.com/GoogleCloudPlatform/DataflowTemplates/blob/main/contributor-docs/maintainers-guide.md#provision-new-runners
+# https://github.com/GoogleCloudPlatform/DataflowTemplates/blob/main/contributor-docs/cicd.md#provision-new-runners
 
 # Defaults
 NAME_SUFFIX="it"
@@ -22,12 +22,22 @@ SIZE=5
 BASE_NAME="gitactions-runner"
 REPO_NAME="DataflowTemplates"
 REPO_OWNER="GoogleCloudPlatform"
-GH_RUNNER_VERSION="2.299.1"
+# GitHub rejects registration from runners older than its enforced minimum
+# version (2.329.0 as of 2026), so keep this reasonably current. See
+# https://github.com/actions/runner/releases
+GH_RUNNER_VERSION="2.338.2"
 
 MACHINE_TYPE="n1-highmem-32"
 BOOT_DISK_SIZE="200GB"
+IMAGE_FAMILY="ubuntu-2404-lts-amd64"
+IMAGE_PROJECT="ubuntu-os-cloud"
+ZONE="us-central1-a"
+# Optional tag appended to the template, group and instance names so that a new
+# group can be created next to an existing one (e.g. "2404").
+GROUP_TAG=""
 
 VERBOSE=0
+ASSUME_YES=0
 
 ############################################################
 # Help                                                     #
@@ -38,7 +48,7 @@ Help()
    echo "Configure github actions runners for running"
    echo "integration and performance tests."
    echo
-   echo "Syntax: configure-runners [-p <PROJECT>] [-a <SA_EMAIL>] [-t <GITHUB_TOKEN>] [-n|S|r|o|s|v|V|h]"
+   echo "Syntax: configure-runners [-p <PROJECT>] [-a <SA_EMAIL>] [-t <GITHUB_TOKEN>] [-n|S|r|o|s|v|m|b|i|g|y|V|h]"
    echo "options:"
    echo "p     Set the name of the Google Cloud project to use."
    echo "a     Set the service account email for the Google Cloud project."
@@ -49,8 +59,12 @@ Help()
    echo "o     (optional) Set the owner of the GitHub repo. Default '$REPO_OWNER'"
    echo "s     (optional) Set the number of runners. Default $SIZE"
    echo "v     (optional) Set the gitactions runner version. Default $GH_RUNNER_VERSION"
-   echo "m     (optional) Set the machine type for the GCE VM runner. $MACHINE_TYPE"
-   echo "b     (optional) Set the boot disk size for the GCE VM runner. $BOOT_DISK_SIZE"
+   echo "m     (optional) Set the machine type for the GCE VM runner. Default $MACHINE_TYPE"
+   echo "b     (optional) Set the boot disk size for the GCE VM runner. Default $BOOT_DISK_SIZE"
+   echo "i     (optional) Set the GCE image family (project $IMAGE_PROJECT). Default $IMAGE_FAMILY"
+   echo "g     (optional) Tag appended to the template/group/instance names, e.g. '2404',"
+   echo "      to create a new group alongside an existing one. Default none"
+   echo "y     (optional) Do not prompt before deleting an existing secret, group or template."
    echo "V     Verbose mode."
    echo "h     Print this Help."
    echo
@@ -63,7 +77,7 @@ Help()
 ############################################################
 
 # Get the options
-while getopts ":h:Vp:a:t:n:S:r:o:s:v:" option; do
+while getopts ":hVyp:a:t:n:S:r:o:s:v:m:b:i:g:" option; do
    case $option in
       h) # display Help
          Help
@@ -90,6 +104,12 @@ while getopts ":h:Vp:a:t:n:S:r:o:s:v:" option; do
          MACHINE_TYPE=$OPTARG;;
       b) # Enter a boot disk size
          BOOT_DISK_SIZE=$OPTARG;;
+      i) # Enter an image family
+         IMAGE_FAMILY=$OPTARG;;
+      g) # Enter a group tag
+         GROUP_TAG=$OPTARG;;
+      y) # Skip delete confirmation
+         ASSUME_YES=1;;
       V) # Verbose
          VERBOSE=1;;
       \?) # Invalid option
@@ -122,8 +142,10 @@ fi;
 RUNNER_NAME="${BASE_NAME}-${NAME_SUFFIX}"
 REPO_URL="https://github.com/$REPO_OWNER/$REPO_NAME"
 
-INSTANCE_TEMPLATE_NAME="nokill-${RUNNER_NAME}-template"
-INSTANCE_GROUP_NAME="nokill-${RUNNER_NAME}-group"
+TAG_SUFFIX="${GROUP_TAG:+-${GROUP_TAG}}"
+INSTANCE_TEMPLATE_NAME="nokill-${RUNNER_NAME}${TAG_SUFFIX}-template"
+INSTANCE_GROUP_NAME="nokill-${RUNNER_NAME}${TAG_SUFFIX}-group"
+BASE_INSTANCE_NAME="nokill-${BASE_NAME}${TAG_SUFFIX}"
 SECRET_NAME="${RUNNER_NAME}-secret"
 
 # Configuration
@@ -134,6 +156,11 @@ echo "  GITHUB_TOKEN=******"
 echo "  RUNNER_NAME=$RUNNER_NAME"
 echo "  NUM_RUNNERS=$SIZE"
 echo "  REPO_URL=$REPO_URL"
+echo "  GH_RUNNER_VERSION=$GH_RUNNER_VERSION"
+echo "  IMAGE=$IMAGE_PROJECT/$IMAGE_FAMILY"
+echo "  INSTANCE_TEMPLATE=$INSTANCE_TEMPLATE_NAME"
+echo "  INSTANCE_GROUP=$INSTANCE_GROUP_NAME ($ZONE)"
+echo "  SECRET=$SECRET_NAME"
 
 # Create helper scripts
 if [ $VERBOSE -eq 1 ]; then echo; echo "Creating startup and shutdown scripts..."; fi
@@ -144,14 +171,42 @@ cat shutdown-script.sh | sed "s/GITACTION_SECRET_NAME/$SECRET_NAME/g" > shutdown
 if [ $VERBOSE -eq 1 ]; then echo; echo "Setting gcloud project to $PROJECT..."; fi
 gcloud config set project ${PROJECT}
 
+# Fail early if the image family does not exist (e.g. a retired Ubuntu LTS).
+if ! gcloud compute images describe-from-family "$IMAGE_FAMILY" --project="$IMAGE_PROJECT" >/dev/null 2>&1; then
+  echo "Error: image family $IMAGE_PROJECT/$IMAGE_FAMILY not found. Pick another with -i."
+  exit 1
+fi
+
+# Deleting an existing group kills any running actions on its runners, so ask
+# before tearing anything down. Use -g to create a new group next to it instead.
+EXISTING=""
+if gcloud compute instance-groups managed describe "$INSTANCE_GROUP_NAME" --zone="$ZONE" >/dev/null 2>&1; then
+  EXISTING="$EXISTING\n  instance group: $INSTANCE_GROUP_NAME (all runners in it will be deleted)"
+fi
+if gcloud compute instance-templates describe "$INSTANCE_TEMPLATE_NAME" >/dev/null 2>&1; then
+  EXISTING="$EXISTING\n  instance template: $INSTANCE_TEMPLATE_NAME"
+fi
+if gcloud secrets describe "$SECRET_NAME" >/dev/null 2>&1; then
+  EXISTING="$EXISTING\n  secret: $SECRET_NAME"
+fi
+if [ -n "$EXISTING" ] && [ $ASSUME_YES -eq 0 ]; then
+  echo
+  echo -e "The following existing resources will be DELETED and recreated:$EXISTING"
+  read -r -p "Continue? [y/N] " REPLY
+  if [[ ! "$REPLY" =~ ^[Yy]$ ]]; then
+    echo "Aborted. Use -g <tag> to create a new group alongside the existing one."
+    exit 1
+  fi
+fi
+
 # Delete existing resources first
 if [ $VERBOSE -eq 1 ]; then echo; echo "Deleting Google Cloud resources..."; fi
 if [ $VERBOSE -eq 1 ]; then echo "  Deleting secret: $SECRET_NAME..."; fi
-printf "y" | gcloud secrets delete $SECRET_NAME
+gcloud secrets delete $SECRET_NAME --quiet
 if [ $VERBOSE -eq 1 ]; then echo "  Deleting instance-group: $INSTANCE_GROUP_NAME..."; fi
-printf "y" | gcloud compute instance-groups managed delete $INSTANCE_GROUP_NAME
+gcloud compute instance-groups managed delete $INSTANCE_GROUP_NAME --zone=$ZONE --quiet
 if [ $VERBOSE -eq 1 ]; then echo "  Deleting instance-template: $INSTANCE_TEMPLATE_NAME..."; fi
-printf "y" | gcloud compute instance-templates delete $INSTANCE_TEMPLATE_NAME
+gcloud compute instance-templates delete $INSTANCE_TEMPLATE_NAME --quiet
 
 
 # Add secret and assign to compute account
@@ -171,8 +226,6 @@ gcloud secrets add-iam-policy-binding $SECRET_NAME \
   --role roles/secretmanager.secretAccessor
 
 # Create instance template
-IMAGE_FAMILY="ubuntu-2004-lts"
-IMAGE_PROJECT="ubuntu-os-cloud"
 BOOT_DISK_TYPE="pd-balanced"
 SCOPE="cloud-platform"
 if [ $VERBOSE -eq 1 ]; then echo; echo "Creating instance template: $INSTANCE_TEMPLATE_NAME..."; fi
@@ -196,11 +249,10 @@ gcloud compute instance-templates create $INSTANCE_TEMPLATE_NAME \
   --metadata-from-file=startup-script=startup-script-${NAME_SUFFIX}.sh,shutdown-script=shutdown-script-${NAME_SUFFIX}.sh
 
 # Create runner group
-ZONE="us-central1-a"
 if [ $VERBOSE -eq 1 ]; then echo; echo "Creating instance group: $INSTANCE_GROUP_NAME with $SIZE runners in $ZONE..."; fi
 gcloud compute instance-groups managed create $INSTANCE_GROUP_NAME \
   --size=${SIZE} \
-  --base-instance-name=nokill-${BASE_NAME} \
+  --base-instance-name=${BASE_INSTANCE_NAME} \
   --template=$INSTANCE_TEMPLATE_NAME \
   --zone=$ZONE
 

@@ -51,8 +51,11 @@ To provision GitHub actions runners, there are a couple prerequisites
 - Must have access to GCP project cloud-teleport-testing
 
 Things to remember:
-- Running the script will tear down existing runners and provision new ones. This will kill any actions currently
-running on any of the runners. Failure to spin up new runner correctly will block PR's and Releases, so use carefully.
+- Running the script will tear down existing runners with the same name and provision new ones. This will kill any
+  actions currently running on any of those runners. Failure to spin up new runner correctly will block PR's and
+  Releases, so use carefully. The script asks for confirmation before deleting an existing group, template or secret
+  (skip with `-y`). To create a new group next to an existing one instead (e.g. when moving to a newer image), pass a
+  tag with `-g`, such as `-g 2404`.
 - After running the script, it is likely the old runners will still be listed under
 https://github.com/GoogleCloudPlatform/DataflowTemplates/settings/actions/runners. Simply force remove these to keep the
 repo clean
@@ -100,7 +103,15 @@ To run the configuration script:
         -a 269744978479-compute@developer.gserviceaccount.com \
         -t $GITACTIONS_TOKEN \
         -S release \
-        -s 1
+        -g 2404 \
+        -s 3
       ```
 
 **Note**: To see optional configurable parameters, run `./configure-runners.sh -h`
+
+**Note**: GitHub refuses to register runners older than its enforced minimum version, so keep the `-v` default
+(`GH_RUNNER_VERSION`) current. The startup script installs whatever version is in the runner secret.
+
+**Note**: To add or remove runners in an existing group without re-provisioning, resize it directly, e.g.
+`gcloud compute instance-groups managed resize nokill-gitactions-runner-release-2404-group --size=4 --zone=us-central1-a`.
+New VMs register using the token in the group's secret, so make sure that token is still valid first.
