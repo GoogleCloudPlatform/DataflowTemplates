@@ -180,18 +180,24 @@ fi
 # Deleting an existing group kills any running actions on its runners, so ask
 # before tearing anything down. Use -g to create a new group next to it instead.
 EXISTING=""
+HAS_GROUP=0
+HAS_TEMPLATE=0
+HAS_SECRET=0
 if gcloud compute instance-groups managed describe "$INSTANCE_GROUP_NAME" --zone="$ZONE" >/dev/null 2>&1; then
+  HAS_GROUP=1
   EXISTING="$EXISTING\n  instance group: $INSTANCE_GROUP_NAME (all runners in it will be deleted)"
 fi
 if gcloud compute instance-templates describe "$INSTANCE_TEMPLATE_NAME" >/dev/null 2>&1; then
+  HAS_TEMPLATE=1
   EXISTING="$EXISTING\n  instance template: $INSTANCE_TEMPLATE_NAME"
 fi
 if gcloud secrets describe "$SECRET_NAME" >/dev/null 2>&1; then
+  HAS_SECRET=1
   EXISTING="$EXISTING\n  secret: $SECRET_NAME"
 fi
 if [ -n "$EXISTING" ] && [ $ASSUME_YES -eq 0 ]; then
   echo
-  echo -e "The following existing resources will be DELETED and recreated:$EXISTING"
+  printf "The following existing resources will be DELETED and recreated:%b\n" "$EXISTING"
   read -r -p "Continue? [y/N] " REPLY
   if [[ ! "$REPLY" =~ ^[Yy]$ ]]; then
     echo "Aborted. Use -g <tag> to create a new group alongside the existing one."
@@ -199,14 +205,22 @@ if [ -n "$EXISTING" ] && [ $ASSUME_YES -eq 0 ]; then
   fi
 fi
 
-# Delete existing resources first
-if [ $VERBOSE -eq 1 ]; then echo; echo "Deleting Google Cloud resources..."; fi
-if [ $VERBOSE -eq 1 ]; then echo "  Deleting secret: $SECRET_NAME..."; fi
-gcloud secrets delete $SECRET_NAME --quiet
-if [ $VERBOSE -eq 1 ]; then echo "  Deleting instance-group: $INSTANCE_GROUP_NAME..."; fi
-gcloud compute instance-groups managed delete $INSTANCE_GROUP_NAME --zone=$ZONE --quiet
-if [ $VERBOSE -eq 1 ]; then echo "  Deleting instance-template: $INSTANCE_TEMPLATE_NAME..."; fi
-gcloud compute instance-templates delete $INSTANCE_TEMPLATE_NAME --quiet
+# Delete existing resources first (only the ones that actually exist)
+if [ -n "$EXISTING" ]; then
+  if [ $VERBOSE -eq 1 ]; then echo; echo "Deleting Google Cloud resources..."; fi
+  if [ $HAS_SECRET -eq 1 ]; then
+    if [ $VERBOSE -eq 1 ]; then echo "  Deleting secret: $SECRET_NAME..."; fi
+    gcloud secrets delete "$SECRET_NAME" --quiet
+  fi
+  if [ $HAS_GROUP -eq 1 ]; then
+    if [ $VERBOSE -eq 1 ]; then echo "  Deleting instance-group: $INSTANCE_GROUP_NAME..."; fi
+    gcloud compute instance-groups managed delete "$INSTANCE_GROUP_NAME" --zone="$ZONE" --quiet
+  fi
+  if [ $HAS_TEMPLATE -eq 1 ]; then
+    if [ $VERBOSE -eq 1 ]; then echo "  Deleting instance-template: $INSTANCE_TEMPLATE_NAME..."; fi
+    gcloud compute instance-templates delete "$INSTANCE_TEMPLATE_NAME" --quiet
+  fi
+fi
 
 
 # Add secret and assign to compute account
