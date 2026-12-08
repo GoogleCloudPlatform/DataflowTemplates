@@ -57,9 +57,15 @@ pipeline:
       name: IngestCatalogListings
       config:
         path: "{{ csvPath }}"
-        delimiter: {{ delimiter }}
-        comment: {{ comment }}
-        filename_column: {{ filenameColumn }}
+        {% if delimiter %}
+        delimiter: "{{ delimiter }}"
+        {% endif %}
+        {% if comment %}
+        comment: "{{ comment }}"
+        {% endif %}
+        {% if filenameColumn %}
+        filename_column: "{{ filenameColumn }}"
+        {% endif %}
 
     - type: MapToFields
       name: LoadVertexImages
@@ -71,7 +77,7 @@ pipeline:
           embedding:
             callable: |
               from vertexai.vision_models import Image
-              def load_image(row):
+              def embedding(row):
                 return Image(gcs_uri=row.image_gcs_uri)
         error_handling:
           output: "errors"
@@ -87,7 +93,9 @@ pipeline:
               model_name: "{{ embeddingModelName | default('multimodalembedding@001') }}"
               columns: ["embedding"]
               dimension: {{ dimension | default(512) }}
-              project: {{ gcpProject }}
+              {% if gcpProject %}
+              project: "{{ gcpProject }}"
+              {% endif %}
               location: "{{ gcpLocation | default('us-central1') }}"
 
     - type: WriteToBigQuery
