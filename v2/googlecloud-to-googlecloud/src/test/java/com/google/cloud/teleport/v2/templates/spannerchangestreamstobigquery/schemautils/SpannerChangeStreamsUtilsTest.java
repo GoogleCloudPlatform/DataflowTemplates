@@ -45,6 +45,29 @@ public final class SpannerChangeStreamsUtilsTest {
   }
 
   @Test
+  public void testAppendNullInt64AndBoolKeyComponents() {
+    JSONObject keys = new JSONObject().put("number", JSONObject.NULL).put("flag", JSONObject.NULL);
+    Key.Builder builder = Key.newBuilder();
+    SpannerChangeStreamsUtils.appendToSpannerKey(
+        TrackedSpannerColumn.create("number", Type.int64(), 1, 1), keys, builder);
+    SpannerChangeStreamsUtils.appendToSpannerKey(
+        TrackedSpannerColumn.create("flag", Type.bool(), 2, 2), keys, builder);
+
+    assertThat(builder.build())
+        .isEqualTo(Key.newBuilder().append((Long) null).append((Boolean) null).build());
+  }
+
+  @Test
+  public void testAppendUnsupportedNullKeyComponentThrows() {
+    TrackedSpannerColumn column = TrackedSpannerColumn.create("data", Type.json(), 1, 1);
+    JSONObject keys = new JSONObject().put("data", JSONObject.NULL);
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> SpannerChangeStreamsUtils.appendToSpannerKey(column, keys, Key.newBuilder()));
+  }
+
+  @Test
   public void testAppendToSpannerKeyMissingKeyStillThrows() {
     JSONObject keysJsonObject = new JSONObject("{\"Col1\":\"123\"}");
     Key.Builder keyBuilder = Key.newBuilder();
