@@ -72,7 +72,8 @@ template:
       help: >
         Parameterized INSERT statement writing source columns and pgvector
         embeddings into AlloyDB (using ?::vector to cast the embedding array
-        into a pgvector column).
+        into a pgvector column). Must contain one ? placeholder per input
+        column, in schema order, with embedding last.
       example: "INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)"
       default: "INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)"
       required: false
@@ -157,7 +158,9 @@ pipeline:
         {% if password %}
         password: {{ password | tojson }}
         {% endif %}
-        secret_manager: {{ secretManager | default('GoogleCloudSecretManager') }}
+        {% if secretManager %}
+        secret_manager: "{{ secretManager }}"
+        {% endif %}
         connection_properties: {{ connectionProperties }}
         batch_size: {{ batchSize }}
         auto_sharding: {{ autoSharding }}
@@ -188,7 +191,9 @@ pipeline:
         {% if password %}
         password: {{ password | tojson }}
         {% endif %}
-        secret_manager: {{ secretManager | default('GoogleCloudSecretManager') }}
+        {% if secretManager %}
+        secret_manager: "{{ secretManager }}"
+        {% endif %}
         connection_properties: {{ connectionProperties }}
         batch_size: {{ batchSize }}
         auto_sharding: {{ autoSharding }}
