@@ -1,3 +1,4 @@
+import importlib
 import sys
 import os
 import unittest
@@ -279,6 +280,18 @@ class TestMain(unittest.TestCase):
         beam_run_args = mock_beam_main.run.call_args[1]['argv']
         req_args = [arg for arg in beam_run_args if arg.startswith('--requirements_file=')]
         self.assertEqual(req_args, [])
+
+    def test_import_logs_warning_when_ml_dependencies_missing(self):
+        try:
+            with patch.dict(sys.modules, {'ml_dependencies': None}):
+                with self.assertLogs(level='WARNING') as logs:
+                    importlib.reload(main)
+                self.assertIsNone(main.ml_dependencies)
+                self.assertTrue(
+                    any('ml_dependencies module not found' in msg for msg in logs.output)
+                )
+        finally:
+            importlib.reload(main)
 
 if __name__ == '__main__':
     unittest.main()

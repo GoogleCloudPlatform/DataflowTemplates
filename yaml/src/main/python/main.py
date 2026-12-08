@@ -32,6 +32,11 @@ from jinja2 import Environment, meta
 try:
     import ml_dependencies
 except ImportError:
+    logging.warning(
+        "ml_dependencies module not found; automatic ML runtime dependency "
+        "injection is disabled. Ensure ml_dependencies.py is included in "
+        "filesToCopy for ML templates."
+    )
     ml_dependencies = None
 
 UNDEFINED_MARKER = "__UNDEFINED_JINJA_VARIABLE__"

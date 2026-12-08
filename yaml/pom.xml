@@ -241,6 +241,26 @@
                  </arguments>
                </configuration>
              </execution>
+             <execution>
+               <id>python-test-launcher</id>
+               <phase>test</phase>
+               <goals>
+                 <goal>exec</goal>
+               </goals>
+               <configuration>
+                 <executable>python</executable>
+                 <workingDirectory>${project.basedir}</workingDirectory>
+                 <arguments>
+                   <argument>-m</argument>
+                   <argument>unittest</argument>
+                   <argument>discover</argument>
+                   <argument>-s</argument>
+                   <argument>src/test/python</argument>
+                   <argument>-p</argument>
+                   <argument>test_*.py</argument>
+                 </arguments>
+               </configuration>
+             </execution>
            </executions>
          </plugin>
        </plugins>

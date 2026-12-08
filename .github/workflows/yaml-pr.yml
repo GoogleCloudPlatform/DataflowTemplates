@@ -184,6 +184,13 @@ jobs:
             -s src/test/python/yaml-template \
             -p '*_test.py' \
             -v
+      - name: Run YAML blueprint launcher unit tests
+        working-directory: yaml
+        run: |
+          PYTHONPATH=src/main/python:../python/src/main/python/yaml-template python -m unittest discover \
+            -s src/test/python \
+            -p 'test_*.py' \
+            -v
   java_integration_smoke_tests_templates:
     name: Dataflow Templates Integration Smoke Tests
     needs: [spotless_check, checkstyle_check, java_build, java_unit_tests, python_unit_tests]
