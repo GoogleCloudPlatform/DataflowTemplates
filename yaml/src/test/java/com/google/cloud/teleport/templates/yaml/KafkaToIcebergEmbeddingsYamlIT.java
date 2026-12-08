@@ -123,9 +123,6 @@ public final class KafkaToIcebergEmbeddingsYamlIT extends TemplateTestBase {
     LaunchInfo info = launchTemplate(options);
     assertThatPipeline(info).isRunning();
 
-    KafkaProducer<String, String> kafkaProducer =
-        kafkaResourceManager.buildProducer(new StringSerializer(), new StringSerializer());
-
     List<Map<String, String>> validEvents =
         List.of(
             Map.of("event_id", "evt-1", "text_content", "Streaming Kafka events into Iceberg."),
@@ -135,11 +132,14 @@ public final class KafkaToIcebergEmbeddingsYamlIT extends TemplateTestBase {
                 "text_content",
                 "SentenceTransformer generates dense embeddings."),
             Map.of("event_id", "evt-3", "text_content", "Apache Beam YAML MLTransform pipeline."));
-    for (Map<String, String> event : validEvents) {
-      publish(kafkaProducer, topicName, event.get("event_id"), new JSONObject(event).toString());
+    try (KafkaProducer<String, String> kafkaProducer =
+        kafkaResourceManager.buildProducer(new StringSerializer(), new StringSerializer())) {
+      for (Map<String, String> event : validEvents) {
+        publish(kafkaProducer, topicName, event.get("event_id"), new JSONObject(event).toString());
+      }
+      // Publish a malformed message to exercise the Kafka dead-letter Iceberg table.
+      publish(kafkaProducer, topicName, "evt-bad", "{not-valid-json");
     }
-    // Publish a malformed message to exercise the Kafka dead-letter Iceberg table.
-    publish(kafkaProducer, topicName, "evt-bad", "{not-valid-json");
 
     PipelineOperator.Result result =
         pipelineOperator()
