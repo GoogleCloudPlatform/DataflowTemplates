@@ -309,6 +309,41 @@ public class FormatDatastreamJsonToJsonTest {
     pipeline.run();
   }
 
+  @Test
+  public void testSortKeys_sqlServer() {
+    FailsafeElementCoder<String, String> coder =
+        FailsafeElementCoder.of(StringUtf8Coder.of(), StringUtf8Coder.of());
+
+    PCollection<String> sortKeys =
+        pipeline
+            .apply("CreateInput", Create.of(EXAMPLE_DATASTREAM_JSON, EXAMPLE_SQLSERVER_JSON))
+            .apply(
+                "Format",
+                ParDo.of(
+                    (FormatDatastreamJsonToJson)
+                        FormatDatastreamJsonToJson.create()
+                            .withStreamName("my-stream")
+                            .withLowercaseSourceColumns(false)
+                            .withSortKeys(true)))
+            .setCoder(coder)
+            .apply("ExtractSortKeys", ParDo.of(new ExtractSortKeysFn()));
+
+    // Only the SQL Server event gets _metadata_sort_keys; the Oracle event doesn't.
+    PAssert.that(sortKeys).containsInAnyOrder("[1640410924408]", "null");
+    pipeline.run();
+  }
+
+  static class ExtractSortKeysFn extends DoFn<FailsafeElement<String, String>, String> {
+    @ProcessElement
+    public void processElement(
+        @Element FailsafeElement<String, String> element, OutputReceiver<String> out)
+        throws JsonProcessingException {
+      JsonNode sortKeys =
+          new ObjectMapper().readTree(element.getPayload()).get("_metadata_sort_keys");
+      out.output(sortKeys != null ? sortKeys.asText() : "null");
+    }
+  }
+
   // Static nested DoFn class to remove timestamp property
   static class RemoveTimestampPropertyFn
       extends DoFn<FailsafeElement<String, String>, FailsafeElement<String, String>> {

@@ -34,6 +34,7 @@ public abstract class FormatDatastreamRecord<InputT, OutputT> extends DoFn<Input
   protected Map<String, String> renameColumns = new HashMap<String, String>();
   protected boolean hashRowId = false;
   protected String datastreamSourceType;
+  protected boolean includeSortKeys = false;
 
   static final String ROW_ID_CHARSET =
       "+/0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -71,6 +72,15 @@ public abstract class FormatDatastreamRecord<InputT, OutputT> extends DoFn<Input
   /** Set the Datastream source type override. */
   public FormatDatastreamRecord withDatastreamSourceType(String datastreamSourceType) {
     this.datastreamSourceType = datastreamSourceType;
+    return this;
+  }
+
+  /**
+   * Set whether to copy Datastream's {@code sort_keys} into {@code _metadata_sort_keys} (a JSON
+   * array) for SQL Server events. Off by default so other templates' output is unchanged.
+   */
+  public FormatDatastreamRecord withSortKeys(Boolean includeSortKeys) {
+    this.includeSortKeys = includeSortKeys;
     return this;
   }
 
