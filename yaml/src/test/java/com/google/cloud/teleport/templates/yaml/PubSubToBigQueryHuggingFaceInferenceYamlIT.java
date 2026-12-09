@@ -105,7 +105,6 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
         LaunchConfig.builder(testName, specPath)
             .addParameter("subscription", inputSubscription.toString())
             .addParameter("table", toTableSpecLegacy(outputTable))
-            .addParameter("createDisposition", "CREATE_IF_NEEDED")
             .addParameter("pubsubReadErrorTable", pubsubErrorsSpec)
             .addParameter("bigqueryWriteErrorTable", bqErrorsSpec);
 
