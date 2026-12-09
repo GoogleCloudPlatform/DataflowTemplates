@@ -499,7 +499,7 @@ public class OracleDMLGenerator implements IDMLGenerator {
       // Non-BYTES Spanner value (e.g. STRING) written to a binary column: Base64 encoded bytes.
       return toTypedBindValue(bindSqlType, decodeBase64(colInputValue));
     }
-    return toBindValueByType(sourceType, StringUtils.replace(colInputValue, "\u0000", ""));
+    return toBindValueByType(sourceType, DMLGeneratorUtils.removeNullBytes(colInputValue));
   }
 
   /** Converts a non-BYTES Spanner value to its string form. */
