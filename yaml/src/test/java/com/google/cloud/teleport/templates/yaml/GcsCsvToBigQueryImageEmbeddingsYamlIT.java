@@ -111,7 +111,6 @@ public final class GcsCsvToBigQueryImageEmbeddingsYamlIT extends TemplateTestBas
             .addParameter("gcpProject", PROJECT)
             .addParameter("gcpLocation", "us-central1")
             .addParameter("table", toTableSpecLegacy(outputTable))
-            .addParameter("createDisposition", "CREATE_IF_NEEDED")
             .addParameter("mapFieldsErrorTable", mapErrorsSpec)
             .addParameter("bigqueryWriteErrorTable", bqErrorsSpec);
 

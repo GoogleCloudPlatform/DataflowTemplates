@@ -127,8 +127,6 @@ pipeline:
       input: LoadVertexImages.errors
       config:
         table: {{ mapFieldsErrorTable }}
-        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
-        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
         num_streams: {{ numStreams | default(1) }}
 
     # 6. Write Vector Catalog errors to BigQuery
@@ -137,8 +135,6 @@ pipeline:
       input: WriteToVectorCatalog.errors
       config:
         table: {{ bigqueryWriteErrorTable }}
-        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
-        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
         num_streams: {{ numStreams | default(1) }}
 
 options:
