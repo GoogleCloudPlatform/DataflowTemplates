@@ -60,6 +60,7 @@ template:
 pipeline:
   type: composite
   transforms:
+    # 1. Read streaming JSON messages from Apache Kafka
     - type: ReadFromKafka
       name: ReadFromKafka
       config:
@@ -83,6 +84,7 @@ pipeline:
         error_handling:
           output: "errors"
 
+    # 2. Copy source text into dedicated embedding field so raw text is preserved
     - type: MapToFields
       name: PrepareEmbeddingColumn
       input: ReadFromKafka
@@ -92,6 +94,7 @@ pipeline:
         fields:
           embedding: "{{ textColumn | default('text_content') }}"
 
+    # 3. Generate text embeddings in real time via SentenceTransformer model
     - type: MLTransform
       name: GenerateEmbeddings
       input: PrepareEmbeddingColumn
@@ -104,6 +107,7 @@ pipeline:
               columns: ["embedding"]
               large_model: {{ largeModel | default(true) }}
 
+    # 4. Write generated embeddings to Apache Iceberg table
     - type: WriteToIceberg
       name: WriteEmbeddingsToIceberg
       input: GenerateEmbeddings
@@ -119,6 +123,7 @@ pipeline:
         table_properties: {{ tableProperties }}
         triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
 
+    # 5. Route Kafka ingest errors to dead-letter queue table in Iceberg
     - type: WriteToIceberg
       name: WriteReadKafkaErrors
       input: ReadFromKafka.errors
