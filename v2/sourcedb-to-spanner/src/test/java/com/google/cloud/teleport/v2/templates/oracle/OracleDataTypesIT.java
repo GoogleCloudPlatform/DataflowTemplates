@@ -106,7 +106,7 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
     createSpannerDDL(spannerResourceManager, SPANNER_DDL_RESOURCE);
 
     Map<String, String> jobParams = new HashMap<>();
-    jobParams.put("jdbcDriverJars", getGcsBasePath() + "/jars/ojdbc8-23.9.0.25.07.jar");
+    jobParams.put("jdbcDriverJars", oracleDriverGCSPath());
     jobParams.put("jdbcDriverClassName", "oracle.jdbc.OracleDriver");
 
     jobInfo =
