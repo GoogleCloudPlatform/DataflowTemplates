@@ -37,8 +37,8 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **gcpProject**: The Google Cloud project ID used to invoke the Vertex AI Embeddings API. Defaults to the pipeline project if omitted. For example, `my-gcp-project`.
 * **gcpLocation**: The Vertex AI region used for embedding generation, such as us-central1. For example, `us-central1`. Defaults to: us-central1.
 * **username**: The database username for authenticating to AlloyDB. For example, `postgres`.
-* **password**: When secretManager is set to GoogleCloudSecretManager, provide a JSON secret specification such as {"name": "my-db-secret", "project": "my-project"}. For example, `{"name": "my-db-secret", "project": "my-project"}`.
-* **secretManager**: Secret manager used to resolve the password secret specification. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. For example, `GoogleCloudSecretManager`. Defaults to: GoogleCloudSecretManager.
+* **password**: Plain database password when secretManager is unset, or a Secret Manager JSON specification such as {"name": "my-db-secret", "project": "my-project"} when secretManager is set. For example, `{"name": "my-db-secret", "project": "my-project"}`.
+* **secretManager**: Secret manager used to resolve the password secret specification. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is used and password is treated as a plain password. For example, `GoogleCloudSecretManager`.
 * **query**: Parameterized INSERT statement writing source columns and pgvector embeddings into AlloyDB (using ?::vector to cast the embedding array into a pgvector column). Must contain one ? placeholder per input column, in schema order, with embedding last. For example, `INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)`. Defaults to: INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector).
 * **connectionProperties**: A semicolon-separated list of key-value pairs for the JDBC connection. For example, `connectTimeout=30`.
 * **batchSize**: The number of records to group together for each write. For example, `1000`. Defaults to: 1000.
@@ -155,7 +155,7 @@ export GCP_PROJECT=<gcpProject>
 export GCP_LOCATION=us-central1
 export USERNAME=<username>
 export PASSWORD=<password>
-export SECRET_MANAGER=GoogleCloudSecretManager
+export SECRET_MANAGER=<secretManager>
 export QUERY="INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)"
 export CONNECTION_PROPERTIES=<connectionProperties>
 export BATCH_SIZE=1000
@@ -226,7 +226,7 @@ export GCP_PROJECT=<gcpProject>
 export GCP_LOCATION=us-central1
 export USERNAME=<username>
 export PASSWORD=<password>
-export SECRET_MANAGER=GoogleCloudSecretManager
+export SECRET_MANAGER=<secretManager>
 export QUERY="INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)"
 export CONNECTION_PROPERTIES=<connectionProperties>
 export BATCH_SIZE=1000
@@ -302,7 +302,7 @@ resource "google_dataflow_flex_template_job" "pubsub_to_alloydb_embeddings_yaml"
     # gcpLocation = "us-central1"
     # username = "<username>"
     # password = "<password>"
-    # secretManager = "GoogleCloudSecretManager"
+    # secretManager = "<secretManager>"
     # query = ""INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)""
     # connectionProperties = "<connectionProperties>"
     # batchSize = "1000"
