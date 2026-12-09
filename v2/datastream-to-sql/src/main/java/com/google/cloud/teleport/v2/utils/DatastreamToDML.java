@@ -391,7 +391,7 @@ public abstract class DatastreamToDML
       return "";
     }
     if (columnObj.isTextual()) {
-      columnValue = "\'" + cleanSql(columnObj.textValue()) + "\'";
+      columnValue = "\'" + escapeStringLiteral(columnObj.textValue()) + "\'";
     } else {
       columnValue = columnObj.toString();
     }
@@ -406,6 +406,11 @@ public abstract class DatastreamToDML
 
   public String getNullValueSql() {
     return "NULL";
+  }
+
+  /** Returns {@code str} escaped for use inside a single-quoted SQL string literal. */
+  protected String escapeStringLiteral(String str) {
+    return cleanSql(str);
   }
 
   public static String cleanSql(String str) {

@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.utils;
 
 import com.google.cloud.teleport.v2.datastream.io.CdcJdbcIO.DataSourceConfiguration;
 import com.google.cloud.teleport.v2.datastream.values.DatastreamRow;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +37,12 @@ public class DatastreamToMySQLDML extends DatastreamToDML {
   @Override
   public String getDefaultQuoteCharacter() {
     return "`";
+  }
+
+  /** MySQL treats backslash as an escape character in string literals by default. */
+  @Override
+  protected String escapeStringLiteral(String str) {
+    return super.escapeStringLiteral(StringUtils.replace(str, "\\", "\\\\"));
   }
 
   @Override
