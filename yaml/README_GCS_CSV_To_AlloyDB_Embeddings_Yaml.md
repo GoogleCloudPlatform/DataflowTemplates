@@ -29,8 +29,8 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **embeddingModelName**: The Hugging Face Hub model identifier compatible with sentence-transformers used to generate text embeddings. For example, `Qwen/Qwen3-Embedding-0.6B`. Defaults to: Qwen/Qwen3-Embedding-0.6B.
 * **largeModel**: If true, shares a single loaded SentenceTransformer model across processes on each worker to reduce memory pressure for large models. For example, `True`.
 * **username**: The database username for authenticating to AlloyDB. For example, `postgres`.
-* **password**: When secretManager is set to GoogleCloudSecretManager, provide a JSON secret specification such as {"name": "my-db-secret", "project": "my-project"}. For example, `{"name": "my-db-secret", "project": "my-project"}`.
-* **secretManager**: Secret manager used to resolve the password secret specification. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. For example, `GoogleCloudSecretManager`. Defaults to: GoogleCloudSecretManager.
+* **password**: Plain database password when secretManager is unset, or a Secret Manager JSON specification such as {"name": "my-db-secret", "project": "my-project"} when secretManager is set. For example, `{"name": "my-db-secret", "project": "my-project"}`.
+* **secretManager**: Secret manager used to resolve the password secret specification. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is used and password is treated as a plain password. For example, `GoogleCloudSecretManager`.
 * **query**: Parameterized INSERT statement writing source columns and pgvector embeddings into AlloyDB (using ?::vector to cast the embedding array into a pgvector column). Must contain one ? placeholder per input column, in schema order, with embedding last. For example, `INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)`. Defaults to: INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector).
 * **connectionProperties**: A semicolon-separated list of key-value pairs for the JDBC connection. For example, `connectTimeout=30`.
 * **batchSize**: The number of records to group together for each write. For example, `1000`. Defaults to: 1000.
@@ -140,7 +140,7 @@ export EMBEDDING_MODEL_NAME=Qwen/Qwen3-Embedding-0.6B
 export LARGE_MODEL=<largeModel>
 export USERNAME=<username>
 export PASSWORD=<password>
-export SECRET_MANAGER=GoogleCloudSecretManager
+export SECRET_MANAGER=<secretManager>
 export QUERY="INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
 export CONNECTION_PROPERTIES=<connectionProperties>
 export BATCH_SIZE=1000
@@ -197,7 +197,7 @@ export EMBEDDING_MODEL_NAME=Qwen/Qwen3-Embedding-0.6B
 export LARGE_MODEL=<largeModel>
 export USERNAME=<username>
 export PASSWORD=<password>
-export SECRET_MANAGER=GoogleCloudSecretManager
+export SECRET_MANAGER=<secretManager>
 export QUERY="INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
 export CONNECTION_PROPERTIES=<connectionProperties>
 export BATCH_SIZE=1000
@@ -266,7 +266,7 @@ resource "google_dataflow_flex_template_job" "gcs_csv_to_alloydb_embeddings_yaml
     # largeModel = "<largeModel>"
     # username = "<username>"
     # password = "<password>"
-    # secretManager = "GoogleCloudSecretManager"
+    # secretManager = "<secretManager>"
     # query = ""INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)""
     # connectionProperties = "<connectionProperties>"
     # batchSize = "1000"

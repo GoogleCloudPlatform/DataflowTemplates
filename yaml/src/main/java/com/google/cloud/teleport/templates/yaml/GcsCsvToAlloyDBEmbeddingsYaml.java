@@ -159,7 +159,7 @@ public interface GcsCsvToAlloyDBEmbeddingsYaml {
       optional = true,
       description = "AlloyDB password or Secret Manager JSON spec.",
       helpText =
-          "When secretManager is set to GoogleCloudSecretManager, provide a JSON secret specification such as {\"name\": \"my-db-secret\", \"project\": \"my-project\"}.",
+          "Plain database password when secretManager is unset, or a Secret Manager JSON specification such as {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when secretManager is set.",
       example = "{\"name\": \"my-db-secret\", \"project\": \"my-project\"}")
   String getPassword();
 
@@ -169,9 +169,8 @@ public interface GcsCsvToAlloyDBEmbeddingsYaml {
       optional = true,
       description = "Secret manager for fetching the AlloyDB password.",
       helpText =
-          "Secret manager used to resolve the password secret specification. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
+          "Secret manager used to resolve the password secret specification. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is used and password is treated as a plain password.",
       example = "GoogleCloudSecretManager")
-  @Default.String("GoogleCloudSecretManager")
   String getSecretManager();
 
   @TemplateParameter.Text(

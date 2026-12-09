@@ -48,9 +48,10 @@ template:
     - name: "password"
       description: "AlloyDB password or Secret Manager JSON spec."
       help: >
-        When secretManager is set to GoogleCloudSecretManager, provide a JSON
-        secret specification such as
-        {\"name\": \"my-db-secret\", \"project\": \"my-project\"}.
+        Plain database password when secretManager is unset, or a Secret
+        Manager JSON specification such as
+        {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when
+        secretManager is set.
       example: '{"name": "my-db-secret", "project": "my-project"}'
       required: false
       type: password
@@ -59,9 +60,9 @@ template:
       help: >
         Secret manager used to resolve the password secret specification.
         Available options: GoogleCloudSecretManager,
-        GoogleCloudHsmGeneratedSecretManager.
+        GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is
+        used and password is treated as a plain password.
       example: "GoogleCloudSecretManager"
-      default: "GoogleCloudSecretManager"
       required: false
       type: text
     - name: "query"
