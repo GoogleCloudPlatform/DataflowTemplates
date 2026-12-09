@@ -76,9 +76,17 @@ pipeline:
         fields:
           embedding:
             callable: |
+              from apache_beam.io.filesystems import FileSystems
               from vertexai.vision_models import Image
               def embedding(row):
-                return Image(gcs_uri=row.image_gcs_uri)
+                uri = getattr(row, "image_gcs_uri", None)
+                if not uri or not isinstance(uri, str) or not uri.startswith("gs://"):
+                  raise ValueError(f"Invalid GCS image URI: {uri!r}")
+                with FileSystems.open(uri) as f:
+                  image_bytes = f.read()
+                if not image_bytes:
+                  raise ValueError(f"Empty image file at URI: {uri}")
+                return Image(image_bytes=image_bytes)
         error_handling:
           output: "errors"
 

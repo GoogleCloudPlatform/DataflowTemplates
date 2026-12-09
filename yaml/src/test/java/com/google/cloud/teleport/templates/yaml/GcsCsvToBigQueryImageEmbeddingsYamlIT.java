@@ -32,6 +32,8 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 import org.apache.beam.it.common.PipelineLauncher.LaunchConfig;
@@ -122,10 +124,24 @@ public final class GcsCsvToBigQueryImageEmbeddingsYamlIT extends TemplateTestBas
 
     TableResult records = bigQueryResourceManager.readTable(TABLE_NAME);
     assertEquals(2, records.getTotalRows());
+    Set<String> itemIds = new HashSet<>();
     for (FieldValueList row : records.iterateAll()) {
       JSONObject record = new JSONObject(row.get(0).getStringValue());
+      itemIds.add(record.getString("item_id"));
       assertEquals(EMBEDDING_DIMENSION, record.getJSONArray("embedding").length());
     }
+    assertEquals(Set.of("item-1", "item-2"), itemIds);
+    assertErrorTableEmpty(MAP_ERROR_TABLE_NAME);
+    assertErrorTableEmpty(BQ_ERROR_TABLE_NAME);
+  }
+
+  private void assertErrorTableEmpty(String tableName) {
+    try {
+      bigQueryResourceManager.getTableIfExists(tableName);
+    } catch (IllegalStateException expectedWhenNoErrorsWritten) {
+      return;
+    }
+    assertEquals(0L, bigQueryResourceManager.getRowCount(tableName).longValue());
   }
 
   private static byte[] createSampleJpeg(Color color) throws IOException {
