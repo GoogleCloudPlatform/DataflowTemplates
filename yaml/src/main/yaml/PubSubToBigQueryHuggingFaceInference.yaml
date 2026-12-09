@@ -52,6 +52,7 @@ template:
 pipeline:
   type: composite
   transforms:
+    # 1. Read streaming text messages from Cloud Pub/Sub
     - type: ReadFromPubSub
       name: ReadMessages
       config:
@@ -76,6 +77,7 @@ pipeline:
         error_handling:
           output: "errors"
 
+    # 2. Run local CPU sentiment classification via Hugging Face pipeline
     - type: RunInference
       name: HuggingFaceInference
       input: ReadMessages
@@ -91,6 +93,7 @@ pipeline:
             inference_fn:
               callable: "lambda batch, pipeline, inference_args: pipeline(list(batch), **inference_args)"
 
+    # 3. Extract typed sentiment label and score for BigQuery
     - type: MapToFields
       name: FormatSentimentOutput
       input: HuggingFaceInference
@@ -118,6 +121,7 @@ pipeline:
                 return float(item.get('score', 0.0)) if isinstance(item, dict) else 0.0
             output_type: number
 
+    # 4. Stream sentiment predictions to BigQuery output table
     - type: WriteToBigQuery
       name: WritePredictions
       input: FormatSentimentOutput
@@ -129,6 +133,7 @@ pipeline:
         error_handling:
           output: "errors"
 
+    # 5. Flatten ReadMessages.errors (element, msg, stack) for BigQuery dead-letter table
     - type: MapToFields
       name: FlattenPubSubErrors
       input: ReadMessages.errors
@@ -143,6 +148,7 @@ pipeline:
           error_message: msg
           stack_trace: stack
 
+    # 6. Write flattened Pub/Sub reading errors to BigQuery error table
     - type: WriteToBigQuery
       name: WriteReadPubSubErrors
       input: FlattenPubSubErrors
@@ -152,6 +158,7 @@ pipeline:
         write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
         num_streams: {{ numStreams | default(1) }}
 
+    # 7. Write BigQuery output sink errors to BigQuery error table
     - type: WriteToBigQuery
       name: WriteBigQueryErrors
       input: WritePredictions.errors
