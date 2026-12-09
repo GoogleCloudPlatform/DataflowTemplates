@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.teleport.v2.templates.datastream.MongoDbChangeEventContext;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
+import com.google.common.base.Strings;
 import com.google.common.base.Throwables;
 import org.apache.beam.sdk.metrics.Counter;
 import org.apache.beam.sdk.metrics.Metrics;
@@ -41,11 +42,15 @@ public class CreateMongoDbChangeEventContextFn
       new TupleTag<>("failedCreation");
 
   private final String shadowCollectionPrefix;
+  private final String databaseCollection;
   private final Counter contextCreationFailures =
       Metrics.counter(CreateMongoDbChangeEventContextFn.class, "contextCreationFailures");
 
-  public CreateMongoDbChangeEventContextFn(String shadowCollectionPrefix) {
+  /** Outputs only events from {@code databaseCollection} when it is not empty. */
+  public CreateMongoDbChangeEventContextFn(
+      String shadowCollectionPrefix, String databaseCollection) {
     this.shadowCollectionPrefix = shadowCollectionPrefix;
+    this.databaseCollection = databaseCollection;
   }
 
   @ProcessElement
@@ -56,6 +61,10 @@ public class CreateMongoDbChangeEventContextFn
       JsonNode originalNode = OBJECT_MAPPER.readTree(element.getOriginalPayload());
       MongoDbChangeEventContext changeEventContext =
           new MongoDbChangeEventContext(jsonNode, originalNode, shadowCollectionPrefix);
+      if (!Strings.isNullOrEmpty(databaseCollection)
+          && !databaseCollection.equals(changeEventContext.getDataCollection())) {
+        return;
+      }
       out.get(successfulCreationTag).output(changeEventContext);
     } catch (Exception e) {
       LOG.error("Error creating MongoDbChangeEventContext, exception: {}, element: {}", e, element);
