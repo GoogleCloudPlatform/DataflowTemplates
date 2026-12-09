@@ -183,8 +183,11 @@ public class IcebergToIcebergCdcYamlIT extends TemplateTestBase {
             .schema(table.schema())
             .overwrite()
             .build();
-    icebergDataWriter.write(record);
-    icebergDataWriter.close();
+    try {
+      icebergDataWriter.write(record);
+    } finally {
+      icebergDataWriter.close();
+    }
     return icebergDataWriter.toDataFile();
   }
 
