@@ -97,6 +97,7 @@ template:
 pipeline:
   type: composite
   transforms:
+    # 1. Read streaming JSON messages from Cloud Pub/Sub
     - type: ReadFromPubSub
       name: ReadFromPubSub
       config:
@@ -121,6 +122,7 @@ pipeline:
         error_handling:
           output: "errors"
 
+    # 2. Copy source text into dedicated embedding field so raw text is preserved
     - type: MapToFields
       name: PrepareEmbeddingColumn
       input: ReadFromPubSub
@@ -130,6 +132,7 @@ pipeline:
         fields:
           embedding: "{{ textColumn | default('text_content') }}"
 
+    # 3. Generate text embeddings in real time via Vertex AI model
     - type: MLTransform
       name: GenerateEmbeddings
       input: PrepareEmbeddingColumn
@@ -146,6 +149,7 @@ pipeline:
               {% endif %}
               location: "{{ gcpLocation | default('us-central1') }}"
 
+    # 4. Write preserved text and pgvector embeddings to AlloyDB
     - type: WriteToPostgres
       name: WriteToAlloyDB
       input: GenerateEmbeddings
@@ -155,6 +159,7 @@ pipeline:
         {% if username %}
         username: "{{ username }}"
         {% endif %}
+        # JSON secret spec when secretManager is set, e.g. '{"name": "my-db-secret", "project": "my-project"}'
         {% if password %}
         password: {{ password | tojson }}
         {% endif %}
@@ -165,6 +170,7 @@ pipeline:
         batch_size: {{ batchSize }}
         auto_sharding: {{ autoSharding }}
 
+    # 5. Flatten ReadFromPubSub.errors (element, msg, stack) for flat JDBC columns
     - type: MapToFields
       name: FlattenPubSubErrors
       input: ReadFromPubSub.errors
@@ -179,6 +185,7 @@ pipeline:
           error_message: msg
           stack_trace: stack
 
+    # 6. Route flattened Pub/Sub parsing errors to dead-letter table in AlloyDB
     - type: WriteToPostgres
       name: WriteToAlloyDB_errors
       input: FlattenPubSubErrors
