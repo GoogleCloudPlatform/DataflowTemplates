@@ -20,7 +20,6 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMapper;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMappingsProvider;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueExtractor;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueMapper;
-import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimeStampTzNano;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import com.google.common.collect.ImmutableMap;
@@ -32,6 +31,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.concurrent.TimeUnit;
+import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.generic.GenericRecordBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,28 +51,24 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
             + TimeUnit.NANOSECONDS.toMicros(value.getNanos());
       };
 
+  private static GenericRecord toTimestampNano(Instant instant) {
+    return new GenericRecordBuilder(TimestampNano.SCHEMA)
+        .set(TimestampNano.SECONDS_FIELD_NAME, instant.getEpochSecond())
+        .set(TimestampNano.NANOS_FIELD_NAME, instant.getNano())
+        .build();
+  }
+
   private static final ResultSetValueExtractor<LocalDateTime> localDateTimeExtractor =
       (rs, fieldName) -> rs.getObject(fieldName, LocalDateTime.class);
 
   private static final ResultSetValueMapper<LocalDateTime> localDateTimeToAvroTimestampNano =
-      (value, schema) -> {
-        Instant instant = value.toInstant(ZoneOffset.UTC);
-        return new GenericRecordBuilder(TimestampNano.SCHEMA)
-            .set(TimestampNano.SECONDS_FIELD_NAME, instant.getEpochSecond())
-            .set(TimestampNano.NANOS_FIELD_NAME, instant.getNano())
-            .build();
-      };
+      (value, schema) -> toTimestampNano(value.toInstant(ZoneOffset.UTC));
 
   private static final ResultSetValueExtractor<ZonedDateTime> zonedDateTimeExtractor =
       (rs, fieldName) -> rs.getObject(fieldName, ZonedDateTime.class);
 
-  private static final ResultSetValueMapper<ZonedDateTime> zonedDateTimeToAvroRecord =
-      (value, schema) ->
-          new GenericRecordBuilder(TimeStampTzNano.SCHEMA)
-              .set(TimeStampTzNano.SECONDS_FIELD_NAME, value.toEpochSecond())
-              .set(TimeStampTzNano.NANOS_FIELD_NAME, value.getNano())
-              .set(TimeStampTzNano.OFFSET_FIELD_NAME, value.getOffset().getTotalSeconds() * 1000)
-              .build();
+  private static final ResultSetValueMapper<ZonedDateTime> zonedDateTimeToAvroTimestampNano =
+      (value, schema) -> toTimestampNano(value.toInstant());
 
   private static final ResultSetValueMapper<java.math.BigDecimal> bigDecimalToByteArray =
       (value, schema) -> {
@@ -254,7 +250,11 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-F2EBDFEC-8BDD-48ED-9C1C-509BFDC4B325
            * Oracle essentially allocates exactly 13 physical bytes natively for standard representation.
            */
-          .put("TIMESTAMP WITH TIME ZONE", zonedDateTimeExtractor, zonedDateTimeToAvroRecord, 13)
+          .put(
+              "TIMESTAMP WITH TIME ZONE",
+              zonedDateTimeExtractor,
+              zonedDateTimeToAvroTimestampNano,
+              13)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-F2EBDFEC-8BDD-48ED-9C1C-509BFDC4B325
            * Oracle essentially allocates exactly 11 physical bytes natively for standard representation.
@@ -262,7 +262,7 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
           .put(
               "TIMESTAMP WITH LOCAL TIME ZONE",
               zonedDateTimeExtractor,
-              zonedDateTimeToAvroRecord,
+              zonedDateTimeToAvroTimestampNano,
               11)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-85D757CB-AEE1-41C8-A392-AD31BE662059

@@ -53,11 +53,8 @@ public class OracleSrcToSpSourceConnector extends AbstractJdbcSrcToSpSourceConne
           .put("SMALLINT", UnifiedMappingProvider.Type.LONG)
           .put("DATE", UnifiedMappingProvider.Type.TIMESTAMP)
           .put("TIMESTAMP", UnifiedMappingProvider.Type.TIMESTAMP_NANO)
-          .put(
-              "TIMESTAMP WITH TIME ZONE", UnifiedMappingProvider.Type.TIMESTAMP_WITH_TIME_ZONE_NANO)
-          .put(
-              "TIMESTAMP WITH LOCAL TIME ZONE",
-              UnifiedMappingProvider.Type.TIMESTAMP_WITH_TIME_ZONE_NANO)
+          .put("TIMESTAMP WITH TIME ZONE", UnifiedMappingProvider.Type.TIMESTAMP_NANO)
+          .put("TIMESTAMP WITH LOCAL TIME ZONE", UnifiedMappingProvider.Type.TIMESTAMP_NANO)
           .put("INTERVAL YEAR TO MONTH", UnifiedMappingProvider.Type.STRING)
           .put("INTERVAL DAY TO SECOND", UnifiedMappingProvider.Type.STRING)
           .put("RAW", UnifiedMappingProvider.Type.BYTES)

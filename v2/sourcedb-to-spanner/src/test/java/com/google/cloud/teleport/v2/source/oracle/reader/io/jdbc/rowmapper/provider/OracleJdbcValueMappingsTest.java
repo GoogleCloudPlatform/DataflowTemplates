@@ -19,7 +19,6 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimeStampTzNano;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
 import java.sql.ResultSet;
 import java.time.LocalDateTime;
@@ -72,7 +71,7 @@ public class OracleJdbcValueMappingsTest {
   }
 
   @Test
-  public void testTimestampWithTimeZonePreservesNanosecondsAndOffset() throws Exception {
+  public void testTimestampWithTimeZonePreservesNanosecondsAndUtcInstant() throws Exception {
     OracleJdbcValueMappings provider = new OracleJdbcValueMappings();
     ResultSet rs = mock(ResultSet.class);
 
@@ -82,9 +81,8 @@ public class OracleJdbcValueMappingsTest {
     GenericRecord rec =
         (GenericRecord)
             provider.getMappings().get("TIMESTAMP WITH TIME ZONE").mapValue(rs, "tstz", null);
-    assertThat(rec.get(TimeStampTzNano.SECONDS_FIELD_NAME)).isEqualTo(zdt.toEpochSecond());
-    assertThat(rec.get(TimeStampTzNano.NANOS_FIELD_NAME)).isEqualTo(123456789);
-    assertThat(rec.get(TimeStampTzNano.OFFSET_FIELD_NAME)).isEqualTo(19800000);
+    assertThat(rec.get(TimestampNano.SECONDS_FIELD_NAME)).isEqualTo(zdt.toEpochSecond());
+    assertThat(rec.get(TimestampNano.NANOS_FIELD_NAME)).isEqualTo(123456789);
 
     ZonedDateTime farFuture = ZonedDateTime.of(9999, 12, 31, 23, 59, 59, 999999999, ZoneOffset.UTC);
     when(rs.getObject("tsltz", ZonedDateTime.class)).thenReturn(farFuture);
@@ -94,9 +92,8 @@ public class OracleJdbcValueMappingsTest {
                 .getMappings()
                 .get("TIMESTAMP WITH LOCAL TIME ZONE")
                 .mapValue(rs, "tsltz", null);
-    assertThat(ltzRec.get(TimeStampTzNano.SECONDS_FIELD_NAME)).isEqualTo(farFuture.toEpochSecond());
-    assertThat(ltzRec.get(TimeStampTzNano.NANOS_FIELD_NAME)).isEqualTo(999999999);
-    assertThat(ltzRec.get(TimeStampTzNano.OFFSET_FIELD_NAME)).isEqualTo(0);
+    assertThat(ltzRec.get(TimestampNano.SECONDS_FIELD_NAME)).isEqualTo(farFuture.toEpochSecond());
+    assertThat(ltzRec.get(TimestampNano.NANOS_FIELD_NAME)).isEqualTo(999999999);
 
     ZonedDateTime negOffsetPreEpoch =
         ZonedDateTime.of(1969, 12, 31, 18, 59, 59, 123456789, ZoneOffset.of("-05:00"));
@@ -104,9 +101,8 @@ public class OracleJdbcValueMappingsTest {
     GenericRecord negRec =
         (GenericRecord)
             provider.getMappings().get("TIMESTAMP WITH TIME ZONE").mapValue(rs, "tstz_neg", null);
-    assertThat(negRec.get(TimeStampTzNano.SECONDS_FIELD_NAME)).isEqualTo(-1L);
-    assertThat(negRec.get(TimeStampTzNano.NANOS_FIELD_NAME)).isEqualTo(123456789);
-    assertThat(negRec.get(TimeStampTzNano.OFFSET_FIELD_NAME)).isEqualTo(-18000000);
+    assertThat(negRec.get(TimestampNano.SECONDS_FIELD_NAME)).isEqualTo(-1L);
+    assertThat(negRec.get(TimestampNano.NANOS_FIELD_NAME)).isEqualTo(123456789);
 
     when(rs.getObject("tstz_null", ZonedDateTime.class)).thenReturn(null);
     assertThat(

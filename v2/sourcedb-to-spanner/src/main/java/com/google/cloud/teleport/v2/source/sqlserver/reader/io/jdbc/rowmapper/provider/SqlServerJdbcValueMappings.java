@@ -34,6 +34,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.TimeZone;
+import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.generic.GenericRecordBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,29 +51,24 @@ public class SqlServerJdbcValueMappings implements JdbcValueMappingsProvider {
   private static final ResultSetValueMapper<Timestamp> sqlTimestampToAvroTimestampMicros =
       (value, schema) -> value.getTime() * 1000 + (value.getNanos() / 1000) % 1000;
 
+  private static GenericRecord toTimestampNano(Instant instant) {
+    return new GenericRecordBuilder(TimestampNano.SCHEMA)
+        .set(TimestampNano.SECONDS_FIELD_NAME, instant.getEpochSecond())
+        .set(TimestampNano.NANOS_FIELD_NAME, instant.getNano())
+        .build();
+  }
+
   private static final ResultSetValueExtractor<LocalDateTime> localDateTimeExtractor =
       (rs, index) -> rs.getObject(index, LocalDateTime.class);
 
   private static final ResultSetValueMapper<LocalDateTime> localDateTimeToAvroTimestampNano =
-      (value, schema) -> {
-        Instant instant = value.toInstant(ZoneOffset.UTC);
-        return new GenericRecordBuilder(TimestampNano.SCHEMA)
-            .set(TimestampNano.SECONDS_FIELD_NAME, instant.getEpochSecond())
-            .set(TimestampNano.NANOS_FIELD_NAME, instant.getNano())
-            .build();
-      };
+      (value, schema) -> toTimestampNano(value.toInstant(ZoneOffset.UTC));
 
   private static final ResultSetValueExtractor<OffsetDateTime> offsetDateTimeExtractor =
       (rs, index) -> rs.getObject(index, OffsetDateTime.class);
 
   private static final ResultSetValueMapper<OffsetDateTime> offsetDateTimeToAvroTimestampNano =
-      (value, schema) -> {
-        Instant instant = value.toInstant();
-        return new GenericRecordBuilder(TimestampNano.SCHEMA)
-            .set(TimestampNano.SECONDS_FIELD_NAME, instant.getEpochSecond())
-            .set(TimestampNano.NANOS_FIELD_NAME, instant.getNano())
-            .build();
-      };
+      (value, schema) -> toTimestampNano(value.toInstant());
 
   /* Extract UTC Values for date and time related types */
   private static final ResultSetValueExtractor<Timestamp> utcTimeStampExtractor =
