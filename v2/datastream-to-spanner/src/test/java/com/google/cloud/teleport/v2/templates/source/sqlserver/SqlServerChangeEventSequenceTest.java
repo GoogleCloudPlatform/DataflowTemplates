@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.templates.source.sqlserver;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -33,6 +34,7 @@ import com.google.cloud.spanner.Statement;
 import com.google.cloud.spanner.Struct;
 import com.google.cloud.spanner.TransactionContext;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
+import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventContext;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequence;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequenceComparisonException;
@@ -56,10 +58,21 @@ public final class SqlServerChangeEventSequenceTest {
   }
 
   @Test
-  public void canOrderBasedOnTimestamp() {
-    SqlServerChangeEventSequence oldEvent =
+  public void equalLsnIgnoresTimestamp() {
+    // Events in one Datastream read share a timestamp that is not the commit time; the LSN decides.
+    SqlServerChangeEventSequence event1 =
         new SqlServerChangeEventSequence(previousEventTimestamp, lsn1);
-    SqlServerChangeEventSequence newEvent = new SqlServerChangeEventSequence(eventTimestamp, lsn1);
+    SqlServerChangeEventSequence event2 = new SqlServerChangeEventSequence(eventTimestamp, lsn1);
+
+    assertEquals(0, event1.compareTo(event2));
+    assertEquals(0, event2.compareTo(event1));
+  }
+
+  @Test
+  public void eventsWithoutLsnOrderByTimestamp() {
+    SqlServerChangeEventSequence oldEvent =
+        new SqlServerChangeEventSequence(previousEventTimestamp, "");
+    SqlServerChangeEventSequence newEvent = new SqlServerChangeEventSequence(eventTimestamp, null);
 
     assertTrue(oldEvent.compareTo(newEvent) < 0);
     assertTrue(newEvent.compareTo(oldEvent) > 0);
@@ -89,14 +102,135 @@ public final class SqlServerChangeEventSequenceTest {
   }
 
   @Test
-  public void backfillLsnFormatFallsBackToTimestamp() {
-    // Backfill events carry "XXXXXXXX:XXXXXXXX:XXXX"; as a string it sorts after a later CDC LSN.
+  public void backfillAndCdcOrderByLsnWhenTimestampsInvert() {
+    // Backfill LSN "XXXXXXXX:XXXXXXXX:XXXX" and change-table LSN (plain hex) are the same LSN.
     SqlServerChangeEventSequence backfill =
-        new SqlServerChangeEventSequence(100L, "0000002E:00001890:0002");
+        new SqlServerChangeEventSequence(200L, "0000002E:00001890:0002", /* isUpsert= */ true);
     SqlServerChangeEventSequence cdcUpdate =
-        new SqlServerChangeEventSequence(200L, "0000002E000019000002");
+        new SqlServerChangeEventSequence(100L, "0000002E000019000002", /* isUpsert= */ true);
     assertTrue(backfill.compareTo(cdcUpdate) < 0);
     assertTrue(cdcUpdate.compareTo(backfill) > 0);
+
+    SqlServerChangeEventSequence olderCdc =
+        new SqlServerChangeEventSequence(300L, "0000002E000018800002", /* isUpsert= */ true);
+    assertTrue(olderCdc.compareTo(backfill) < 0);
+    assertTrue(backfill.compareTo(olderCdc) > 0);
+  }
+
+  @Test
+  public void orderingIsTransitiveAcrossBackfillAndCdc() {
+    SqlServerChangeEventSequence cdcInsert =
+        new SqlServerChangeEventSequence(200L, "00000055000049E8000C", /* isUpsert= */ true);
+    SqlServerChangeEventSequence cdcUpdate =
+        new SqlServerChangeEventSequence(100L, "000000620000C1C80002", /* isUpsert= */ true);
+    SqlServerChangeEventSequence backfill =
+        new SqlServerChangeEventSequence(150L, "0000002E:00001890:0002", /* isUpsert= */ true);
+    SqlServerChangeEventSequence emptyLsnBackfill =
+        new SqlServerChangeEventSequence(150L, "", /* isUpsert= */ true);
+
+    assertTrue(backfill.compareTo(cdcInsert) < 0);
+    assertTrue(cdcInsert.compareTo(cdcUpdate) < 0);
+    assertTrue(backfill.compareTo(cdcUpdate) < 0);
+    assertTrue(emptyLsnBackfill.compareTo(backfill) < 0);
+    assertTrue(emptyLsnBackfill.compareTo(cdcInsert) < 0);
+    assertTrue(emptyLsnBackfill.compareTo(cdcUpdate) < 0);
+  }
+
+  @Test
+  public void colonFormatCdcEventsOrderByLsnWhenTimestampsInvert() {
+    // Transaction-log CDC events carry colon-separated LSNs.
+    SqlServerChangeEventSequence older =
+        new SqlServerChangeEventSequence(200L, "00000021:0000010f:0001", /* isUpsert= */ true);
+    SqlServerChangeEventSequence newer =
+        new SqlServerChangeEventSequence(100L, "00000021:0000010f:0002", /* isUpsert= */ false);
+    assertTrue(older.compareTo(newer) < 0);
+    assertTrue(newer.compareTo(older) > 0);
+  }
+
+  @Test
+  public void lsnComparisonIgnoresHexCase() {
+    SqlServerChangeEventSequence older =
+        new SqlServerChangeEventSequence(200L, "0000002e:00001890:0001", /* isUpsert= */ true);
+    SqlServerChangeEventSequence newer =
+        new SqlServerChangeEventSequence(100L, "0000002E:00001890:0002", /* isUpsert= */ true);
+    SqlServerChangeEventSequence newerPlain =
+        new SqlServerChangeEventSequence(100L, "0000002e000018900002", /* isUpsert= */ true);
+    assertTrue(older.compareTo(newer) < 0);
+    assertTrue(newer.compareTo(older) > 0);
+    assertTrue(older.compareTo(newerPlain) < 0);
+    assertEquals(0, newer.compareTo(newerPlain));
+  }
+
+  @Test
+  public void emptyLsnIsOlderThanCdcEventWithEarlierTimestamp() {
+    SqlServerChangeEventSequence emptyLsnBackfill =
+        new SqlServerChangeEventSequence(200L, "", /* isUpsert= */ true);
+    SqlServerChangeEventSequence cdcEvent =
+        new SqlServerChangeEventSequence(100L, "0000002E000019000002", /* isUpsert= */ false);
+    assertTrue(emptyLsnBackfill.compareTo(cdcEvent) < 0);
+    assertTrue(cdcEvent.compareTo(emptyLsnBackfill) > 0);
+  }
+
+  @Test
+  public void zeroLsnIsOlderThanCdcEvent() {
+    SqlServerChangeEventSequence noCdcLsn =
+        new SqlServerChangeEventSequence(200L, "00000000:00000000:0000", /* isUpsert= */ true);
+    SqlServerChangeEventSequence cdcEvent =
+        new SqlServerChangeEventSequence(100L, "00000021000001100001", /* isUpsert= */ true);
+    assertTrue(noCdcLsn.compareTo(cdcEvent) < 0);
+    assertTrue(cdcEvent.compareTo(noCdcLsn) > 0);
+  }
+
+  @Test
+  public void sameLsnInsertAfterDeleteIsApplied() {
+    // Multi-row UPDATE of a unique column: SQL Server CDC records DELETE + INSERT of the same row
+    // with the same LSN. The DELETE was applied first and is now in the shadow table.
+    String lsn = "0000002B000004D80003";
+    SqlServerChangeEventSequence shadowAfterDelete = new SqlServerChangeEventSequence(100L, lsn);
+    SqlServerChangeEventSequence insert =
+        new SqlServerChangeEventSequence(100L, lsn, /* isUpsert= */ true);
+    assertTrue(shadowAfterDelete.compareTo(insert) < 0);
+  }
+
+  @Test
+  public void sameLsnDeleteAfterInsertIsSkipped() {
+    // Same split UPDATE, but the INSERT was applied first and is now in the shadow table.
+    String lsn = "0000002B000004D80003";
+    SqlServerChangeEventSequence shadowAfterInsert = new SqlServerChangeEventSequence(100L, lsn);
+    SqlServerChangeEventSequence delete =
+        new SqlServerChangeEventSequence(200L, lsn, /* isUpsert= */ false);
+    assertTrue(shadowAfterInsert.compareTo(delete) >= 0);
+  }
+
+  @Test
+  public void sameLsnDeleteIsOlderThanInsert() {
+    String lsn = "0000002B000004D80003";
+    SqlServerChangeEventSequence delete =
+        new SqlServerChangeEventSequence(200L, lsn, /* isUpsert= */ false);
+    SqlServerChangeEventSequence insert =
+        new SqlServerChangeEventSequence(100L, lsn, /* isUpsert= */ true);
+    assertTrue(delete.compareTo(insert) < 0);
+    assertTrue(insert.compareTo(delete) > 0);
+  }
+
+  @Test
+  public void shadowTableSequencesWithSameLsnAreEqual() {
+    // Used by the cross-database lock validation, which re-reads the same shadow row.
+    SqlServerChangeEventSequence first = new SqlServerChangeEventSequence(100L, lsn1);
+    SqlServerChangeEventSequence second = new SqlServerChangeEventSequence(100L, lsn1);
+    assertEquals(0, first.compareTo(second));
+  }
+
+  @Test
+  public void normalizeLsn() {
+    assertEquals("", SqlServerChangeEventSequence.normalizeLsn(null));
+    assertEquals("", SqlServerChangeEventSequence.normalizeLsn(""));
+    assertEquals(
+        "0000002E000018900002",
+        SqlServerChangeEventSequence.normalizeLsn("0000002e:00001890:0002"));
+    assertEquals("0000002E000018900002", SqlServerChangeEventSequence.normalizeLsn("2e:1890:2"));
+    assertEquals(
+        "0000002E000018900002", SqlServerChangeEventSequence.normalizeLsn("0000002e000018900002"));
   }
 
   @Test
@@ -139,6 +273,27 @@ public final class SqlServerChangeEventSequenceTest {
     assertNotNull(sequence);
     assertEquals((Long) eventTimestamp, sequence.getTimestamp());
     assertEquals(lsn1, sequence.getLSN());
+    // Backfill events have no change type and are upserts.
+    assertTrue(sequence.isUpsert());
+  }
+
+  @Test
+  public void testCreateFromChangeEventSetsUpsertFromChangeType() throws Exception {
+    assertTrue(sequenceForChangeType("INSERT").isUpsert());
+    assertTrue(sequenceForChangeType("UPDATE-INSERT").isUpsert());
+    assertTrue(sequenceForChangeType("UPDATE").isUpsert());
+    assertFalse(sequenceForChangeType("DELETE").isUpsert());
+    assertFalse(sequenceForChangeType("UPDATE-DELETE").isUpsert());
+  }
+
+  private SqlServerChangeEventSequence sequenceForChangeType(String changeType) throws Exception {
+    JSONObject json = new JSONObject();
+    json.put(SqlServerDsToSpSourceConnector.SQLSERVER_TIMESTAMP_KEY, eventTimestamp);
+    json.put(SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_KEY, lsn1);
+    json.put(Constants.EVENT_CHANGE_TYPE_KEY, changeType);
+    ChangeEventContext mockContext = mock(ChangeEventContext.class);
+    when(mockContext.getChangeEvent()).thenReturn(getJsonNode(json.toString()));
+    return SqlServerChangeEventSequence.createFromChangeEvent(mockContext);
   }
 
   @Test
@@ -327,6 +482,7 @@ public final class SqlServerChangeEventSequenceTest {
   public void testToString() {
     SqlServerChangeEventSequence sequence = new SqlServerChangeEventSequence(12345L, "test-lsn");
     assertEquals(
-        "SqlServerChangeEventSequence{timestamp=12345, lsn=test-lsn}", sequence.toString());
+        "SqlServerChangeEventSequence{timestamp=12345, lsn=test-lsn, isUpsert=false}",
+        sequence.toString());
   }
 }

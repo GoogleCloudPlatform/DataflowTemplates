@@ -21,6 +21,7 @@ import com.google.cloud.spanner.Statement;
 import com.google.cloud.spanner.Struct;
 import com.google.cloud.spanner.TransactionContext;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
+import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.migrations.convertors.ChangeEventTypeConvertor;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ChangeEventConvertorException;
 import com.google.cloud.teleport.v2.spanner.migrations.spanner.SpannerReadUtils;
@@ -31,6 +32,7 @@ import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequenceComp
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequenceCreationException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Implementation of ChangeEventSequence for SqlServer database which stores change event sequence
@@ -44,10 +46,25 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
   // SqlServer LSN for change event
   private final String lsn;
 
+  // LSN as fixed-width uppercase hex without ':' so that string order is LSN order.
+  private final String normalizedLsn;
+
+  /*
+   * Whether this sequence belongs to an INSERT/UPDATE/backfill event. False for DELETE events and
+   * for sequences read from the shadow table, where the change type is not stored.
+   */
+  private final boolean isUpsert;
+
   SqlServerChangeEventSequence(Long timestamp, String lsn) {
+    this(timestamp, lsn, /* isUpsert= */ false);
+  }
+
+  SqlServerChangeEventSequence(Long timestamp, String lsn, boolean isUpsert) {
     super(SourceConstants.SQLSERVER_SOURCE_TYPE);
     this.timestamp = timestamp;
     this.lsn = lsn;
+    this.normalizedLsn = normalizeLsn(lsn);
+    this.isUpsert = isUpsert;
   }
 
   /*
@@ -68,13 +85,19 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
       lsn = "";
     }
 
+    String changeType = ChangeEventContext.getChangeType(ctx.getChangeEvent());
+    boolean isDelete =
+        Constants.DELETE_EVENT.equalsIgnoreCase(changeType)
+            || Constants.UPDATE_DELETE_EVENT.equalsIgnoreCase(changeType);
+
     // Change events from SqlServer have timestamp and lsn filled in always.
     return new SqlServerChangeEventSequence(
         ChangeEventTypeConvertor.toLong(
             ctx.getChangeEvent(),
             SqlServerDsToSpSourceConnector.SQLSERVER_TIMESTAMP_KEY,
             /* requiredField= */ true),
-        lsn);
+        lsn,
+        /* isUpsert= */ !isDelete);
   }
 
   /*
@@ -131,16 +154,31 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
     return lsn;
   }
 
+  boolean isUpsert() {
+    return isUpsert;
+  }
+
   /*
-   * For SqlServer, LSN is the source of truth for ordering. Datastream's SQL Server change-table
-   * reader does not stamp each event with its own commit time (events in a read share one
-   * timestamp, which can be later than the commit and can move backwards between reads), so
-   * ordering by timestamp first can make a newer UPDATE/DELETE look older and get skipped.
-   * When both events are CDC events with different LSNs, the LSN decides. Datastream's CDC LSN
-   * (the change table __$seqval) is fixed-width hex, so string comparison follows LSN order.
-   * Backfill events use a different format ("0000002E:00001890:0002", or empty/zeros) that does not
-   * compare correctly against CDC LSNs as strings, so if either event is not a CDC event, or the
-   * LSNs are equal, fall back to timestamp, then LSN.
+   * Orders by LSN, which is the source of truth for SQL Server. Timestamp is not used when an LSN
+   * is present: Datastream's SQL Server change-table reader does not stamp each event with its own
+   * commit time (events in a read share one timestamp, which can be later than the commit and can
+   * move backwards between reads).
+   *
+   * <p>This follows Datastream's SQL Server sort_keys, which are [database creation time, LSN,
+   * DELETE ? 0 : 1]:
+   *
+   * <ul>
+   *   <li>LSNs are normalized before comparing. CDC events from change tables carry plain hex
+   *       ("0000002E000019000002"), while backfill and transaction-log CDC events carry
+   *       "0000002E:00001890:0002", possibly in lower case. These are the same 10-byte LSN.
+   *   <li>Equal LSNs: SQL Server CDC records a multi-row UPDATE of a unique column as a DELETE and
+   *       an INSERT of the same row with the same LSN. The DELETE comes first, so an INSERT/UPDATE
+   *       event is newer than a DELETE event or a shadow table entry with the same LSN, and a
+   *       DELETE event is not newer than either. Otherwise, if the DELETE is applied first, the
+   *       INSERT would be skipped and the row would be missing in Spanner.
+   *   <li>Events without an LSN are older than any event with one, and are ordered by timestamp
+   *       among themselves.
+   * </ul>
    */
   @Override
   public int compareTo(ChangeEventSequence o) {
@@ -150,32 +188,49 @@ class SqlServerChangeEventSequence extends ChangeEventSequence {
     }
     SqlServerChangeEventSequence other = (SqlServerChangeEventSequence) o;
 
-    if (isCdcLsn(this.lsn) && isCdcLsn(other.getLSN())) {
-      int lsnComparisonResult = this.lsn.compareTo(other.getLSN());
-      if (lsnComparisonResult != 0) {
-        return lsnComparisonResult;
-      }
+    int lsnComparisonResult = this.normalizedLsn.compareTo(other.normalizedLsn);
+    if (lsnComparisonResult != 0) {
+      return lsnComparisonResult;
     }
-
-    int timestampComparisonResult = this.timestamp.compareTo(other.getTimestamp());
-
-    if (timestampComparisonResult != 0) {
-      return timestampComparisonResult;
-    } else {
-      return this.lsn.compareTo(other.getLSN());
+    if (this.normalizedLsn.isEmpty()) {
+      return this.timestamp.compareTo(other.getTimestamp());
     }
+    return Boolean.compare(this.isUpsert, other.isUpsert());
   }
 
-  /**
-   * CDC events carry the change table __$seqval as plain hex; backfill LSNs are empty or contain
-   * ':'.
+  /*
+   * Returns the LSN as uppercase hex without ':', with each part of "XXXXXXXX:XXXXXXXX:XXXX"
+   * zero-padded to 8, 8 and 4 digits, so that string order matches LSN order. Returns "" for an
+   * empty or missing LSN.
    */
-  private static boolean isCdcLsn(String lsn) {
-    return !lsn.isEmpty() && lsn.indexOf(':') < 0;
+  static String normalizeLsn(String lsn) {
+    if (lsn == null || lsn.isEmpty()) {
+      return "";
+    }
+    String[] parts = lsn.split(":", -1);
+    if (parts.length == 3) {
+      return (padLeft(parts[0], 8) + padLeft(parts[1], 8) + padLeft(parts[2], 4))
+          .toUpperCase(Locale.ROOT);
+    }
+    return lsn.replace(":", "").toUpperCase(Locale.ROOT);
+  }
+
+  private static String padLeft(String part, int width) {
+    if (part.length() >= width) {
+      return part;
+    }
+    return "0".repeat(width - part.length()) + part;
   }
 
   @Override
   public String toString() {
-    return "SqlServerChangeEventSequence{" + "timestamp=" + timestamp + ", lsn=" + lsn + '}';
+    return "SqlServerChangeEventSequence{"
+        + "timestamp="
+        + timestamp
+        + ", lsn="
+        + lsn
+        + ", isUpsert="
+        + isUpsert
+        + '}';
   }
 }
