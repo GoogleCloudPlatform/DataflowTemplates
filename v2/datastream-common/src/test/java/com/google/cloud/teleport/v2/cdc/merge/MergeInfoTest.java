@@ -51,22 +51,23 @@ public final class MergeInfoTest {
   private static final String MERGE_SQL =
       "BEGIN BEGIN TRANSACTION; MERGE `projectId.dataset.table` AS replica USING (SELECT `id,"
           + " cola`,`colb`,`timestamp`,`other` FROM (SELECT `id, cola`,`colb`,`timestamp`,`other`,"
-          + " ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY timestamp DESC, other DESC,"
-          + " metadata_deleteField ASC) as row_num FROM `projectId.dataset.staging_table` WHERE"
+          + " ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY `timestamp` DESC, `other` DESC,"
+          + " `metadata_deleteField` ASC) as row_num FROM `projectId.dataset.staging_table` WHERE"
           + " COALESCE(_PARTITIONTIME, CURRENT_TIMESTAMP()) >= TIMESTAMP(DATE_ADD(CURRENT_DATE(),"
           + " INTERVAL -2 DAY)) AND (COALESCE(_PARTITIONTIME, CURRENT_TIMESTAMP()) >="
           + " TIMESTAMP(DATE_ADD(CURRENT_DATE(), INTERVAL -1 DAY))    OR (_PARTITIONTIME >="
           + " TIMESTAMP(DATE_ADD(CURRENT_DATE(), INTERVAL -2 DAY))        AND"
-          + " metadata_deleteField))) WHERE row_num=1) AS staging ON replica.id = staging.id WHEN"
-          + " MATCHED AND ((replica.timestamp < staging.timestamp) OR "
-          + "((replica.timestamp = staging.timestamp) AND replica.other < staging.other))"
-          + " AND staging.metadata_deleteField=True THEN DELETE WHEN MATCHED AND"
-          + " ((replica.timestamp < staging.timestamp) OR ((replica.timestamp = staging.timestamp)"
-          + " AND replica.other < staging.other)) THEN UPDATE SET `id, cola` ="
-          + " staging.id, cola, `colb` = staging.colb, `timestamp` = staging.timestamp, `other` ="
-          + " staging.other WHEN NOT MATCHED BY TARGET AND staging.metadata_deleteField!=True THEN"
-          + " INSERT(`id, cola`,`colb`,`timestamp`,`other`) VALUES (staging.id, cola, staging.colb,"
-          + " staging.timestamp, staging.other); COMMIT TRANSACTION; END;";
+          + " `metadata_deleteField`))) WHERE row_num=1) AS staging ON replica.`id` = staging.`id`"
+          + " WHEN MATCHED AND ((replica.`timestamp` < staging.`timestamp`) OR"
+          + " ((replica.`timestamp` = staging.`timestamp`) AND replica.`other` < staging.`other`))"
+          + " AND staging.`metadata_deleteField`=True THEN DELETE WHEN MATCHED AND"
+          + " ((replica.`timestamp` < staging.`timestamp`) OR ((replica.`timestamp` ="
+          + " staging.`timestamp`) AND replica.`other` < staging.`other`)) THEN UPDATE SET `id,"
+          + " cola` = staging.`id, cola`, `colb` = staging.`colb`, `timestamp` ="
+          + " staging.`timestamp`, `other` = staging.`other` WHEN NOT MATCHED BY TARGET AND"
+          + " staging.`metadata_deleteField`!=True THEN INSERT(`id, cola`,`colb`,`timestamp`,`other`)"
+          + " VALUES (staging.`id, cola`, staging.`colb`, staging.`timestamp`, staging.`other`);"
+          + " COMMIT TRANSACTION; END;";
 
   @Before
   public void setup() {
@@ -133,6 +134,7 @@ public final class MergeInfoTest {
     assertThat(mergeInfo.getStagingTableReference()).isEqualTo("projectId.dataset.staging_table");
   }
 
+  // Regression guard: plain column names keep the same statement shape, now backtick-quoted.
   @Test
   public void buildMergeStatement_expectedResult() {
     List<String> allPkFields = ImmutableList.of("id");
@@ -153,6 +155,46 @@ public final class MergeInfoTest {
             "job-id-dataset-table");
 
     assertThat(mergeInfo.buildMergeStatement(cfg)).isEqualTo(MERGE_SQL);
+  }
+
+  @Test
+  public void buildMergeStatement_primaryKeyWithSpace_isQuoted() {
+    String sql =
+        buildMergeStatement(
+            ImmutableList.of("order id"),
+            ImmutableList.of("timestamp"),
+            ImmutableList.of("order id", "timestamp"));
+
+    assertThat(sql).contains("PARTITION BY `order id` ");
+    assertThat(sql).contains(" ON replica.`order id` = staging.`order id` ");
+    assertThat(sql).contains("UPDATE SET `order id` = staging.`order id`,");
+    assertThat(sql).contains("VALUES (staging.`order id`, staging.`timestamp`)");
+  }
+
+  @Test
+  public void buildMergeStatement_columnNameWithBacktickAndBackslash_isQuoted() {
+    String sql =
+        buildMergeStatement(
+            ImmutableList.of("a`b"), ImmutableList.of("c\\d"), ImmutableList.of("a`b", "c\\d"));
+
+    assertThat(sql).contains("PARTITION BY `a\\`b` ORDER BY `c\\\\d` DESC");
+    assertThat(sql).contains(" ON replica.`a\\`b` = staging.`a\\`b` ");
+    assertThat(sql).contains("(replica.`c\\\\d` < staging.`c\\\\d`)");
+    assertThat(sql).contains("INSERT(`a\\`b`,`c\\\\d`)");
+  }
+
+  private static String buildMergeStatement(
+      List<String> pkFields, List<String> orderByFields, List<String> mergeFields) {
+    return MergeInfo.create(
+            "projectId",
+            pkFields,
+            orderByFields,
+            "metadata_deleteField",
+            TableId.of("projectId", "dataset", "staging_table"),
+            TableId.of("projectId", "dataset", "table"),
+            mergeFields,
+            "job-id-dataset-table")
+        .buildMergeStatement(MergeConfiguration.bigQueryConfiguration());
   }
 
   @Test
