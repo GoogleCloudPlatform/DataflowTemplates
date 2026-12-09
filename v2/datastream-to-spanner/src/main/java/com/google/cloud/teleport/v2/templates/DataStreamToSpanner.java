@@ -177,6 +177,7 @@ public class DataStreamToSpanner {
     SourceConfig sourceConfig;
     try {
       datastreamClient = new DataStreamClient(gcpOptions.getGcpCredential());
+      datastreamClient.setRootUrl(options.getDataStreamRootUrl());
       sourceConfig = datastreamClient.getSourceConnectionProfile(options.getStreamName());
     } catch (IOException e) {
       LOG.error("IOException Occurred: DataStreamClient failed initialization.");
