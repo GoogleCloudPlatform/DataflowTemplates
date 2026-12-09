@@ -53,6 +53,7 @@ template:
 pipeline:
   type: composite
   transforms:
+    # 1. Ingest catalog records containing image_gcs_uri from Cloud Storage CSV
     - type: ReadFromCsv
       name: IngestCatalogListings
       config:
@@ -67,6 +68,7 @@ pipeline:
         filename_column: "{{ filenameColumn }}"
         {% endif %}
 
+    # 2. Load image bytes from Cloud Storage into Vertex AI Image on target embedding column while preserving CSV columns
     - type: MapToFields
       name: LoadVertexImages
       input: IngestCatalogListings
@@ -90,6 +92,7 @@ pipeline:
         error_handling:
           output: "errors"
 
+    # 3. Generate visual semantic embeddings via Vertex AI Multimodal model
     - type: MLTransform
       name: GenerateImageEmbeddings
       input: LoadVertexImages
@@ -106,6 +109,7 @@ pipeline:
               {% endif %}
               location: "{{ gcpLocation | default('us-central1') }}"
 
+    # 4. Write preserved catalog columns and embedding vectors to BigQuery
     - type: WriteToBigQuery
       name: WriteToVectorCatalog
       input: GenerateImageEmbeddings
@@ -117,6 +121,7 @@ pipeline:
         error_handling:
           output: "errors"
 
+    # 5. Write MapToFields errors to BigQuery
     - type: WriteToBigQuery
       name: WriteMapToFieldsErrors
       input: LoadVertexImages.errors
@@ -126,6 +131,7 @@ pipeline:
         write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
         num_streams: {{ numStreams | default(1) }}
 
+    # 6. Write Vector Catalog errors to BigQuery
     - type: WriteToBigQuery
       name: WriteBigQueryErrors
       input: WriteToVectorCatalog.errors
