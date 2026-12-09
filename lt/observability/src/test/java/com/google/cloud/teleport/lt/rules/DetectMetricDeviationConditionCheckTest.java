@@ -132,6 +132,17 @@ public class DetectMetricDeviationConditionCheckTest {
             "EstimatedCost",
             Optional.empty())
         .assertTrue();
+
+    // Null metrics value in latest row -> handled gracefully without NPE.
+    Map<String, Object> nullMetricsMap = new HashMap<>();
+    nullMetricsMap.put("metrics", null);
+    List<PerfResultRow> nullMetricsRows = new ArrayList<>(rows);
+    nullMetricsRows.set(0, new PerfResultRow(nullMetricsMap));
+    buildCheck(
+            BigQueryPerfDataset.builder().setQuery("SELECT 1").setRows(nullMetricsRows).build(),
+            "RunTime",
+            Optional.empty())
+        .assertTrue();
   }
 
   @Test
@@ -157,6 +168,13 @@ public class DetectMetricDeviationConditionCheckTest {
     BigQueryPerfDataset fresh =
         buildDatasetWithTimestamp("RunTime", 110.0, baseline, BASE_TIME.plusSeconds(600));
     buildCheck(fresh, "RunTime", Optional.of(BASE_TIME)).assertTrue();
+
+    // Missing/null timestamp -> warns and proceeds with check (regression still caught).
+    BigQueryPerfDataset missingTs =
+        buildDatasetWithTimestamp("RunTime", 150.0, baseline, BASE_TIME);
+    missingTs.rows().get(0).row.put("timestamp", null);
+    assertThrows(
+        AssertionError.class, buildCheck(missingTs, "RunTime", Optional.of(BASE_TIME))::assertTrue);
   }
 
   @Test

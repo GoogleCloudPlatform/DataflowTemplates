@@ -69,8 +69,14 @@ public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck
 
     PerfResultRow latestRow = rows.get(0);
     if (runStartTime().isPresent()) {
-      Instant latestTimestamp = parseBqTimestamp(latestRow.row.get("timestamp"));
-      if (latestTimestamp == null || latestTimestamp.isBefore(runStartTime().get())) {
+      Object rawTimestamp = latestRow.row.get("timestamp");
+      Instant latestTimestamp = parseBqTimestamp(rawTimestamp);
+      if (latestTimestamp == null) {
+        LOG.warn(
+            "Could not parse timestamp '{}' for {}; proceeding with check.",
+            rawTimestamp,
+            testCaseDescription());
+      } else if (latestTimestamp.isBefore(runStartTime().get())) {
         LOG.info(
             "Latest row for {} (metric={}, timestamp={}) is older than runStartTime={}; skipping.",
             testCaseDescription(),
@@ -172,15 +178,17 @@ public abstract class DetectMetricDeviationConditionCheck extends ConditionCheck
         Math.floorDiv(micros, 1_000_000L), Math.floorMod(micros, 1_000_000L) * 1_000L);
   }
 
-  @SuppressWarnings("unchecked")
   public double getMetricValue(PerfResultRow resultRow, String metricName)
       throws MetricNotFoundException {
-    if (resultRow.row.containsKey("metrics")) {
-      List<Object> metrics = (List<Object>) resultRow.row.get("metrics");
-      for (Object metric : metrics) {
-        Map<String, Object> metricMap = (Map<String, Object>) metric;
-        if (metricName.equals(metricMap.get("name")) && metricMap.get("value") instanceof Number) {
-          return ((Number) metricMap.get("value")).doubleValue();
+    Object metricsObj = resultRow.row.get("metrics");
+    if (metricsObj instanceof List) {
+      for (Object metric : (List<?>) metricsObj) {
+        if (metric instanceof Map) {
+          Map<?, ?> metricMap = (Map<?, ?>) metric;
+          if (metricName.equals(metricMap.get("name"))
+              && metricMap.get("value") instanceof Number) {
+            return ((Number) metricMap.get("value")).doubleValue();
+          }
         }
       }
     }
