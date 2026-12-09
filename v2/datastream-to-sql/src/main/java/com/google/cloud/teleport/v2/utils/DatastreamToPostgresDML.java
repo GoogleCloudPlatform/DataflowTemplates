@@ -270,12 +270,12 @@ public class DatastreamToPostgresDML extends DatastreamToDML {
           if (element.has("elementValue")) {
             JsonNode elementValue = element.get("elementValue");
             if (!elementValue.isNull()) {
-              elements.add(formatArrayElement(elementValue));
+              elements.add(jsonNodeToSql(elementValue));
             } else {
               elements.add(getNullValueSql());
             }
           } else if (!element.isNull()) {
-            elements.add(formatArrayElement(element));
+            elements.add(jsonNodeToSql(element));
           } else {
             // FIX: Explicitly handle direct nulls in the array
             elements.add(getNullValueSql());
@@ -307,12 +307,5 @@ public class DatastreamToPostgresDML extends DatastreamToDML {
       LOG.error("Error parsing JSON array: {}", jsonValue);
       return getNullValueSql();
     }
-  }
-
-  private String formatArrayElement(JsonNode element) {
-    if (element.isTextual()) {
-      return "\'" + cleanSql(element.textValue()) + "\'";
-    }
-    return element.toString();
   }
 }

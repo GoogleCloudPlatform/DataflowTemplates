@@ -461,7 +461,7 @@ public class DatastreamToDMLTest {
     Map<String, String> tableSchema = new HashMap<>();
     tableSchema.put("jsonb_array", "_JSONB"); // Explicitly specify JSONB array type
     DatastreamToPostgresDML dml = DatastreamToPostgresDML.of(null);
-    String expected = "ARRAY[{\"a\":1,\"b\":\"test\"},{\"c\":true}]::jsonb[]";
+    String expected = "ARRAY['{\"a\":1,\"b\":\"test\"}','{\"c\":true}']::jsonb[]";
 
     String actual = dml.getValueSql(rowObj, "jsonb_array", tableSchema);
 
@@ -532,11 +532,67 @@ public class DatastreamToDMLTest {
     Map<String, String> tableSchema = new HashMap<>();
     tableSchema.put("json_array", "_JSON"); // Explicitly specify JSON array type
     DatastreamToPostgresDML dml = DatastreamToPostgresDML.of(null);
-    String expected = "ARRAY[{\"x\":10,\"y\":\"abc\"},{\"z\":false}]::json[]";
+    String expected = "ARRAY['{\"x\":10,\"y\":\"abc\"}','{\"z\":false}']::json[]";
 
     String actual = dml.getValueSql(rowObj, "json_array", tableSchema);
 
     assertEquals(expected, actual);
+  }
+
+  /** Test that a JSON array element of a json[]/jsonb[] column is one quoted string literal. */
+  @Test
+  public void testJsonArrayElementThatIsAnArray() {
+    String arrayJson =
+        "{\"array_col\": {\"nestedArray\": ["
+            + "  {\"nestedArray\": null, \"elementValue\": [\"it's \\\"q\\\"]\", 1]}"
+            + "], \"elementValue\": null}}";
+    JsonNode rowObj = getRowObj(arrayJson);
+    String[][] cases = {
+      // {column type, expected SQL}
+      {"_JSON", "ARRAY['[\"it''s \\\"q\\\"]\",1]']::json[]"},
+      {"_JSONB", "ARRAY['[\"it''s \\\"q\\\"]\",1]']::jsonb[]"},
+    };
+    for (String[] c : cases) {
+      Map<String, String> tableSchema = new HashMap<>();
+      tableSchema.put("array_col", c[0]);
+      Truth.assertWithMessage("type: %s", c[0])
+          .that(DatastreamToPostgresDML.of(null).getValueSql(rowObj, "array_col", tableSchema))
+          .isEqualTo(c[1]);
+    }
+  }
+
+  /** Test that an object value for a text column is a quoted string literal of its JSON text. */
+  @Test
+  public void testObjectValueForTextColumn() {
+    JsonNode rowObj = getRowObj("{\"text_col\": {\"k\": \"v\", \"p\": \"C:\\\\t\"}}");
+    Map<String, String> tableSchema = new HashMap<>();
+    tableSchema.put("text_col", "TEXT");
+
+    assertEquals(
+        "'{\"k\":\"v\",\"p\":\"C:\\\\t\"}'",
+        DatastreamToPostgresDML.of(null).getValueSql(rowObj, "text_col", tableSchema));
+    // MySQL also doubles the backslashes of the JSON text.
+    assertEquals(
+        "'{\"k\":\"v\",\"p\":\"C:\\\\\\\\t\"}'",
+        DatastreamToMySQLDML.of(null).getValueSql(rowObj, "text_col", tableSchema));
+  }
+
+  /**
+   * Regression guard: JSONB objects with single quotes, numbers and booleans keep their SQL form.
+   */
+  @Test
+  public void testJsonbObjectAndScalarValues() {
+    JsonNode rowObj =
+        getRowObj("{\"jsonb_col\": {\"k\": \"it's\"}, \"num_col\": 12.5, \"bool_col\": true}");
+    Map<String, String> tableSchema = new HashMap<>();
+    tableSchema.put("jsonb_col", "JSONB");
+    tableSchema.put("num_col", "NUMERIC");
+    tableSchema.put("bool_col", "BOOLEAN");
+    DatastreamToPostgresDML dml = DatastreamToPostgresDML.of(null);
+
+    assertEquals("'{\"k\":\"it''s\"}'", dml.getValueSql(rowObj, "jsonb_col", tableSchema));
+    assertEquals("12.5", dml.getValueSql(rowObj, "num_col", tableSchema));
+    assertEquals("true", dml.getValueSql(rowObj, "bool_col", tableSchema));
   }
 
   /**
