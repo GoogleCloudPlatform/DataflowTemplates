@@ -180,7 +180,7 @@ public interface GcsCsvToAlloyDBEmbeddingsYaml {
       optional = true,
       description = "AlloyDB SQL insert statement with pgvector cast.",
       helpText =
-          "Parameterized INSERT statement writing source columns and pgvector embeddings into AlloyDB (using ?::vector to cast the embedding array into a pgvector column).",
+          "Parameterized INSERT statement writing source columns and pgvector embeddings into AlloyDB (using ?::vector to cast the embedding array into a pgvector column). Must contain one ? placeholder per input column, in schema order, with embedding last.",
       example = "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)")
   @Default.String("INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)")
   String getQuery();
