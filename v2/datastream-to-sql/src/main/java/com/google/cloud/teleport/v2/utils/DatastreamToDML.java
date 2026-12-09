@@ -35,6 +35,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
 import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.values.KV;
@@ -56,8 +57,16 @@ public abstract class DatastreamToDML
 
   private static String rowIdColumnName = "rowid";
   private static List<String> defaultPrimaryKeys;
-  private static MappedObjectCache<List<String>, Map<String, String>> tableCache;
-  private static MappedObjectCache<List<String>, List<String>> primaryKeyCache;
+  // Shared per JVM for each (DataSourceConfiguration, refresh minutes), like
+  // CdcJdbcIO.DataSourceProviderFromDataSourceConfiguration does for DataSources.
+  private static final ConcurrentHashMap<
+          List<Object>, MappedObjectCache<List<String>, Map<String, String>>>
+      TABLE_CACHES = new ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<
+          List<Object>, MappedObjectCache<List<String>, List<String>>>
+      PRIMARY_KEY_CACHES = new ConcurrentHashMap<>();
+  private transient MappedObjectCache<List<String>, Map<String, String>> tableCache;
+  private transient MappedObjectCache<List<String>, List<String>> primaryKeyCache;
   private CdcJdbcIO.DataSourceConfiguration dataSourceConfiguration;
   private DataSource dataSource;
   public String quoteCharacter;
@@ -215,17 +224,27 @@ public abstract class DatastreamToDML
   private synchronized void setUpTableCache() {
     if (tableCache == null) {
       tableCache =
-          new JdbcTableCache(this.getDataSource())
-              .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes);
+          TABLE_CACHES.computeIfAbsent(
+              cacheKey(),
+              k ->
+                  new JdbcTableCache(this.getDataSource())
+                      .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes));
     }
   }
 
   private synchronized void setUpPrimaryKeyCache() {
     if (primaryKeyCache == null) {
       primaryKeyCache =
-          new JdbcPrimaryKeyCache(this.getDataSource())
-              .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes);
+          PRIMARY_KEY_CACHES.computeIfAbsent(
+              cacheKey(),
+              k ->
+                  new JdbcPrimaryKeyCache(this.getDataSource())
+                      .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes));
     }
+  }
+
+  private List<Object> cacheKey() {
+    return List.of(this.dataSourceConfiguration, this.schemaCacheRefreshMinutes);
   }
 
   public Map<String, String> getTableSchema(
