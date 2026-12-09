@@ -85,6 +85,7 @@ template:
 pipeline:
   type: composite
   transforms:
+    # 1. Ingest input data containing text content from Cloud Storage CSV
     - type: ReadFromCsv
       name: ReadSourceData
       config:
@@ -99,6 +100,7 @@ pipeline:
         filename_column: "{{ filenameColumn }}"
         {% endif %}
 
+    # 2. Copy source text into dedicated embedding field so raw text is preserved
     - type: MapToFields
       name: PrepareEmbeddingColumn
       input: ReadSourceData
@@ -108,6 +110,7 @@ pipeline:
         fields:
           embedding: "{{ textColumn | default('text_content') }}"
 
+    # 3. Generate text embeddings via SentenceTransformer model
     - type: MLTransform
       name: GenerateEmbeddings
       input: PrepareEmbeddingColumn
@@ -120,6 +123,7 @@ pipeline:
               columns: ["embedding"]
               large_model: {{ largeModel }}
 
+    # 4. Write preserved text and pgvector embeddings to AlloyDB
     - type: WriteToPostgres
       name: WriteToAlloyDB
       input: GenerateEmbeddings
@@ -129,6 +133,7 @@ pipeline:
         {% if username %}
         username: "{{ username }}"
         {% endif %}
+        # JSON secret spec when secretManager is set, e.g. '{"name": "my-db-secret", "project": "my-project"}'
         {% if password %}
         password: {{ password | tojson }}
         {% endif %}
