@@ -23,6 +23,7 @@ import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,6 +39,10 @@ import com.google.cloud.teleport.v2.transforms.CreateDml;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import com.google.common.truth.Truth;
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -1529,5 +1534,63 @@ public class DatastreamToDMLTest {
         "'{\"a\":1,\"b\":\"test\"}','{\"c\":true,\"d\":[1,2]}',"
             + "decode('aGVsbG9fd29ybGQ=','base64'),'Top.Science.Astronomy'::ltree",
         dml.getColumnsValuesSql(rowObj, tableSchema));
+  }
+
+  /** Returns metadata reporting one column {@code column} of type {@code type} as the PK. */
+  private static DatabaseMetaData mockSingleColumnMetaData(String column, String type)
+      throws SQLException {
+    ResultSet columns = mock(ResultSet.class);
+    when(columns.next()).thenReturn(true, false);
+    when(columns.getString("COLUMN_NAME")).thenReturn(column);
+    when(columns.getString("TYPE_NAME")).thenReturn(type);
+    ResultSet primaryKeys = mock(ResultSet.class);
+    when(primaryKeys.next()).thenReturn(true, false);
+    when(primaryKeys.getString("COLUMN_NAME")).thenReturn(column);
+
+    DatabaseMetaData metaData = mock(DatabaseMetaData.class);
+    when(metaData.getColumns(any(), any(), any(), any())).thenReturn(columns);
+    when(metaData.getPrimaryKeys(any(), any(), any())).thenReturn(primaryKeys);
+    return metaData;
+  }
+
+  private static DataSourceConfiguration configFor(DatabaseMetaData metaData) throws SQLException {
+    Connection connection = mock(Connection.class);
+    when(connection.getMetaData()).thenReturn(metaData);
+    DataSource dataSource = mock(DataSource.class);
+    when(dataSource.getConnection()).thenReturn(connection);
+    DataSourceConfiguration config = mock(DataSourceConfiguration.class);
+    when(config.buildDatasource()).thenReturn(dataSource);
+    return config;
+  }
+
+  @Test
+  public void testSchemaCaches_areSeparatePerConfiguration() throws SQLException {
+    DatastreamToPostgresDML alpha =
+        DatastreamToPostgresDML.of(configFor(mockSingleColumnMetaData("alpha_id", "INT8")));
+    DatastreamToPostgresDML beta =
+        DatastreamToPostgresDML.of(configFor(mockSingleColumnMetaData("beta_id", "TEXT")));
+
+    assertThat(alpha.getTableSchema("db", "sch", "tbl")).containsExactly("alpha_id", "INT8");
+    assertThat(beta.getTableSchema("db", "sch", "tbl")).containsExactly("beta_id", "TEXT");
+    assertThat(alpha.getPrimaryKeys("db", "sch", "tbl", getRowObj("{\"alpha_id\": 1}")))
+        .containsExactly("alpha_id");
+    assertThat(beta.getPrimaryKeys("db", "sch", "tbl", getRowObj("{\"beta_id\": \"b\"}")))
+        .containsExactly("beta_id");
+  }
+
+  /** Regression guard: converters with the same configuration share one cache. */
+  @Test
+  public void testSchemaCaches_areSharedForSameConfiguration() throws SQLException {
+    DatabaseMetaData metaData = mockSingleColumnMetaData("id", "INT8");
+    DataSourceConfiguration config = configFor(metaData);
+    JsonNode rowObj = getRowObj("{\"id\": 1}");
+
+    for (DatastreamToPostgresDML dml :
+        Arrays.asList(DatastreamToPostgresDML.of(config), DatastreamToPostgresDML.of(config))) {
+      assertThat(dml.getTableSchema("db", "sch", "shared_tbl")).containsExactly("id", "INT8");
+      assertThat(dml.getPrimaryKeys("db", "sch", "shared_tbl", rowObj)).containsExactly("id");
+    }
+    verify(metaData, times(1)).getColumns("db", "sch", "shared_tbl", null);
+    verify(metaData, times(1)).getPrimaryKeys("db", "sch", "shared_tbl");
   }
 }
