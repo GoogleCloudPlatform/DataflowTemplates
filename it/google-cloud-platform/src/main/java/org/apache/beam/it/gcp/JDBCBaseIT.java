@@ -20,13 +20,13 @@ package org.apache.beam.it.gcp;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.CodeSource;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.beam.it.common.utils.IORedirectUtil;
-import org.junit.Before;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -69,46 +69,68 @@ public abstract class JDBCBaseIT extends TemplateTestBase {
   private static final String ORACLE_VERSION = "23.26.1.0.0";
   private static final String MSSQL_VERSION = "13.6.2.jre11";
 
-  // Name of the jar uploaded to GCS for each driver class, as resolved by setUpJDBC.
+  // Name of the jar uploaded to GCS for each driver class. Jars are uploaded lazily, the first time
+  // a test asks for the corresponding *DriverGCSPath(), so tests only upload the drivers they use.
   private final Map<String, String> uploadedJarNames = new HashMap<>();
 
-  @Before
-  public void setUpJDBC() throws IOException {
-
-    String basePath = getMvnBaseRepoPath();
-
-    uploadDriverJar(MYSQL_DRIVER, mySqlDriverLocalPath(basePath));
-    uploadDriverJar(POSTGRES_DRIVER, postgresDriverLocalPath(basePath));
-    uploadDriverJar(ORACLE_DRIVER, oracleDriverLocalPath(basePath));
-    uploadDriverJar(MSSQL_DRIVER, msSqlDriverLocalPath(basePath));
-  }
+  // The local Maven repository path. It does not change between tests, and resolving it may spawn
+  // `mvn help:evaluate`, so it is computed once and cached.
+  private static volatile String mvnBaseRepoPath;
 
   protected String mySqlDriverGCSPath() {
-    return driverGCSPath(MYSQL_DRIVER, mySqlDriverLocalJar());
+    return driverGCSPath(MYSQL_DRIVER, mySqlDriverLocalPath(mvnBaseRepoPath()));
   }
 
   protected String postgresDriverGCSPath() {
-    return driverGCSPath(POSTGRES_DRIVER, postgresDriverLocalJar());
+    return driverGCSPath(POSTGRES_DRIVER, postgresDriverLocalPath(mvnBaseRepoPath()));
   }
 
   protected String oracleDriverGCSPath() {
-    return driverGCSPath(ORACLE_DRIVER, oracleDriverLocalJar());
+    return driverGCSPath(ORACLE_DRIVER, oracleDriverLocalPath(mvnBaseRepoPath()));
   }
 
   protected String msSqlDriverGCSPath() {
-    return driverGCSPath(MSSQL_DRIVER, msSqlDriverLocalJar());
-  }
-
-  private String driverGCSPath(String driverClass, String defaultJarName) {
-    return getGcsPath(GCS_PREFIX + uploadedJarNames.getOrDefault(driverClass, defaultJarName));
+    return driverGCSPath(MSSQL_DRIVER, msSqlDriverLocalPath(mvnBaseRepoPath()));
   }
 
   /**
-   * Uploads the jar for {@code driverClass} to GCS. Uses {@code expectedLocalPath} (the jar for the
-   * version declared in this class) if it exists, otherwise falls back to the jar that provides the
-   * driver class on the test classpath, i.e. the version Maven actually resolved from the pom.
+   * Returns the GCS path of the jar for {@code driverClass}, uploading it first if this test has
+   * not uploaded it yet.
    */
-  private void uploadDriverJar(String driverClass, String expectedLocalPath) throws IOException {
+  private synchronized String driverGCSPath(String driverClass, String expectedLocalPath) {
+    String jarName = uploadedJarNames.get(driverClass);
+    if (jarName == null) {
+      try {
+        jarName = uploadDriverJar(driverClass, expectedLocalPath);
+      } catch (IOException e) {
+        throw new UncheckedIOException("Failed to upload JDBC driver jar for " + driverClass, e);
+      }
+      uploadedJarNames.put(driverClass, jarName);
+    }
+    return getGcsPath(GCS_PREFIX + jarName);
+  }
+
+  private String mvnBaseRepoPath() {
+    String path = mvnBaseRepoPath;
+    if (path == null) {
+      synchronized (JDBCBaseIT.class) {
+        path = mvnBaseRepoPath;
+        if (path == null) {
+          path = getMvnBaseRepoPath();
+          mvnBaseRepoPath = path;
+        }
+      }
+    }
+    return path;
+  }
+
+  /**
+   * Uploads the jar for {@code driverClass} to GCS and returns the uploaded jar's file name. Uses
+   * {@code expectedLocalPath} (the jar for the version declared in this class) if it exists,
+   * otherwise falls back to the jar that provides the driver class on the test classpath, i.e. the
+   * version Maven actually resolved from the pom.
+   */
+  private String uploadDriverJar(String driverClass, String expectedLocalPath) throws IOException {
     File jar = new File(expectedLocalPath);
     if (!jar.isFile()) {
       File classpathJar = findJarOnClasspath(driverClass);
@@ -126,8 +148,8 @@ public abstract class JDBCBaseIT extends TemplateTestBase {
           classpathJar);
       jar = classpathJar;
     }
-    uploadedJarNames.put(driverClass, jar.getName());
     gcsClient.uploadArtifact(GCS_PREFIX + jar.getName(), jar.getAbsolutePath());
+    return jar.getName();
   }
 
   private static File findJarOnClasspath(String driverClass) {
