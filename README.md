@@ -210,7 +210,7 @@ Templates are released in a weekly basis (best-effort) as part of the efforts to
 keep [Google-provided Templates](https://cloud.google.com/dataflow/docs/guides/templates/provided-templates)
 updated with latest fixes and improvements.
 
-To learn more about this process, or how you can stage your own changes, see [Release Process](./release-process.md).
+To learn more about this process, or how you can stage your own changes, see [Release Process](./contributor-docs/release-process.md).
 
 ## More Information
 
