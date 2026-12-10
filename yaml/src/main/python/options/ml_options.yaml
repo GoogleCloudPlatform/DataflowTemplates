@@ -1,4 +1,70 @@
 options:
+  - name: "ml_transform_common_options"
+    parameters:
+      - order: 1
+        name: "artifactLocation"
+        description: "Cloud Storage location for MLTransform artifacts."
+        help: >
+          A fresh Cloud Storage directory path where MLTransform writes its
+          artifacts (for example, attributes.json). Each run must use a fresh
+          path because MLTransform fails if attributes.json already exists.
+        example: "gs://your-bucket/ml-artifacts/run-001"
+        required: true
+        type: text
+      - order: 2
+        name: "textColumn"
+        description: "Input column containing text to embed."
+        help: >
+          Name of the input column containing text to copy into the embedding
+          column prior to MLTransform so the original text column is preserved.
+        example: "text_content"
+        default: "text_content"
+        required: false
+        type: text
+
+  - name: "vertex_ai_text_embeddings_options"
+    parameters:
+      - order: 1
+        name: "embeddingModelName"
+        description: "Vertex AI text embedding model name."
+        help: >
+          The pretrained Vertex AI text embedding model name used to generate
+          dense text embeddings.
+        example: "text-embedding-005"
+        default: "text-embedding-005"
+        required: false
+        type: text
+      - order: 2
+        name: "taskType"
+        description: "Vertex AI embedding task type."
+        help: >
+          The downstream task the Vertex AI text embeddings are optimized for.
+          Valid values include RETRIEVAL_DOCUMENT, RETRIEVAL_QUERY,
+          SEMANTIC_SIMILARITY, CLASSIFICATION, and CLUSTERING.
+        example: "RETRIEVAL_DOCUMENT"
+        default: "RETRIEVAL_DOCUMENT"
+        required: false
+        type: text
+      - order: 3
+        name: "gcpProject"
+        description: "Google Cloud project for Vertex AI API calls."
+        help: >
+          The Google Cloud project ID used to invoke the Vertex AI Embeddings
+          API. Defaults to the pipeline project if omitted.
+        example: "my-gcp-project"
+        required: false
+        type: text
+      - order: 4
+        name: "gcpLocation"
+        description: "Google Cloud region for Vertex AI API calls."
+        help: >
+          The Vertex AI region used for embedding generation, such as
+          us-central1.
+        example: "us-central1"
+        default: "us-central1"
+        required: false
+        type: text
+
   - name: "vertex_ai_image_embeddings_options"
     parameters:
       - order: 1
