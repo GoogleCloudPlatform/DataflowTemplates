@@ -227,6 +227,14 @@ public class DMLGeneratorUtils {
   }
 
   /**
+   * Returns {@code true} if {@code trimmed} is a case-insensitive non-finite float / numeric
+   * literal ({@code NaN}, {@code Infinity}, {@code +Infinity}, or {@code -Infinity}).
+   */
+  public static boolean isNonFiniteTrimmed(String trimmed) {
+    return NON_FINITE_VALUES.contains(trimmed.toLowerCase(Locale.ROOT));
+  }
+
+  /**
    * Returns the text of a non-finite float / numeric value ({@code NaN}, {@code Infinity}, {@code
    * -Infinity}), which the change stream writes as a JSON string, or {@code null} otherwise.
    */
@@ -235,7 +243,7 @@ public class DMLGeneratorUtils {
     Object value = valuesJson.get(colName);
     if (value instanceof String) {
       String text = ((String) value).trim();
-      if (NON_FINITE_VALUES.contains(text.toLowerCase(Locale.ROOT))) {
+      if (isNonFiniteTrimmed(text)) {
         return text;
       }
     } else if (value instanceof Double || value instanceof Float) {
@@ -266,6 +274,16 @@ public class DMLGeneratorUtils {
         || (colType.getCode().equals(Type.Code.PG_ARRAY)
             && (colType.getArrayElementType().getCode().equals(Type.Code.PG_VARCHAR)
                 || colType.getArrayElementType().getCode().equals(Type.Code.PG_TEXT)));
+  }
+
+  /** Normalizes a source database column type name by trimming and lowercasing it. */
+  public static String normalizeSourceType(@Nullable String sourceType) {
+    return sourceType == null ? "" : sourceType.trim().toLowerCase(Locale.ROOT);
+  }
+
+  /** Strips NUL ({@code U+0000}) characters from {@code input}. */
+  public static String removeNullBytes(String input) {
+    return StringUtils.replace(input, "\u0000", "");
   }
 
   /**

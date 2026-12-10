@@ -21,6 +21,7 @@ import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unifie
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.Interval;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimeStampTz;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimeTz;
+import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
 import org.apache.avro.Schema;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -90,5 +91,15 @@ public class CustomSchemaTest {
         .isEqualTo(Schema.Type.INT);
     assertThat(TimeTz.SCHEMA.getField(TimeTz.OFFSET_FIELD_NAME).schema().getLogicalType().getName())
         .isEqualTo(TimeTz.OFFSET_FIELD_LOGICAL_TYPE_NAME);
+  }
+
+  @Test
+  public void testTimestampNano() {
+    assertThat(TimestampNano.SCHEMA.getName()).isEqualTo(TimestampNano.RECORD_NAME);
+    assertThat(TimestampNano.SCHEMA.getType()).isEqualTo(Schema.Type.RECORD);
+    assertThat(TimestampNano.SCHEMA.getField(TimestampNano.SECONDS_FIELD_NAME).schema().getType())
+        .isEqualTo(Schema.Type.LONG);
+    assertThat(TimestampNano.SCHEMA.getField(TimestampNano.NANOS_FIELD_NAME).schema().getType())
+        .isEqualTo(Schema.Type.INT);
   }
 }

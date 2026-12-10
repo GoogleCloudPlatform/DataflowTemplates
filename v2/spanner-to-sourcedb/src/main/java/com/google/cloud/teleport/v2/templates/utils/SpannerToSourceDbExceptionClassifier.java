@@ -37,7 +37,6 @@ public class SpannerToSourceDbExceptionClassifier {
           ErrorCode.INVALID_ARGUMENT,
           ErrorCode.FAILED_PRECONDITION,
           ErrorCode.PERMISSION_DENIED,
-          ErrorCode.UNAUTHENTICATED,
           ErrorCode.UNIMPLEMENTED,
           ErrorCode.INTERNAL);
 

@@ -64,3 +64,55 @@ options:
         default: "us-central1"
         required: false
         type: text
+
+  - name: "vertex_ai_image_embeddings_options"
+    parameters:
+      - order: 1
+        name: "artifactLocation"
+        description: "Cloud Storage location for MLTransform artifacts."
+        help: >
+          A fresh Cloud Storage directory path where MLTransform writes its
+          artifacts (for example, attributes.json). Each run must use a fresh
+          path because MLTransform fails if attributes.json already exists.
+        example: "gs://your-bucket/ml-artifacts/run-001"
+        required: true
+        type: text
+      - order: 2
+        name: "embeddingModelName"
+        description: "Vertex AI multimodal embedding model name."
+        help: >
+          The pretrained Vertex AI multimodal embedding model name used to
+          generate image embeddings.
+        example: "multimodalembedding@001"
+        default: "multimodalembedding@001"
+        required: false
+        type: text
+      - order: 3
+        name: "dimension"
+        description: "Output image embedding vector dimension."
+        help: >
+          The length of the generated image embedding vector. Must be one of
+          128, 256, 512, or 1408.
+        example: 512
+        default: 512
+        required: false
+        type: integer
+      - order: 4
+        name: "gcpProject"
+        description: "Google Cloud project for Vertex AI API calls."
+        help: >
+          The Google Cloud project ID used to invoke the Vertex AI Multimodal
+          Embeddings API. Defaults to the pipeline project if omitted.
+        example: "my-gcp-project"
+        required: false
+        type: text
+      - order: 5
+        name: "gcpLocation"
+        description: "Google Cloud region for Vertex AI API calls."
+        help: >
+          The Vertex AI region used for embedding generation, such as
+          us-central1.
+        example: "us-central1"
+        default: "us-central1"
+        required: false
+        type: text

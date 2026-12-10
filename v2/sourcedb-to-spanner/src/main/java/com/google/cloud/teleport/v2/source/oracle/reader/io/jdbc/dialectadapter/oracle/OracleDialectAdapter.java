@@ -44,6 +44,7 @@ public class OracleDialectAdapter implements DialectAdapter {
   private final Counter schemaDiscoveryErrors =
       Metrics.counter(JdbcSourceRowMapper.class, MetricCounters.READER_SCHEMA_DISCOVERY_ERRORS);
   private static final Logger LOGGER = LoggerFactory.getLogger(OracleDialectAdapter.class);
+  private static final int UNCONSTRAINED_NUMBER_SCALE = -127;
 
   private String quote(String identifier) {
     if (identifier == null) {
@@ -275,6 +276,7 @@ public class OracleDialectAdapter implements DialectAdapter {
             SourceColumnIndexInfo.IndexType type = SourceColumnIndexInfo.IndexType.OTHER;
             String columnTypeName = "";
             int stringMaxLength = 0;
+            int numericScale = 0;
             try (ResultSet crs = metaData.getColumns(null, schemaPattern, table, colName)) {
               if (crs.next()) {
                 String typeName = crs.getString("TYPE_NAME");
@@ -284,8 +286,16 @@ public class OracleDialectAdapter implements DialectAdapter {
                   if (typeNameUpper.contains("CHAR") || typeNameUpper.contains("CLOB")) {
                     type = SourceColumnIndexInfo.IndexType.STRING;
                     stringMaxLength = crs.getInt("COLUMN_SIZE");
-                  } else if (typeNameUpper.contains("INT") || typeNameUpper.contains("NUM")) {
-                    type = SourceColumnIndexInfo.IndexType.NUMERIC;
+                  } else if ((typeNameUpper.contains("INT") && !typeNameUpper.contains("INTERVAL"))
+                      || typeNameUpper.contains("NUM")
+                      || typeNameUpper.contains("DEC")) {
+                    type = SourceColumnIndexInfo.IndexType.DECIMAL;
+                    int decimalDigits = crs.getInt("DECIMAL_DIGITS");
+                    // Oracle JDBC returns -127 or NULL for unconstrained NUMBER columns.
+                    numericScale =
+                        (!crs.wasNull() && decimalDigits != UNCONSTRAINED_NUMBER_SCALE)
+                            ? decimalDigits
+                            : 0;
                   } else if (typeNameUpper.contains("DATE") || typeNameUpper.contains("TIME")) {
                     type = SourceColumnIndexInfo.IndexType.TIME_STAMP;
                   }
@@ -302,6 +312,10 @@ public class OracleDialectAdapter implements DialectAdapter {
                     .setIndexName(pkName != null ? pkName : "PRIMARY")
                     .setIndexType(type)
                     .setColumnTypeName(columnTypeName);
+
+            if (type == SourceColumnIndexInfo.IndexType.DECIMAL) {
+              infoBuilder.setNumericScale(numericScale);
+            }
 
             if (type == SourceColumnIndexInfo.IndexType.STRING) {
               CollationReference emptyCollation =
