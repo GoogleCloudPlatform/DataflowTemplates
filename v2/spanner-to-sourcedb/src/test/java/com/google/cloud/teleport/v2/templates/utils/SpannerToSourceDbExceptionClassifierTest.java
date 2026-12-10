@@ -44,7 +44,6 @@ public class SpannerToSourceDbExceptionClassifierTest {
       ErrorCode.INVALID_ARGUMENT,
       ErrorCode.FAILED_PRECONDITION,
       ErrorCode.PERMISSION_DENIED,
-      ErrorCode.UNAUTHENTICATED,
       ErrorCode.UNIMPLEMENTED,
       ErrorCode.INTERNAL,
     };
@@ -66,6 +65,7 @@ public class SpannerToSourceDbExceptionClassifierTest {
       ErrorCode.RESOURCE_EXHAUSTED,
       ErrorCode.CANCELLED,
       ErrorCode.NOT_FOUND,
+      ErrorCode.UNAUTHENTICATED,
     };
 
     for (ErrorCode code : retryableCodes) {
