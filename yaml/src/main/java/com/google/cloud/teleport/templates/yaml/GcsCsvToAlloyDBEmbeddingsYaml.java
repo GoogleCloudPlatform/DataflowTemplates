@@ -175,6 +175,15 @@ public interface GcsCsvToAlloyDBEmbeddingsYaml {
 
   @TemplateParameter.Text(
       order = 13,
+      name = "connectionProperties",
+      optional = true,
+      description = "JDBC connection properties.",
+      helpText = "A semicolon-separated list of key-value pairs for the JDBC connection.",
+      example = "connectTimeout=30")
+  String getConnectionProperties();
+
+  @TemplateParameter.Text(
+      order = 14,
       name = "query",
       optional = true,
       description = "AlloyDB SQL insert statement with pgvector cast.",
@@ -183,15 +192,6 @@ public interface GcsCsvToAlloyDBEmbeddingsYaml {
       example = "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)")
   @Default.String("INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)")
   String getQuery();
-
-  @TemplateParameter.Text(
-      order = 14,
-      name = "connectionProperties",
-      optional = true,
-      description = "JDBC connection properties.",
-      helpText = "A semicolon-separated list of key-value pairs for the JDBC connection.",
-      example = "connectTimeout=30")
-  String getConnectionProperties();
 
   @TemplateParameter.Integer(
       order = 15,

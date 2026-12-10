@@ -31,8 +31,8 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **username**: The database username for authenticating to AlloyDB. For example, `postgres`.
 * **password**: Plain database password when secretManager is unset, or a Secret Manager JSON specification such as {"name": "my-db-secret", "project": "my-project"} when secretManager is set. For example, `{"name": "my-db-secret", "project": "my-project"}`.
 * **secretManager**: Secret manager used to resolve the password secret specification. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is used and password is treated as a plain password. For example, `GoogleCloudSecretManager`.
-* **query**: Parameterized INSERT statement writing source columns and pgvector embeddings into AlloyDB (using ?::vector to cast the embedding array into a pgvector column). Must contain one ? placeholder per input column, in schema order, with embedding last. For example, `INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)`. Defaults to: INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector).
 * **connectionProperties**: A semicolon-separated list of key-value pairs for the JDBC connection. For example, `connectTimeout=30`.
+* **query**: Parameterized INSERT statement writing source columns and pgvector embeddings into AlloyDB (using ?::vector to cast the embedding array into a pgvector column). Must contain one ? placeholder per input column, in schema order, with embedding last. For example, `INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)`. Defaults to: INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector).
 * **batchSize**: The number of records to group together for each write. For example, `1000`. Defaults to: 1000.
 * **autoSharding**: If true, a dynamic number of shards will be used for writing. For example, `False`.
 
@@ -141,8 +141,8 @@ export LARGE_MODEL=<largeModel>
 export USERNAME=<username>
 export PASSWORD=<password>
 export SECRET_MANAGER=<secretManager>
-export QUERY="INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
 export CONNECTION_PROPERTIES=<connectionProperties>
+export QUERY="INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
 export BATCH_SIZE=1000
 export AUTO_SHARDING=<autoSharding>
 
@@ -162,8 +162,8 @@ gcloud dataflow flex-template run "gcs-csv-to-alloydb-embeddings-yaml-job" \
   --parameters "username=$USERNAME" \
   --parameters "password=$PASSWORD" \
   --parameters "secretManager=$SECRET_MANAGER" \
-  --parameters "query=$QUERY" \
   --parameters "connectionProperties=$CONNECTION_PROPERTIES" \
+  --parameters "query=$QUERY" \
   --parameters "batchSize=$BATCH_SIZE" \
   --parameters "autoSharding=$AUTO_SHARDING"
 ```
@@ -198,8 +198,8 @@ export LARGE_MODEL=<largeModel>
 export USERNAME=<username>
 export PASSWORD=<password>
 export SECRET_MANAGER=<secretManager>
-export QUERY="INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
 export CONNECTION_PROPERTIES=<connectionProperties>
+export QUERY="INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
 export BATCH_SIZE=1000
 export AUTO_SHARDING=<autoSharding>
 
@@ -210,7 +210,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="gcs-csv-to-alloydb-embeddings-yaml-job" \
 -DtemplateName="GCS_CSV_To_AlloyDB_Embeddings_Yaml" \
--Dparameters="csvPath=$CSV_PATH,delimiter=$DELIMITER,comment=$COMMENT,filenameColumn=$FILENAME_COLUMN,artifactLocation=$ARTIFACT_LOCATION,textColumn=$TEXT_COLUMN,embeddingModelName=$EMBEDDING_MODEL_NAME,largeModel=$LARGE_MODEL,jdbcUrl=$JDBC_URL,username=$USERNAME,password=$PASSWORD,secretManager=$SECRET_MANAGER,query=$QUERY,connectionProperties=$CONNECTION_PROPERTIES,batchSize=$BATCH_SIZE,autoSharding=$AUTO_SHARDING" \
+-Dparameters="csvPath=$CSV_PATH,delimiter=$DELIMITER,comment=$COMMENT,filenameColumn=$FILENAME_COLUMN,artifactLocation=$ARTIFACT_LOCATION,textColumn=$TEXT_COLUMN,embeddingModelName=$EMBEDDING_MODEL_NAME,largeModel=$LARGE_MODEL,jdbcUrl=$JDBC_URL,username=$USERNAME,password=$PASSWORD,secretManager=$SECRET_MANAGER,connectionProperties=$CONNECTION_PROPERTIES,query=$QUERY,batchSize=$BATCH_SIZE,autoSharding=$AUTO_SHARDING" \
 -f yaml
 ```
 
@@ -267,8 +267,8 @@ resource "google_dataflow_flex_template_job" "gcs_csv_to_alloydb_embeddings_yaml
     # username = "<username>"
     # password = "<password>"
     # secretManager = "<secretManager>"
-    # query = ""INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)""
     # connectionProperties = "<connectionProperties>"
+    # query = ""INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)""
     # batchSize = "1000"
     # autoSharding = "<autoSharding>"
   }

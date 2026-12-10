@@ -30,41 +30,7 @@ template:
     - csv_read_options
     - ml_transform_common_options
     - sentence_transformer_embeddings_options
-    - name: "jdbcUrl"
-      description: "AlloyDB JDBC connection URL."
-      help: >
-        The PostgreSQL JDBC connection URL for the target AlloyDB instance
-        (reachable over VPC Private IP or via the AlloyDB Auth Proxy
-        SocketFactory).
-      example: "jdbc:postgresql://your-alloydb-host:5432/your-db"
-      required: true
-      type: text
-    - name: "username"
-      description: "AlloyDB username."
-      help: "The database username for authenticating to AlloyDB."
-      example: "postgres"
-      required: false
-      type: text
-    - name: "password"
-      description: "AlloyDB password or Secret Manager JSON spec."
-      help: >
-        Plain database password when secretManager is unset, or a Secret
-        Manager JSON specification such as
-        {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when
-        secretManager is set.
-      example: '{"name": "my-db-secret", "project": "my-project"}'
-      required: false
-      type: password
-    - name: "secretManager"
-      description: "Secret manager for fetching the AlloyDB password."
-      help: >
-        Secret manager used to resolve the password secret specification.
-        Available options: GoogleCloudSecretManager,
-        GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is
-        used and password is treated as a plain password.
-      example: "GoogleCloudSecretManager"
-      required: false
-      type: text
+    - alloydb_connection_options
     - name: "query"
       description: "AlloyDB SQL insert statement with pgvector cast."
       help: >
@@ -74,12 +40,6 @@ template:
         column, in schema order, with embedding last.
       example: "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
       default: "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
-      required: false
-      type: text
-    - name: "connectionProperties"
-      description: "JDBC connection properties."
-      help: "A semicolon-separated list of key-value pairs for the JDBC connection."
-      example: "connectTimeout=30"
       required: false
       type: text
     - alloydb_write_options
