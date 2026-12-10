@@ -33,7 +33,8 @@ import org.json.JSONObject;
  * <p>The value is always one of {@code String}, {@code byte[]}, {@code Boolean}, {@code
  * BigDecimal}, {@code Long}, {@code Double} or {@code null}. The {@link #getSqlType() SQL type} is
  * used to bind {@code null} values via {@link PreparedStatement#setNull(int, int)} and to
- * distinguish untyped strings ({@link Types#OTHER}) from typed {@code VARCHAR} strings.
+ * distinguish untyped strings ({@link Types#OTHER}) and national strings ({@link Types#NVARCHAR})
+ * from typed {@code VARCHAR} strings.
  */
 public final class PreparedStatementValue {
 
@@ -62,6 +63,19 @@ public final class PreparedStatementValue {
    */
   public static PreparedStatementValue ofUntypedString(@Nullable String value) {
     return value == null ? nullValue(Types.OTHER) : new PreparedStatementValue(value, Types.OTHER);
+  }
+
+  /**
+   * Returns a national (Unicode) string binding ({@link Types#NVARCHAR}), bound with {@link
+   * PreparedStatement#setNString(int, String)}.
+   *
+   * <p>Used by SQL Server for {@code nvarchar} / {@code nchar} / {@code ntext} columns, whose other
+   * strings are sent as non-Unicode {@code varchar} (see {@code sendStringParametersAsUnicode}).
+   */
+  public static PreparedStatementValue ofNString(@Nullable String value) {
+    return value == null
+        ? nullValue(Types.NVARCHAR)
+        : new PreparedStatementValue(value, Types.NVARCHAR);
   }
 
   public static PreparedStatementValue ofBytes(@Nullable byte[] value) {
@@ -161,6 +175,8 @@ public final class PreparedStatementValue {
       statement.setObject(paramIdx, value, Types.OTHER);
     } else if (value instanceof byte[]) {
       statement.setBytes(paramIdx, (byte[]) value);
+    } else if (value instanceof String && sqlType == Types.NVARCHAR) {
+      statement.setNString(paramIdx, (String) value);
     } else if (value instanceof String) {
       statement.setString(paramIdx, (String) value);
     } else if (value instanceof Boolean) {

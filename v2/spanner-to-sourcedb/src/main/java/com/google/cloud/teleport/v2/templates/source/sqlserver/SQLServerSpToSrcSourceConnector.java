@@ -101,14 +101,32 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
 
   @Override
   public IDao getDao(Shard shard) {
-    return new JdbcDao(getConnectionUrl(shard), shard.getUserName(), getConnectionHelper());
+    return new JdbcDao(getWriterConnectionUrl(shard), shard.getUserName(), getConnectionHelper());
+  }
+
+  /**
+   * URL of the connections that write the replicated records: {@link #getConnectionUrl(Shard)} with
+   * {@code sendStringParametersAsUnicode=false} unless the shard sets it, so that {@link
+   * SQLServerDMLGenerator} sends non-national string parameters as {@code varchar} (matching {@code
+   * varchar} columns without an implicit conversion of the column) and national ones as {@code
+   * nvarchar} via {@code setNString}. Other connections (schema scan, validation) keep the driver
+   * default.
+   */
+  String getWriterConnectionUrl(Shard shard) {
+    String url = getConnectionUrl(shard);
+    String connectionProperties = shard.getConnectionProperties();
+    if (connectionProperties != null
+        && connectionProperties.toLowerCase().contains("sendstringparametersasunicode")) {
+      return url;
+    }
+    return url + ";sendStringParametersAsUnicode=false";
   }
 
   @Override
   public void initConnectionHelper(List<Shard> shards, int maxConnections) {
     if (!connectionHelper.isConnectionPoolInitialized()) {
       for (Shard shard : shards) {
-        shard.setConnectionUrl(getConnectionUrl(shard));
+        shard.setConnectionUrl(getWriterConnectionUrl(shard));
       }
       ConnectionHelperRequest request =
           new ConnectionHelperRequest(

@@ -131,6 +131,26 @@ public final class PreparedStatementValueTest {
   }
 
   @Test
+  public void testOfNStringBindsWithSetNString() throws Exception {
+    PreparedStatementValue val = PreparedStatementValue.ofNString("名前");
+    assertEquals(Types.NVARCHAR, val.getSqlType());
+    assertEquals("名前", val.getValue());
+    val.bind(mockPreparedStatement, 1);
+    verify(mockPreparedStatement).setNString(1, "名前");
+    verify(mockPreparedStatement, never()).setString(eq(1), any());
+
+    PreparedStatementValue nullVal = PreparedStatementValue.ofNString(null);
+    assertTrue(nullVal.isNull());
+    assertEquals(PreparedStatementValue.nullValue(Types.NVARCHAR), nullVal);
+    nullVal.bind(mockPreparedStatement, 2);
+    verify(mockPreparedStatement).setNull(2, Types.NVARCHAR);
+
+    // A plain string is still bound with setString.
+    PreparedStatementValue.ofString("abc").bind(mockPreparedStatement, 3);
+    verify(mockPreparedStatement).setString(3, "abc");
+  }
+
+  @Test
   public void testJdbcDaoBindsUntypedStringWithTypesOther() throws Exception {
     DMLGeneratorResponse response = new DMLGeneratorResponse("sql ? ?");
     response.setPreparedStatementParameters(
