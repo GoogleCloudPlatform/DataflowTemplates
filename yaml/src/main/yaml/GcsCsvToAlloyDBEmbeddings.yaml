@@ -83,7 +83,9 @@ pipeline:
             config:
               model_name: "{{ embeddingModelName | default('Qwen/Qwen3-Embedding-0.6B') }}"
               columns: ["embedding"]
+              {% if largeModel is defined and largeModel is not none and largeModel != "" %}
               large_model: {{ largeModel }}
+              {% endif %}
 
     # 4. Write preserved text and pgvector embeddings to AlloyDB
     - type: WriteToPostgres
@@ -102,9 +104,13 @@ pipeline:
         {% if secretManager %}
         secret_manager: "{{ secretManager }}"
         {% endif %}
-        connection_properties: {{ connectionProperties }}
+        {% if connectionProperties %}
+        connection_properties: "{{ connectionProperties }}"
+        {% endif %}
         batch_size: {{ batchSize }}
+        {% if autoSharding is defined and autoSharding is not none and autoSharding != "" %}
         auto_sharding: {{ autoSharding }}
+        {% endif %}
 
 options:
   yaml_experimental_features: ['ML']
