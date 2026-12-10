@@ -98,7 +98,7 @@
          libraries-bom does not manage io.opentelemetry itself, so without this the SDK
          version is decided by nearest-wins and can be dragged backwards. -->
     <opentelemetry.version>1.62.0</opentelemetry.version>
-    <parquet.version>1.17.0</parquet.version>
+    <parquet.version>1.18.2</parquet.version>
     <protobuf.version>4.36.2</protobuf.version>
     <protoc.version>4.29.4</protoc.version>
     <re2j.version>1.8</re2j.version>
@@ -410,6 +410,49 @@
         <groupId>com.google.guava</groupId>
         <artifactId>guava</artifactId>
         <version>${guava.version}</version>
+      </dependency>
+      <!-- Keep all org.apache.parquet artifacts on one release train (Parquet publishes no BOM);
+           without this, Beam (beam-it-common / beam-sdks-java-io-parquet), Iceberg, and direct
+           ${parquet.version} dependencies mix incompatible versions on the same classpath. -->
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-avro</artifactId>
+        <version>${parquet.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-column</artifactId>
+        <version>${parquet.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-common</artifactId>
+        <version>${parquet.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-encoding</artifactId>
+        <version>${parquet.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-format-structures</artifactId>
+        <version>${parquet.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-hadoop</artifactId>
+        <version>${parquet.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-jackson</artifactId>
+        <version>${parquet.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.parquet</groupId>
+        <artifactId>parquet-variant</artifactId>
+        <version>${parquet.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
