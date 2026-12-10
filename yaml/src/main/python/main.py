@@ -21,12 +21,23 @@ import json
 import logging
 import pprint
 import re
+import tempfile
 import yaml
 
 from apache_beam.io.filesystems import FileSystems
 from apache_beam.yaml import cache_provider_artifacts
 from apache_beam.yaml import main
 from jinja2 import Environment, meta
+
+try:
+    import ml_dependencies
+except ImportError:
+    logging.warning(
+        "ml_dependencies module not found; automatic ML runtime dependency "
+        "injection is disabled. Ensure ml_dependencies.py is included in "
+        "filesToCopy for ML templates."
+    )
+    ml_dependencies = None
 
 UNDEFINED_MARKER = "__UNDEFINED_JINJA_VARIABLE__"
 PYTHON_LAUNCHER_YAML_INDEX = "yaml-templates-index"
@@ -230,6 +241,22 @@ def run(argv=None):
 
     # Save the pipeline yaml template to the appropriate pipeline option
     pipeline_args.append(f'--yaml_pipeline={yaml_pipeline}')
+
+    # Inject worker runtime ML dependencies when not explicitly overridden
+    has_req_file = any(
+        arg == '--requirements_file' or arg.startswith('--requirements_file=')
+        for arg in pipeline_args)
+    if not has_req_file and ml_dependencies is not None:
+        runtime_deps = ml_dependencies.get_runtime_dependencies(pipeline_args)
+        if runtime_deps:
+            with tempfile.NamedTemporaryFile(
+                mode='w', suffix='.txt', prefix='requirements_', delete=False
+            ) as f:
+                for dep in runtime_deps:
+                    f.write(f'{dep}\n')
+                temp_requirements_path = f.name
+            pipeline_args.append(f'--requirements_file={temp_requirements_path}')
+
     logging.info("Final pipeline args: \n%s\n", \
                  pprint.pformat(pipeline_args,indent=2))
 
