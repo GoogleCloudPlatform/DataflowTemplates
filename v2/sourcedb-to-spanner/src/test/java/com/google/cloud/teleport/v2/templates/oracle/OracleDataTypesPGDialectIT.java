@@ -157,15 +157,14 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "timestamp_with_local_time_zone_to_varchar_table",
         java.util.Arrays.asList(
             Map.of(
-                "timestamp_with_local_time_zone_to_varchar_col",
-                "1754-08-30T22:43:41.128654848Z",
-                "id",
-                "1"),
+                "timestamp_with_local_time_zone_to_varchar_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of(
+                "timestamp_with_local_time_zone_to_varchar_col", "9999-12-31T23:59:59Z", "id", "2"),
             Map.of(
                 "timestamp_with_local_time_zone_to_varchar_col",
-                "1816-03-30T05:56:07.066277376Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                "2")));
+                "4")));
     expectedData.put(
         "nchar_varying_to_varchar_table",
         java.util.Arrays.asList(
@@ -265,8 +264,9 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "timestamp_to_varchar_table",
         java.util.Arrays.asList(
-            Map.of("timestamp_col", "0000-12-30T00:00:00Z", "id", "1"),
-            Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", "2")));
+            Map.of("timestamp_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", "2"),
+            Map.of("timestamp_col", "2020-06-15T12:30:45.123456789Z", "id", "4")));
     expectedData.put("varchar2_to_varchar_table", java.util.Arrays.asList());
     expectedData.put(
         "binary_double_table",
@@ -429,21 +429,19 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "timestamp_with_time_zone_to_varchar_table",
         java.util.Arrays.asList(
+            Map.of("timestamp_with_time_zone_to_varchar_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of("timestamp_with_time_zone_to_varchar_col", "9999-12-31T23:59:59Z", "id", "2"),
             Map.of(
                 "timestamp_with_time_zone_to_varchar_col",
-                "1754-08-30T22:43:41.128654848Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                "1"),
-            Map.of(
-                "timestamp_with_time_zone_to_varchar_col",
-                "1816-03-30T05:56:07.066277376Z",
-                "id",
-                "2")));
+                "4")));
     expectedData.put(
         "timestamp_with_time_zone_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "timestamp_with_time_zone_col", "1754-08-30T22:43:41.128654848Z"),
-            Map.of("id", "2", "timestamp_with_time_zone_col", "1816-03-30T05:56:07.066277376Z")));
+            Map.of("id", "1", "timestamp_with_time_zone_col", "0001-01-01T00:00:00Z"),
+            Map.of("id", "2", "timestamp_with_time_zone_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", "4", "timestamp_with_time_zone_col", "2020-06-15T12:30:45.123456789Z")));
     expectedData.put(
         "number_to_varchar_table",
         java.util.Arrays.asList(
@@ -641,13 +639,13 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "timestamp_with_local_time_zone_table",
         java.util.Arrays.asList(
-            Map.of(
-                "timestamp_with_local_time_zone_col", "1754-08-30T22:43:41.128654848Z", "id", "1"),
+            Map.of("timestamp_with_local_time_zone_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of("timestamp_with_local_time_zone_col", "9999-12-31T23:59:59Z", "id", "2"),
             Map.of(
                 "timestamp_with_local_time_zone_col",
-                "1816-03-30T05:56:07.066277376Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                "2")));
+                "4")));
     expectedData.put(
         "long_to_bytea_table",
         java.util.Arrays.asList(
