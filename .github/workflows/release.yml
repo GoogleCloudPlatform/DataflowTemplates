@@ -92,6 +92,49 @@ jobs:
           --it-spanner-host="https://batch-spanner.googleapis.com" \
           --it-release=true \
           --it-retry-failures=2
+      - name: Upload Site Report
+        uses: ./.github/actions/publish-site-report
+        with:
+          output-zip-file: test-report
+        if: always()
+
+  release-it-default:
+    name: Create Release - IT Default
+    needs: [release]
+    runs-on: [self-hosted, release]
+    env:
+      IT_REGION: us-west2
+    steps:
+      - name: Get releaser identity
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          git config --global user.name "$ACTOR"
+          git config --global user.email "$ACTOR@users.noreply.github.com"
+      - name: Declare release branch name and tag name
+        id: variables
+        run: |
+          echo "releaseBranchName=release_${CANDIDATE_NAME}" >> $GITHUB_OUTPUT
+          echo "tagName=${CANDIDATE_NAME^^}" >> $GITHUB_OUTPUT
+          if [ -n "${STAGE_BUCKET}" ]; then
+            CLEAN_BUCKET="${STAGE_BUCKET#gs://}"
+            CLEAN_BUCKET="${CLEAN_BUCKET%/}"
+            echo "specPathPrefix=gs://${CLEAN_BUCKET}/${CANDIDATE_NAME}" >> $GITHUB_OUTPUT
+          else
+            echo "specPathPrefix=" >> $GITHUB_OUTPUT
+          fi
+        env:
+          CANDIDATE_NAME: ${{ inputs.candidateName }}
+          STAGE_BUCKET: ${{ inputs.stageBucket }}
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.variables.outputs.releaseBranchName }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Setup Environment
+        id: setup-env
+        uses: ./.github/actions/setup-env
       - name: Run Integration Tests With DEFAULT
         env:
           SPEC_PATH_PREFIX: ${{ steps.variables.outputs.specPathPrefix }}
@@ -108,6 +151,49 @@ jobs:
           --it-integration-test-parallelism=6 \
           --it-thread-count=6 \
           --modules-to-build="DEFAULT"
+      - name: Upload Site Report
+        uses: ./.github/actions/publish-site-report
+        with:
+          output-zip-file: test-report-default
+        if: always()
+
+  release-it-kafka-bigtable:
+    name: Create Release - IT Kafka & Bigtable
+    needs: [release]
+    runs-on: [self-hosted, release]
+    env:
+      IT_REGION: us-west2
+    steps:
+      - name: Get releaser identity
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          git config --global user.name "$ACTOR"
+          git config --global user.email "$ACTOR@users.noreply.github.com"
+      - name: Declare release branch name and tag name
+        id: variables
+        run: |
+          echo "releaseBranchName=release_${CANDIDATE_NAME}" >> $GITHUB_OUTPUT
+          echo "tagName=${CANDIDATE_NAME^^}" >> $GITHUB_OUTPUT
+          if [ -n "${STAGE_BUCKET}" ]; then
+            CLEAN_BUCKET="${STAGE_BUCKET#gs://}"
+            CLEAN_BUCKET="${CLEAN_BUCKET%/}"
+            echo "specPathPrefix=gs://${CLEAN_BUCKET}/${CANDIDATE_NAME}" >> $GITHUB_OUTPUT
+          else
+            echo "specPathPrefix=" >> $GITHUB_OUTPUT
+          fi
+        env:
+          CANDIDATE_NAME: ${{ inputs.candidateName }}
+          STAGE_BUCKET: ${{ inputs.stageBucket }}
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.variables.outputs.releaseBranchName }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Setup Environment
+        id: setup-env
+        uses: ./.github/actions/setup-env
       - name: Run Integration Tests With KAFKA
         env:
           SPEC_PATH_PREFIX: ${{ steps.variables.outputs.specPathPrefix }}
@@ -141,7 +227,7 @@ jobs:
       - name: Upload Site Report
         uses: ./.github/actions/publish-site-report
         with:
-          output-zip-file: test-report
+          output-zip-file: test-report-kafka-bigtable
         if: always()
 
   release-it-datastream:
@@ -201,7 +287,7 @@ jobs:
 
   release-it-spanner:
     name: Create Release - IT Spanner
-    needs: [release-it-datastream]
+    needs: [release]
     runs-on: [self-hosted, release]
     steps:
       - name: Get releaser identity
@@ -258,7 +344,7 @@ jobs:
 
   release-it-yaml:
     name: Create Release - IT YAML
-    needs: [release-it-spanner]
+    needs: [release]
     runs-on: [self-hosted, release]
     steps:
       - name: Get releaser identity
@@ -313,7 +399,7 @@ jobs:
 
   finalize-release:
     name: Finalize Release
-    needs: [release-it-spanner]
+    needs: [release-it-default, release-it-kafka-bigtable, release-it-datastream, release-it-spanner, release-it-yaml]
     permissions:
       contents: write
     runs-on: [self-hosted, release]

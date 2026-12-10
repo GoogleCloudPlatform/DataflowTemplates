@@ -32,7 +32,8 @@ import org.json.JSONObject;
  *
  * <p>The value is always one of {@code String}, {@code byte[]}, {@code Boolean}, {@code
  * BigDecimal}, {@code Long}, {@code Double} or {@code null}. The {@link #getSqlType() SQL type} is
- * used to bind {@code null} values via {@link PreparedStatement#setNull(int, int)}.
+ * used to bind {@code null} values via {@link PreparedStatement#setNull(int, int)} and to
+ * distinguish untyped strings ({@link Types#OTHER}) from typed {@code VARCHAR} strings.
  */
 public final class PreparedStatementValue {
 
@@ -48,6 +49,19 @@ public final class PreparedStatementValue {
     return value == null
         ? nullValue(Types.VARCHAR)
         : new PreparedStatementValue(value, Types.VARCHAR);
+  }
+
+  /**
+   * Returns an untyped string binding ({@link Types#OTHER}).
+   *
+   * <p>Used by PostgreSQL ({@code pgjdbc}), which transmits {@link Types#OTHER} strings with OID
+   * {@code UNSPECIFIED} ({@code 0}) so the server parses the bound parameter using the target
+   * column's input function (for example {@code jsonb}, {@code uuid}, {@code date}, {@code time},
+   * {@code real}, arrays, or enums) instead of rejecting {@code VARCHAR}. Other JDBC drivers may
+   * interpret {@link Types#OTHER} differently.
+   */
+  public static PreparedStatementValue ofUntypedString(@Nullable String value) {
+    return value == null ? nullValue(Types.OTHER) : new PreparedStatementValue(value, Types.OTHER);
   }
 
   public static PreparedStatementValue ofBytes(@Nullable byte[] value) {
@@ -136,11 +150,15 @@ public final class PreparedStatementValue {
 
   /**
    * Binds this value to parameter {@code paramIdx} of {@code statement} with the setter of its Java
-   * type, or {@link PreparedStatement#setNull(int, int)} with its SQL type for {@code null}.
+   * type, {@link PreparedStatement#setObject(int, Object, int)} for {@link Types#OTHER} untyped
+   * strings, or {@link PreparedStatement#setNull(int, int)} with its SQL type for {@code null}.
    */
   public void bind(PreparedStatement statement, int paramIdx) throws SQLException {
     if (value == null) {
       statement.setNull(paramIdx, sqlType);
+    } else if (sqlType == Types.OTHER) {
+      // pgjdbc sends OID UNSPECIFIED (0) so PostgreSQL infers the target column type.
+      statement.setObject(paramIdx, value, Types.OTHER);
     } else if (value instanceof byte[]) {
       statement.setBytes(paramIdx, (byte[]) value);
     } else if (value instanceof String) {

@@ -184,6 +184,13 @@ jobs:
             -s src/test/python/yaml-template \
             -p '*_test.py' \
             -v
+      - name: Run YAML blueprint launcher unit tests
+        working-directory: yaml
+        run: |
+          PYTHONPATH=src/main/python:../python/src/main/python/yaml-template python -m unittest discover \
+            -s src/test/python \
+            -p 'test_*.py' \
+            -v
   java_integration_smoke_tests_templates:
     name: Dataflow Templates Integration Smoke Tests
     needs: [spotless_check, checkstyle_check, java_build, java_unit_tests, python_unit_tests]
@@ -259,7 +266,7 @@ jobs:
             **/surefire-reports/html/**
           retention-days: 1
       - name: Integration Test report on GitHub
-        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
         if: always()
         with:
           name: Integration Test report on GitHub

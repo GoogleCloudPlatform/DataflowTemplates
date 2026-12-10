@@ -106,7 +106,7 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
     createSpannerDDL(spannerResourceManager, SPANNER_DDL_RESOURCE);
 
     Map<String, String> jobParams = new HashMap<>();
-    jobParams.put("jdbcDriverJars", getGcsBasePath() + "/jars/ojdbc8-23.9.0.25.07.jar");
+    jobParams.put("jdbcDriverJars", oracleDriverGCSPath());
     jobParams.put("jdbcDriverClassName", "oracle.jdbc.OracleDriver");
 
     jobInfo =
@@ -753,12 +753,16 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
     expectedData.put("date_to_int64_table", java.util.Arrays.asList());
     expectedData.put(
         "timestamp_table",
-        java.util.Arrays.asList(Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", 2L)));
+        java.util.Arrays.asList(
+            Map.of("timestamp_col", "0001-01-01T00:00:00Z", "id", 1L),
+            Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", 2L),
+            Map.of("timestamp_col", "2020-06-15T12:30:45.123456789Z", "id", 4L)));
     expectedData.put(
         "timestamp_to_string_table",
         java.util.Arrays.asList(
-            Map.of("timestamp_col", "0000-12-30T00:00:00Z", "id", 1L),
-            Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", 2L)));
+            Map.of("timestamp_col", "0001-01-01T00:00:00Z", "id", 1L),
+            Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", 2L),
+            Map.of("timestamp_col", "2020-06-15T12:30:45.123456789Z", "id", 4L)));
     expectedData.put("timestamp_to_int64_table", java.util.Arrays.asList());
     expectedData.put(
         "interval_year_to_month_table",
@@ -921,42 +925,39 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "timestamp_with_time_zone_table",
         java.util.Arrays.asList(
-            Map.of("id", 1L, "timestamp_with_time_zone_col", "1754-08-30T22:43:41.128654848Z"),
-            Map.of("id", 2L, "timestamp_with_time_zone_col", "1816-03-30T05:56:07.066277376Z")));
+            Map.of("id", 1L, "timestamp_with_time_zone_col", "0001-01-01T00:00:00Z"),
+            Map.of("id", 2L, "timestamp_with_time_zone_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", 4L, "timestamp_with_time_zone_col", "2020-06-15T12:30:45.123456789Z")));
     expectedData.put(
         "timestamp_with_time_zone_to_string_table",
         java.util.Arrays.asList(
+            Map.of("timestamp_with_time_zone_to_varchar_col", "0001-01-01T00:00:00Z", "id", 1L),
+            Map.of("timestamp_with_time_zone_to_varchar_col", "9999-12-31T23:59:59Z", "id", 2L),
             Map.of(
                 "timestamp_with_time_zone_to_varchar_col",
-                "1754-08-30T22:43:41.128654848Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                1L),
-            Map.of(
-                "timestamp_with_time_zone_to_varchar_col",
-                "1816-03-30T05:56:07.066277376Z",
-                "id",
-                2L)));
+                4L)));
     expectedData.put("timestamp_with_time_zone_to_int64_table", java.util.Arrays.asList());
     expectedData.put(
         "timestamp_with_local_time_zone_table",
         java.util.Arrays.asList(
+            Map.of("timestamp_with_local_time_zone_col", "0001-01-01T00:00:00Z", "id", 1L),
+            Map.of("timestamp_with_local_time_zone_col", "9999-12-31T23:59:59Z", "id", 2L),
             Map.of(
-                "timestamp_with_local_time_zone_col", "1754-08-30T22:43:41.128654848Z", "id", 1L),
-            Map.of(
-                "timestamp_with_local_time_zone_col", "1816-03-30T05:56:07.066277376Z", "id", 2L)));
+                "timestamp_with_local_time_zone_col", "2020-06-15T12:30:45.123456789Z", "id", 4L)));
     expectedData.put(
         "timestamp_with_local_time_zone_to_string_table",
         java.util.Arrays.asList(
             Map.of(
-                "timestamp_with_local_time_zone_to_varchar_col",
-                "1754-08-30T22:43:41.128654848Z",
-                "id",
-                1L),
+                "timestamp_with_local_time_zone_to_varchar_col", "0001-01-01T00:00:00Z", "id", 1L),
+            Map.of(
+                "timestamp_with_local_time_zone_to_varchar_col", "9999-12-31T23:59:59Z", "id", 2L),
             Map.of(
                 "timestamp_with_local_time_zone_to_varchar_col",
-                "1816-03-30T05:56:07.066277376Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                2L)));
+                4L)));
     expectedData.put("timestamp_with_local_time_zone_to_int64_table", java.util.Arrays.asList());
     return expectedData;
   }
