@@ -22,6 +22,7 @@ import time
 import unittest
 from unittest import mock
 
+from google.auth.transport.requests import AuthorizedSession
 import requests
 
 logging.basicConfig(level=logging.INFO)
@@ -36,6 +37,7 @@ from apache_beam.transforms.window import TimestampedValue
 from parameterized import parameterized, param
 from bqmonitor.metric import ComputeMetric, FanoutStrategy, MetricSpec
 from bqmonitor.pipeline import _anomaly_id
+from bqmonitor.pipeline import _check_webhook_spec
 from bqmonitor.pipeline import _compute_anomaly_message
 from bqmonitor.pipeline import _FormatAnomalyAsJson
 from bqmonitor.pipeline import _FormatResultForBQ
@@ -735,6 +737,16 @@ class ParseWebhookSpecTest(unittest.TestCase):
     with self.assertRaises(ValueError):
       _parse_webhook_spec(self._minimal_spec(scopes=[123]), None)
 
+  def test_restrict_credentials_defaults_true(self):
+    out = _parse_webhook_spec(self._minimal_spec(), None)
+    self.assertIs(out['restrict_credentials_to_google_apis'], True)
+
+  @parameterized.expand([('string', 'false'), ('int', 0), ('null', None)])
+  def test_bad_restrict_credentials_raises(self, _, bad):
+    with self.assertRaises(ValueError):
+      _parse_webhook_spec(
+          self._minimal_spec(restrict_credentials_to_google_apis=bad), None)
+
   def test_bad_timeout_raises(self):
     with self.assertRaises(ValueError):
       _parse_webhook_spec(self._minimal_spec(timeout_seconds=0), None)
@@ -1262,6 +1274,68 @@ class PostAnomalyToWebhookTest(unittest.TestCase):
     dofn = self._make_dofn({'q': 'x'})
     dofn.process(self._make_result(label=1))
     self.assertEqual(dofn._session.calls[0]['timeout'], 10.0)
+
+
+class WebhookCredentialsTest(unittest.TestCase):
+  """Tests for which webhook endpoints get Google default credentials."""
+
+  _SCOPES = ['https://www.googleapis.com/auth/cloud-platform']
+
+  def setUp(self):
+    patcher = mock.patch(
+        'bqmonitor.pipeline.google.auth.default',
+        return_value=(mock.Mock(), 'proj'))
+    self.auth_default = patcher.start()
+    self.addCleanup(patcher.stop)
+
+  def _setup_dofn(self, endpoint, restrict=True):
+    spec = {
+        'endpoint': endpoint,
+        'body': {'q': 'x'},
+        'method': 'POST',
+        'headers': {},
+        'scopes': self._SCOPES,
+        'restrict_credentials_to_google_apis': restrict,
+        'timeout_seconds': 10.0,
+    }
+    dofn = _PostAnomalyToWebhook(spec, None, None)
+    dofn.setup()
+    return dofn
+
+  @parameterized.expand([
+      ('external_https', 'https://hooks.example.com/x', True),
+      ('google_host_over_http', 'http://foo.googleapis.com/x', True),
+      ('lookalike_host', 'https://googleapis.com.example.org/x', True),
+      ('opt_out_over_http', 'http://hooks.example.com/x', False),
+  ])
+  def test_setup_without_credentials(self, _, endpoint, restrict):
+    dofn = self._setup_dofn(endpoint, restrict)
+    self.auth_default.assert_not_called()
+    self.assertNotIsInstance(dofn._session, AuthorizedSession)
+    self.assertIsInstance(dofn._session, requests.Session)
+
+  @parameterized.expand([
+      ('google_api', 'https://geminidataanalytics.googleapis.com/v1/x', True),
+      ('opt_out_external_https', 'https://hooks.example.com/x', False),
+  ])
+  def test_setup_with_credentials(self, _, endpoint, restrict):
+    dofn = self._setup_dofn(endpoint, restrict)
+    self.auth_default.assert_called_once_with(scopes=self._SCOPES)
+    self.assertIsInstance(dofn._session, AuthorizedSession)
+
+  @parameterized.expand([
+      ('non_google_endpoint', 'https://hooks.example.com/x', False),
+      ('google_api', 'https://geminidataanalytics.googleapis.com/v1/x', True),
+  ])
+  def test_preflight_credentials(self, _, endpoint, expects_credentials):
+    options = mock.Mock(
+        message_metadata=None,
+        webhook_spec=json.dumps({'endpoint': endpoint, 'body': {'q': 'x'}}))
+    _check_webhook_spec(options)
+    if expects_credentials:
+      self.auth_default.assert_called_once_with(scopes=self._SCOPES)
+    else:
+      self.auth_default.assert_not_called()
 
 
 class AnomalyIdTest(unittest.TestCase):
