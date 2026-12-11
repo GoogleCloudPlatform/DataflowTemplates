@@ -34,10 +34,12 @@ import com.google.common.hash.Hasher;
 import com.google.common.hash.Hashing;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -56,7 +58,7 @@ public class ComparisonRecordMapper implements Serializable {
   private final ISchemaMapper schemaMapper;
   private final ISpannerMigrationTransformer transformer;
   private final Ddl ddl;
-  private transient Map<Table, Map<String, Boolean>> uuidColumnCache;
+  private transient Map<Table, Set<String>> uuidColumnsByTable;
 
   public ComparisonRecordMapper(
       ISchemaMapper schemaMapper, ISpannerMigrationTransformer transformer, Ddl ddl) {
@@ -192,22 +194,32 @@ public class ComparisonRecordMapper implements Serializable {
    * that they are reported as mismatches.
    */
   private void normalizeUuidValues(Table table, Map<String, Value> values) {
+    Set<String> uuidColumns = getUuidColumns(table);
+    if (uuidColumns.isEmpty()) {
+      return;
+    }
     for (Map.Entry<String, Value> entry : values.entrySet()) {
+      if (!uuidColumns.contains(entry.getKey().toLowerCase(Locale.ROOT))) {
+        continue;
+      }
       Value value = entry.getValue();
       if (value == null
           || value.isNull()
-          || value.getType().getCode() != com.google.cloud.spanner.Type.Code.STRING
-          || !isUuidColumn(table, entry.getKey())) {
+          || value.getType().getCode() != com.google.cloud.spanner.Type.Code.STRING) {
         continue;
       }
       String uuid = value.getString();
-      // UUID.fromString also accepts short forms such as "1-2-3-4-5", so only the canonical
-      // 36-character form is parsed.
+      // UUID.fromString also accepts short forms such as "1-2-3-4-5" and malformed 36-character
+      // strings with shifted hyphens or a leading '+', so only the canonical 8-4-4-4-12 form is
+      // converted.
       if (uuid.length() != CANONICAL_UUID_LENGTH) {
         continue;
       }
       try {
-        entry.setValue(Value.uuid(UUID.fromString(uuid)));
+        UUID parsed = UUID.fromString(uuid);
+        if (parsed.toString().equalsIgnoreCase(uuid)) {
+          entry.setValue(Value.uuid(parsed));
+        }
       } catch (IllegalArgumentException e) {
         LOG.debug("Source value of UUID column {} is not a valid UUID", entry.getKey(), e);
       }
@@ -215,23 +227,26 @@ public class ComparisonRecordMapper implements Serializable {
   }
 
   /**
-   * Returns whether the column is a Spanner UUID column. Results are cached per table, since {@link
-   * Table#column} scans all the columns of the table.
+   * Returns the lowercase names of the Spanner UUID columns of the table. The result is cached per
+   * table, so that tables without UUID columns cost a single map lookup per row.
    */
-  private boolean isUuidColumn(Table table, String columnName) {
-    if (uuidColumnCache == null) {
-      uuidColumnCache = new IdentityHashMap<>();
+  private Set<String> getUuidColumns(Table table) {
+    if (uuidColumnsByTable == null) {
+      uuidColumnsByTable = new IdentityHashMap<>();
     }
-    return uuidColumnCache
-        .computeIfAbsent(table, t -> new HashMap<>())
-        .computeIfAbsent(
-            columnName,
-            name -> {
-              com.google.cloud.teleport.v2.spanner.ddl.Column column = table.column(name);
-              return column != null
-                  && (column.type().getCode() == Type.Code.UUID
-                      || column.type().getCode() == Type.Code.PG_UUID);
-            });
+    return uuidColumnsByTable.computeIfAbsent(
+        table,
+        t -> {
+          Set<String> uuidColumns =
+              t.columns().stream()
+                  .filter(
+                      column ->
+                          column.type().getCode() == Type.Code.UUID
+                              || column.type().getCode() == Type.Code.PG_UUID)
+                  .map(column -> column.name().toLowerCase(Locale.ROOT))
+                  .collect(Collectors.toSet());
+          return uuidColumns.isEmpty() ? Collections.emptySet() : uuidColumns;
+        });
   }
 
   private static String getCleanTableName(String tableName) {

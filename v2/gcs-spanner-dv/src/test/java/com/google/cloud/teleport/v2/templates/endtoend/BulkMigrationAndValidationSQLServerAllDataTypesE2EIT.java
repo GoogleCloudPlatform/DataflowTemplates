@@ -17,9 +17,11 @@ package com.google.cloud.teleport.v2.templates.endtoend;
 
 import static com.google.common.truth.Truth.assertWithMessage;
 import static org.apache.beam.it.truthmatchers.PipelineAsserts.assertThatPipeline;
+import static org.apache.beam.it.truthmatchers.PipelineAsserts.assertThatResult;
 
 import com.google.cloud.teleport.metadata.SkipDirectRunnerTest;
 import com.google.cloud.teleport.metadata.TemplateIntegrationTest;
+import com.google.cloud.teleport.v2.spanner.sqlserverutils.SQLServerITContainer;
 import com.google.cloud.teleport.v2.templates.GCSSpannerDV;
 import com.google.cloud.teleport.v2.templates.GCSSpannerDVTestAsserts;
 import com.google.cloud.teleport.v2.templates.GCSSpannerDVTestAsserts.TableValidationStatsDto;
@@ -31,11 +33,11 @@ import java.util.TimeZone;
 import java.util.stream.Collectors;
 import org.apache.beam.it.common.PipelineLauncher.LaunchConfig;
 import org.apache.beam.it.common.PipelineLauncher.LaunchInfo;
+import org.apache.beam.it.common.PipelineOperator;
 import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.cloudsql.CloudSqlServerResourceManager;
 import org.junit.After;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
@@ -54,12 +56,9 @@ import org.junit.runners.JUnit4;
  * tables (see the known exclusions in the test method). Each table has 4 rows: a standard value, a
  * minimum value, a maximum value and NULL.
  *
- * <p>The test needs a Cloud SQL for SQL Server instance that the Dataflow workers can reach, set
- * with {@code -DcloudSqlServerHost} (or {@code -DcloudProxyHost}), {@code
- * -DcloudProxySqlServerPort}, {@code -DcloudProxySqlServerUsername} and {@code
- * -DcloudProxyPassword}.
+ * <p>The source is a SQL Server container shared by the tests of the JVM ({@link
+ * SQLServerITContainer}), published on {@code -DhostIp} so that the Dataflow workers can reach it.
  */
-@Ignore("Disabled until SQL Server IT environment is available")
 @Category({TemplateIntegrationTest.class, SkipDirectRunnerTest.class})
 @RunWith(JUnit4.class)
 @TemplateIntegrationTest(GCSSpannerDV.class)
@@ -109,6 +108,8 @@ public class BulkMigrationAndValidationSQLServerAllDataTypesE2EIT extends EndToE
           "rowversion_table",
           "timestamp_table");
 
+  private static SQLServerITContainer sharedSqlServerContainer;
+
   private CloudSqlServerResourceManager sqlServerResourceManager;
   private TimeZone originalTimeZone;
 
@@ -117,10 +118,19 @@ public class BulkMigrationAndValidationSQLServerAllDataTypesE2EIT extends EndToE
     originalTimeZone = TimeZone.getDefault();
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
 
-    sqlServerResourceManager = CloudSqlServerResourceManager.builder(testName).build();
+    sqlServerResourceManager = setUpSqlServerResourceManager();
     spannerResourceManager = setUpSpannerResourceManager();
     bigQueryResourceManager = setUpBigQueryResourceManager();
     bigQueryResourceManager.createDataset(REGION);
+  }
+
+  private CloudSqlServerResourceManager setUpSqlServerResourceManager() {
+    synchronized (BulkMigrationAndValidationSQLServerAllDataTypesE2EIT.class) {
+      if (sharedSqlServerContainer == null) {
+        sharedSqlServerContainer = SQLServerITContainer.start(/* enableCdc= */ false);
+      }
+      return sharedSqlServerContainer.createResourceManager(testName);
+    }
   }
 
   @After
@@ -153,8 +163,7 @@ public class BulkMigrationAndValidationSQLServerAllDataTypesE2EIT extends EndToE
      *      - DECIMAL, NUMERIC, MONEY and SMALLMONEY to Spanner NUMERIC (the SMT default) are skipped
      *        due to padding mismatches (b/544589449). These types are covered through their STRING
      *        mapping (the *_to_string tables) instead.
-     *      - JSON is skipped: the native JSON type needs SQL Server 2025, and JSON-to-JSON mappings
-     *        hit whitespace minification bugs (b/546487364).
+     *      - JSON-to-JSON mappings are skipped due to whitespace minification bugs (b/546487364).
      */
     executeSqlScript(sqlServerResourceManager, SQLSERVER_DDL_RESOURCE);
     createSpannerDDL(spannerResourceManager, SPANNER_DDL_RESOURCE);
@@ -166,7 +175,9 @@ public class BulkMigrationAndValidationSQLServerAllDataTypesE2EIT extends EndToE
         launchBulkDataflowJob(
             testName, spannerResourceManager, gcsClient, sqlServerResourceManager, null, false);
     assertThatPipeline(bulkJobInfo).isRunning();
-    pipelineOperator().waitUntilDone(createConfig(bulkJobInfo));
+    PipelineOperator.Result bulkResult =
+        pipelineOperator().waitUntilDone(createConfig(bulkJobInfo));
+    assertThatResult(bulkResult).isLaunchFinished();
 
     // Assert on Spanner rows to verify the bulk job migrated every table
     for (String table : TABLES) {
@@ -193,7 +204,9 @@ public class BulkMigrationAndValidationSQLServerAllDataTypesE2EIT extends EndToE
             null);
 
     assertThatPipeline(validationJobInfo).isRunning();
-    pipelineOperator().waitUntilDone(createConfig(validationJobInfo));
+    PipelineOperator.Result validationResult =
+        pipelineOperator().waitUntilDone(createConfig(validationJobInfo));
+    assertThatResult(validationResult).isLaunchFinished();
 
     // Assert BigQuery Validation Results (Expect PERFECT MATCH)
     GCSSpannerDVTestAsserts.assertValidationSummary(

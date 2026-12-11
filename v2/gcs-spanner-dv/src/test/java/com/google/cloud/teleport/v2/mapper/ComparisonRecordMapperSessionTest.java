@@ -98,6 +98,7 @@ public class ComparisonRecordMapperSessionTest {
     // Mock DDL to match Spanner schema in session file
     when(mockDdl.dialect()).thenReturn(Dialect.GOOGLE_STANDARD_SQL);
     Table t1 = mock(Table.class);
+    when(t1.columns()).thenReturn(com.google.common.collect.ImmutableList.of());
     when(mockDdl.table("SpannerUsers")).thenReturn(t1);
     when(t1.primaryKeys())
         .thenReturn(ImmutableList.of(IndexColumn.create("id", IndexColumn.Order.ASC)));
