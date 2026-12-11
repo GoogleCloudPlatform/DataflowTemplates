@@ -49,7 +49,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **streamName**: The name or template for the stream to poll for schema information. The default value is `{_metadata_stream}`.
 * **rfcStartDateTime**: The starting DateTime used to fetch from Cloud Storage (https://tools.ietf.org/html/rfc3339). Defaults to: 1970-01-01T00:00:00.00Z.
 * **dataStreamRootUrl**: Datastream API Root URL. Defaults to: https://datastream.googleapis.com/.
-* **databaseType**: The database type to write to (for example, Postgres). Defaults to: postgres.
+* **databaseType**: The database type to write to (for example, Postgres). MySQL targets are expected to use a sql_mode without NO_BACKSLASH_ESCAPES. Defaults to: postgres.
 * **databasePort**: The SQL database port to connect to. The default value is `5432`.
 * **databaseName**: The name of the SQL database to connect to. The default value is `postgres`.
 * **defaultCasing**: A Toggle for table casing behavior. For example,(ie.LOWERCASE = mytable -> mytable, UPPERCASE = mytable -> MYTABLECAMEL = my_table -> myTable, SNAKE = myTable -> my_table. Defaults to: LOWERCASE.

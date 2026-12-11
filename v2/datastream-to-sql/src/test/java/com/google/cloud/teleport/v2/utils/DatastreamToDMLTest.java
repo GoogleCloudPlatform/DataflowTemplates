@@ -108,6 +108,39 @@ public class DatastreamToDMLTest {
     assertEquals(expectedNullByteTextContent, testNullByteSqlContent);
   }
 
+  private static String textValueSql(DatastreamToDML dmlBuilder, String value) {
+    JsonNode rowObj = new ObjectMapper().createObjectNode().put("text_column", value);
+    return dmlBuilder.getValueSql(rowObj, "text_column", new HashMap<>());
+  }
+
+  /** Test that {@link DatastreamToMySQLDML#getValueSql} doubles backslashes in text values. */
+  @Test
+  public void testMySqlGetValueSqlDoublesBackslashes() {
+    String[][] cases = {
+      // {source value, expected SQL literal}
+      {"a\\'b", "'a\\\\''b'"},
+      {"abc\\", "'abc\\\\'"},
+      {"C:\\temp\\new", "'C:\\\\temp\\\\new'"},
+    };
+    for (String[] c : cases) {
+      Truth.assertWithMessage("value: %s", c[0])
+          .that(textValueSql(DatastreamToMySQLDML.of(null), c[0]))
+          .isEqualTo(c[1]);
+    }
+  }
+
+  /** Regression guard: MySQL text values keep doubling single quotes. */
+  @Test
+  public void testMySqlGetValueSqlDoublesSingleQuotes() {
+    assertEquals("'it''s'", textValueSql(DatastreamToMySQLDML.of(null), "it's"));
+  }
+
+  /** Regression guard: Postgres text values keep backslashes unchanged. */
+  @Test
+  public void testPostgresGetValueSqlKeepsBackslashes() {
+    assertEquals("'C:\\temp'", textValueSql(DatastreamToPostgresDML.of(null), "C:\\temp"));
+  }
+
   /**
    * Test whether {@link DatastreamToPostgresDML#getValueSql(JsonNode, String, Map)} converts array
    * data into correct integer array syntax.
