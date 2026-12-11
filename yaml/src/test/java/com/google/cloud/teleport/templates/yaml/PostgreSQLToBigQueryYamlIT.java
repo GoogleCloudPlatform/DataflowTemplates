@@ -27,14 +27,17 @@ import com.google.cloud.teleport.metadata.SkipDirectRunnerTest;
 import com.google.cloud.teleport.metadata.TemplateIntegrationTest;
 import java.io.IOException;
 import java.util.Map;
+import java.util.UUID;
 import org.apache.beam.it.common.PipelineLauncher.LaunchConfig;
 import org.apache.beam.it.common.PipelineLauncher.LaunchInfo;
 import org.apache.beam.it.common.PipelineOperator.Result;
 import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.TemplateTestBase;
 import org.apache.beam.it.gcp.bigquery.BigQueryResourceManager;
+import org.apache.beam.it.gcp.secretmanager.SecretManagerResourceManager;
 import org.apache.beam.it.jdbc.JDBCResourceManager;
 import org.apache.beam.it.jdbc.PostgresResourceManager;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -49,23 +52,41 @@ public class PostgreSQLToBigQueryYamlIT extends TemplateTestBase {
 
   private PostgresResourceManager postgresResourceManager;
   private BigQueryResourceManager bigQueryResourceManager;
+  private SecretManagerResourceManager secretManagerResourceManager;
 
   private static final String TABLE_NAME = "users";
 
   @Before
-  public void setUp() {
+  public void setUp() throws IOException {
     postgresResourceManager = PostgresResourceManager.builder(testName).build();
     bigQueryResourceManager =
         BigQueryResourceManager.builder(testName, PROJECT, credentials).build();
+    secretManagerResourceManager =
+        SecretManagerResourceManager.builder(PROJECT, credentialsProvider).build();
   }
 
   @After
   public void tearDown() {
-    ResourceManagerUtils.cleanResources(postgresResourceManager, bigQueryResourceManager);
+    ResourceManagerUtils.cleanResources(
+        postgresResourceManager, bigQueryResourceManager, secretManagerResourceManager);
   }
 
   @Test
   public void testPostgreSQLToBigQuery() throws IOException {
+    runPostgreSQLToBigQuery(postgresResourceManager.getPassword(), null);
+  }
+
+  @Test
+  public void testPostgreSQLToBigQueryWithSecretManager() throws IOException {
+    String secretId = "pg-bq-yaml-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    secretManagerResourceManager.createSecret(secretId, postgresResourceManager.getPassword());
+    String passwordSecretSpec =
+        new JSONObject(Map.of("name", secretId, "project", PROJECT)).toString();
+    runPostgreSQLToBigQuery(passwordSecretSpec, "GoogleCloudSecretManager");
+  }
+
+  private void runPostgreSQLToBigQuery(String passwordParam, String secretManager)
+      throws IOException {
     // 1. Setup PostgreSQL database and insert some test data
     JDBCResourceManager.JDBCSchema jdbcSchema =
         new JDBCResourceManager.JDBCSchema(Map.of("id", "INTEGER", "name", "VARCHAR(100)"), "id");
@@ -88,10 +109,13 @@ public class PostgreSQLToBigQueryYamlIT extends TemplateTestBase {
         LaunchConfig.builder(testName, specPath)
             .addParameter("jdbcUrl", postgresResourceManager.getUri())
             .addParameter("username", postgresResourceManager.getUsername())
-            .addParameter("password", postgresResourceManager.getPassword())
+            .addParameter("password", passwordParam)
             .addParameter("connectionProperties", "connectTimeout=30")
             .addParameter("postgresTable", TABLE_NAME)
             .addParameter("table", toTableSpecLegacy(bqTable));
+    if (secretManager != null) {
+      options.addParameter("secretManager", secretManager);
+    }
 
     LaunchInfo info = launchTemplate(options);
     assertThatPipeline(info).isRunning();
