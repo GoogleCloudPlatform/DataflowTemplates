@@ -501,25 +501,28 @@ public class SpannerChangeStreamsUtils {
       TrackedSpannerColumn column, JSONObject keysJsonObject, Key.Builder keyBuilder) {
     Type.Code code = column.getType().getCode();
     String name = column.getName();
+    // Typed getters reject JSONObject.NULL. isNull also matches absent keys, so use has()
+    // to let missing keys fail in the getters.
+    boolean isPresentNull = keysJsonObject.has(name) && keysJsonObject.isNull(name);
     switch (code) {
       case BOOL:
-        keyBuilder.append(keysJsonObject.getBoolean(name));
+        keyBuilder.append(isPresentNull ? null : Boolean.valueOf(keysJsonObject.getBoolean(name)));
         break;
       case FLOAT64:
-        keyBuilder.append(keysJsonObject.getDouble(name));
+        keyBuilder.append(isPresentNull ? null : Double.valueOf(keysJsonObject.getDouble(name)));
         break;
       case INT64:
-        keyBuilder.append(keysJsonObject.getLong(name));
+        keyBuilder.append(isPresentNull ? null : Long.valueOf(keysJsonObject.getLong(name)));
         break;
       case NUMERIC:
-        keyBuilder.append(keysJsonObject.getBigDecimal(name));
+        keyBuilder.append(isPresentNull ? null : keysJsonObject.getBigDecimal(name));
         break;
       case BYTES:
       case DATE:
       case STRING:
       case TIMESTAMP:
       case UUID:
-        keyBuilder.append(keysJsonObject.getString(name));
+        keyBuilder.append(isPresentNull ? null : keysJsonObject.getString(name));
         break;
       default:
         throw new IllegalArgumentException(String.format("Unsupported Spanner type: %s", code));
