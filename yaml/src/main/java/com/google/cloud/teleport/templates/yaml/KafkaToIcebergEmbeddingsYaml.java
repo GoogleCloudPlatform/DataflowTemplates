@@ -43,7 +43,8 @@ import org.apache.beam.sdk.options.Validation;
     requirements = {
       "The input Kafka topic must exist and be reachable from Dataflow workers.",
       "The Iceberg warehouse storage must exist and be configured via catalogProperties.",
-      "The Cloud Storage artifact location must be a fresh path for each run."
+      "The Cloud Storage artifact location must be a fresh path for each run.",
+      "Dataflow workers must have outbound internet/PyPI access (or use a custom container with sentence-transformers pre-installed)."
     },
     streaming = true,
     hidden = false)

@@ -17,7 +17,8 @@ template:
   requirements: {
     "The input Kafka topic must exist and be reachable from Dataflow workers.",
     "The Iceberg warehouse storage must exist and be configured via catalogProperties.",
-    "The Cloud Storage artifact location must be a fresh path for each run."
+    "The Cloud Storage artifact location must be a fresh path for each run.",
+    "Dataflow workers must have outbound internet/PyPI access (or use a custom container with sentence-transformers pre-installed)."
   }
   streaming: true
   hidden: false
@@ -84,17 +85,25 @@ pipeline:
         error_handling:
           output: "errors"
 
-    # 2. Copy source text into dedicated embedding field so raw text is preserved
+    # 2. Drop records with null or empty text before embedding
+    - type: Filter
+      name: FilterEmptyText
+      input: ReadFromKafka
+      config:
+        language: python
+        keep: "{{ textColumn | default('text_content') }} is not None and str({{ textColumn | default('text_content') }}).strip() != ''"
+
+    # 3. Copy source text into dedicated embedding field so raw text is preserved
     - type: MapToFields
       name: PrepareEmbeddingColumn
-      input: ReadFromKafka
+      input: FilterEmptyText
       config:
         language: python
         append: true
         fields:
           embedding: "{{ textColumn | default('text_content') }}"
 
-    # 3. Generate text embeddings in real time via SentenceTransformer model
+    # 4. Generate text embeddings in real time via SentenceTransformer model
     - type: MLTransform
       name: GenerateEmbeddings
       input: PrepareEmbeddingColumn
@@ -105,9 +114,11 @@ pipeline:
             config:
               model_name: "{{ embeddingModelName | default('Qwen/Qwen3-Embedding-0.6B') }}"
               columns: ["embedding"]
-              large_model: {{ largeModel | default(true) }}
+              {% if largeModel is defined and largeModel is not none and largeModel != "" %}
+              large_model: {{ largeModel }}
+              {% endif %}
 
-    # 4. Write generated embeddings to Apache Iceberg table
+    # 5. Write generated embeddings to Apache Iceberg table
     - type: WriteToIceberg
       name: WriteEmbeddingsToIceberg
       input: GenerateEmbeddings
@@ -121,9 +132,9 @@ pipeline:
         only: {{ only }}
         partition_fields: {{ partitionFields }}
         table_properties: {{ tableProperties }}
-        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
+        triggering_frequency_seconds: {{ triggeringFrequencySeconds }}
 
-    # 5. Route Kafka ingest errors to dead-letter queue table in Iceberg
+    # 6. Route Kafka ingest errors to dead-letter queue table in Iceberg
     - type: WriteToIceberg
       name: WriteReadKafkaErrors
       input: ReadFromKafka.errors
@@ -132,7 +143,7 @@ pipeline:
         catalog_name: {{ catalogName }}
         catalog_properties: {{ catalogProperties }}
         config_properties: {{ configProperties }}
-        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
+        triggering_frequency_seconds: {{ triggeringFrequencySeconds }}
 
 options:
   yaml_experimental_features: ['ML']

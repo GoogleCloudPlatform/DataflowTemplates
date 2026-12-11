@@ -137,6 +137,12 @@ public final class KafkaToIcebergEmbeddingsYamlIT extends TemplateTestBase {
       for (Map<String, String> event : validEvents) {
         publish(kafkaProducer, topicName, event.get("event_id"), new JSONObject(event).toString());
       }
+      // Publish a null-text record to verify FilterEmptyText drops it before MLTransform.
+      publish(
+          kafkaProducer,
+          topicName,
+          "evt-empty",
+          "{\"event_id\":\"evt-empty\",\"text_content\":null}");
       // Publish a malformed message to exercise the Kafka dead-letter Iceberg table.
       publish(kafkaProducer, topicName, "evt-bad", "{not-valid-json");
     }
@@ -187,15 +193,6 @@ public final class KafkaToIcebergEmbeddingsYamlIT extends TemplateTestBase {
     } catch (Exception e) {
       throw new RuntimeException("Error publishing record to Kafka", e);
     }
-  }
-
-  @Override
-  protected PipelineOperator.Config createConfig(LaunchInfo info) {
-    return PipelineOperator.Config.builder()
-        .setJobId(info.jobId())
-        .setProject(PROJECT)
-        .setRegion(REGION)
-        .build();
   }
 
   private Map<String, String> getCatalogProperties() {
