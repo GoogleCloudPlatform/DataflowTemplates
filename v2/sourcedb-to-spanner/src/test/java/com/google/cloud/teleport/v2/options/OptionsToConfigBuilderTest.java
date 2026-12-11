@@ -323,4 +323,60 @@ public class OptionsToConfigBuilderTest {
 
     assertThat(config.maxFetchSize()).isNull();
   }
+
+  @Test
+  public void testConfigWithOracleNamespaceSetsInitSqlAndNormalizesBlank() {
+    Shard shardWithNamespace =
+        new Shard(
+            "shard1",
+            "oracle-host",
+            "1521",
+            "C##MIG_ADMIN",
+            "password",
+            "ORCLPDB1",
+            "APPDEMO",
+            "",
+            "");
+    JdbcIOWrapperConfig configWithNs =
+        OptionsToConfigBuilder.getJdbcIOWrapperConfig(
+            SQLDialect.ORACLE,
+            List.of("CUSTOMERS"),
+            shardWithNamespace,
+            "oracle.jdbc.OracleDriver",
+            "ojdbc8.jar",
+            10,
+            0,
+            null,
+            null,
+            0L,
+            null,
+            null,
+            null);
+
+    assertThat(configWithNs.sourceSchemaReference().jdbc().namespace()).isEqualTo("APPDEMO");
+    assertThat(configWithNs.sqlInitSeq())
+        .containsExactly("ALTER SESSION SET CURRENT_SCHEMA = \"APPDEMO\"");
+
+    Shard shardWithoutNamespace =
+        new Shard(
+            "shard2", "oracle-host", "1521", "APP_SCHEMA", "password", "ORCLPDB1", "", "", "");
+    JdbcIOWrapperConfig configWithoutNs =
+        OptionsToConfigBuilder.getJdbcIOWrapperConfig(
+            SQLDialect.ORACLE,
+            List.of("CUSTOMERS"),
+            shardWithoutNamespace,
+            "oracle.jdbc.OracleDriver",
+            "ojdbc8.jar",
+            10,
+            0,
+            null,
+            null,
+            0L,
+            null,
+            null,
+            null);
+
+    assertThat(configWithoutNs.sourceSchemaReference().jdbc().namespace()).isNull();
+    assertThat(configWithoutNs.sqlInitSeq()).isEmpty();
+  }
 }

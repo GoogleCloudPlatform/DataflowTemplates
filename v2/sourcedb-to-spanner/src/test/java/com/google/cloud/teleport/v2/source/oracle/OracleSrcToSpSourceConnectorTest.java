@@ -16,7 +16,10 @@
 package com.google.cloud.teleport.v2.source.oracle;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assert.assertThrows;
 
+import com.google.cloud.teleport.v2.reader.auth.dbauth.LocalCredentialsProvider;
+import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.JdbcIOWrapperConfig;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceTableSchema;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.UnifiedTypeMapper;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
@@ -24,13 +27,32 @@ import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unifie
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import org.apache.avro.Schema;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
 
 /** Unit tests for {@link OracleSrcToSpSourceConnector}. */
+@RunWith(JUnit4.class)
 public class OracleSrcToSpSourceConnectorTest {
+
+  private final OracleSrcToSpSourceConnector connector = new OracleSrcToSpSourceConnector();
+
+  private JdbcIOWrapperConfig buildConfig(String namespace) {
+    return connector
+        .getJdbcIOWrapperConfigBuilder(namespace)
+        .setSourceSchemaReference(connector.getSourceSchemaReference("ORCLPDB1", namespace))
+        .setSourceDbURL("jdbc:oracle:thin:@//localhost:1521/ORCLPDB1")
+        .setDbAuth(
+            LocalCredentialsProvider.builder()
+                .setUserName("C##MIG_ADMIN")
+                .setPassword("secret")
+                .build())
+        .setJdbcDriverClassName("oracle.jdbc.OracleDriver")
+        .setJdbcDriverJars("ojdbc8.jar")
+        .build();
+  }
 
   @Test
   public void testGetTypeMapping() {
-    OracleSrcToSpSourceConnector connector = new OracleSrcToSpSourceConnector();
     assertThat(connector.getTypeMapping().get("TIMESTAMP"))
         .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP_NANO));
     assertThat(connector.getTypeMapping().get("TIMESTAMP WITH TIME ZONE"))
@@ -39,11 +61,12 @@ public class OracleSrcToSpSourceConnectorTest {
         .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP_NANO));
     assertThat(connector.getTypeMapping().get("DATE"))
         .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP));
+    assertThat(connector.getTypeMapping().get("BFILE"))
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.STRING));
   }
 
   @Test
   public void testMultiColumnTimestampNanoSourceTableSchema() {
-    OracleSrcToSpSourceConnector connector = new OracleSrcToSpSourceConnector();
     SourceTableSchema tableSchema =
         SourceTableSchema.builder(new UnifiedTypeMapper(connector.getTypeMapping()))
             .setTableName("events")
@@ -68,5 +91,59 @@ public class OracleSrcToSpSourceConnectorTest {
               .orElseThrow();
       assertThat(nonNullSchema).isEqualTo(TimestampNano.SCHEMA);
     }
+  }
+
+  @Test
+  public void testGetSourceSchemaReferenceNormalizesBlankNamespaces() {
+    assertThat(connector.getSourceSchemaReference("ORCLPDB1", null).jdbc().namespace()).isNull();
+    assertThat(connector.getSourceSchemaReference("ORCLPDB1", "").jdbc().namespace()).isNull();
+    assertThat(connector.getSourceSchemaReference("ORCLPDB1", "   ").jdbc().namespace()).isNull();
+    assertThat(connector.getSourceSchemaReference("ORCLPDB1", "APPDEMO").jdbc().namespace())
+        .isEqualTo("APPDEMO");
+    assertThat(
+            connector.getSourceSchemaReference("ORCLPDB1", "  \"AppSchema\" ").jdbc().namespace())
+        .isEqualTo("AppSchema");
+  }
+
+  @Test
+  public void testGetJdbcIOWrapperConfigBuilderSetsCurrentSchemaInitSql() {
+    assertThat(buildConfig("").sqlInitSeq()).isEmpty();
+    assertThat(buildConfig(null).sqlInitSeq()).isEmpty();
+    assertThat(buildConfig("   ").sqlInitSeq()).isEmpty();
+
+    assertThat(buildConfig("APPDEMO").sqlInitSeq())
+        .containsExactly("ALTER SESSION SET CURRENT_SCHEMA = \"APPDEMO\"");
+
+    assertThat(buildConfig("\"C##APP$1\"").sqlInitSeq())
+        .containsExactly("ALTER SESSION SET CURRENT_SCHEMA = \"C##APP$1\"");
+
+    assertThat(buildConfig("  \"AppSchema\" ").sqlInitSeq())
+        .containsExactly("ALTER SESSION SET CURRENT_SCHEMA = \"AppSchema\"");
+  }
+
+  @Test
+  public void testInvalidNamespaceRejected() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> connector.getJdbcIOWrapperConfigBuilder("APPDEMO; DROP TABLE USERS"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> connector.getSourceSchemaReference("ORCLPDB1", "APP\"DEMO"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> connector.getSourceSchemaReference("ORCLPDB1", "\"\""));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> connector.getSourceSchemaReference("ORCLPDB1", "\"   \""));
+    assertThrows(
+        IllegalArgumentException.class, () -> connector.getSourceSchemaReference("ORCLPDB1", "\""));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> connector.getSourceSchemaReference("ORCLPDB1", "\"APPDEMO"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> connector.getSourceSchemaReference("ORCLPDB1", "APPDEMO\""));
+    assertThrows(
+        IllegalArgumentException.class, () -> connector.getJdbcIOWrapperConfigBuilder("APP\nDEMO"));
   }
 }

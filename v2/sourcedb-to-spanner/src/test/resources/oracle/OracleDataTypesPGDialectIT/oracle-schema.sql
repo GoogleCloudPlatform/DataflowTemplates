@@ -570,11 +570,11 @@ INSERT INTO "nclob_table" ("id", "nclob_col") VALUES (2, '"A"*100000');
 INSERT INTO "nclob_table" ("id", "nclob_col") VALUES (3, NULL);
 
 CREATE TABLE "bfile_table" ("id" NUMBER PRIMARY KEY, "bfile_col" BFILE);
-INSERT INTO "bfile_table" ("id", "bfile_col") VALUES (1, NULL);
+INSERT INTO "bfile_table" ("id", "bfile_col") VALUES (1, BFILENAME('DIR', 'file.txt'));
 INSERT INTO "bfile_table" ("id", "bfile_col") VALUES (2, NULL);
 
 CREATE TABLE "bfile_to_varchar_url_table" ("id" NUMBER PRIMARY KEY, "bfile_col" BFILE);
-INSERT INTO "bfile_to_varchar_url_table" ("id", "bfile_col") VALUES (1, NULL);
+INSERT INTO "bfile_to_varchar_url_table" ("id", "bfile_col") VALUES (1, BFILENAME('DIR', 'file.txt'));
 INSERT INTO "bfile_to_varchar_url_table" ("id", "bfile_col") VALUES (2, NULL);
 CREATE TABLE "long_table" ("id" NUMBER PRIMARY KEY, "long_col" LONG);
 INSERT INTO "long_table" ("id", "long_col") VALUES (1, '""');
