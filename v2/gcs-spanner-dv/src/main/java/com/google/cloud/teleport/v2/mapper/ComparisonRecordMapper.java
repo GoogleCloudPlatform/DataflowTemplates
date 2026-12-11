@@ -50,6 +50,7 @@ import org.slf4j.LoggerFactory;
 public class ComparisonRecordMapper implements Serializable {
 
   private static final Logger LOG = LoggerFactory.getLogger(ComparisonRecordMapper.class);
+  private static final int CANONICAL_UUID_LENGTH = 36;
   private final ISchemaMapper schemaMapper;
   private final ISpannerMigrationTransformer transformer;
   private final Ddl ddl;
@@ -184,8 +185,8 @@ public class ComparisonRecordMapper implements Serializable {
    * <p>Source UUIDs reach the mapper as strings in the format of the source database (for example,
    * SQL Server returns {@code uniqueidentifier} values in uppercase), while Spanner returns UUID
    * values, which hash in the lowercase canonical form. Parsing the source string makes both sides
-   * hash the same value. Strings that are not valid UUIDs are left unchanged, so that they are
-   * reported as mismatches.
+   * hash the same value. Strings that are not canonical 36-character UUIDs are left unchanged, so
+   * that they are reported as mismatches.
    */
   private static void normalizeUuidValues(Table table, Map<String, Value> values) {
     for (Map.Entry<String, Value> entry : values.entrySet()) {
@@ -201,8 +202,14 @@ public class ComparisonRecordMapper implements Serializable {
               && column.type().getCode() != Type.Code.PG_UUID)) {
         continue;
       }
+      String uuid = value.getString();
+      // UUID.fromString also accepts short forms such as "1-2-3-4-5", so only the canonical
+      // 36-character form is parsed.
+      if (uuid.length() != CANONICAL_UUID_LENGTH) {
+        continue;
+      }
       try {
-        entry.setValue(Value.uuid(UUID.fromString(value.getString())));
+        entry.setValue(Value.uuid(UUID.fromString(uuid)));
       } catch (IllegalArgumentException e) {
         LOG.debug("Source value of UUID column {} is not a valid UUID", entry.getKey(), e);
       }

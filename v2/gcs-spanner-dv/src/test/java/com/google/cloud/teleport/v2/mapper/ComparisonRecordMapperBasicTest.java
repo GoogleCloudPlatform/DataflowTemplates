@@ -264,6 +264,27 @@ public class ComparisonRecordMapperBasicTest {
     assertNotEquals(spannerRecord.getHash(), sourceRecord.getHash());
   }
 
+  @Test
+  public void testMapFromAvroRecord_nonCanonicalUuidStringIsReportedAsMismatch() throws Exception {
+    // UUID.fromString would parse "1-2-3-4-5" as 00000001-0002-0003-0004-000000000005.
+    GenericRecord avroRecord = createUuidAvroRecord("1-2-3-4-5");
+    mockUuidTable();
+
+    ComparisonRecord sourceRecord = mapper.mapFrom(avroRecord);
+    ComparisonRecord spannerRecord =
+        mapper.mapFrom(
+            Struct.newBuilder()
+                .set("id")
+                .to(1L)
+                .set("uid")
+                .to(Value.uuid(UUID.fromString("00000001-0002-0003-0004-000000000005")))
+                .set(GCSSpannerDVConstants.TABLE_NAME_COLUMN)
+                .to("Users")
+                .build());
+
+    assertNotEquals(spannerRecord.getHash(), sourceRecord.getHash());
+  }
+
   private GenericRecord createUuidAvroRecord(String uuid) {
     Schema payloadSchema = Schema.createRecord("Payload", null, "ns", false);
     payloadSchema.setFields(
