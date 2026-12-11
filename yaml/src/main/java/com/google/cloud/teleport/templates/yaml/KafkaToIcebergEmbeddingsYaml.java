@@ -293,18 +293,8 @@ public interface KafkaToIcebergEmbeddingsYaml {
       example = "{\"commit.retry.num-retries\": \"2\"}")
   String getTableProperties();
 
-  @TemplateParameter.Text(
-      order = 25,
-      name = "equalityColumns",
-      optional = true,
-      description = "Primary-key fields used for merge-on-read writes.",
-      helpText =
-          "A list of field names used as equality columns for merge-on-read writes. Leave unset to use the sink table's identifier fields. Required when the pipeline creates the sink table and that table has no identifier fields.",
-      example = "[\"id\"]")
-  String getEqualityColumns();
-
   @TemplateParameter.Integer(
-      order = 26,
+      order = 25,
       name = "triggeringFrequencySeconds",
       optional = false,
       description = "For a streaming pipeline, the frequency at which snapshots are produced.",
@@ -314,7 +304,7 @@ public interface KafkaToIcebergEmbeddingsYaml {
   Integer getTriggeringFrequencySeconds();
 
   @TemplateParameter.Text(
-      order = 27,
+      order = 26,
       name = "kafkaReadErrorTable",
       optional = false,
       description = "Iceberg dead-letter table for Kafka read errors.",
@@ -325,7 +315,7 @@ public interface KafkaToIcebergEmbeddingsYaml {
   String getKafkaReadErrorTable();
 
   @TemplateParameter.Text(
-      order = 28,
+      order = 27,
       name = "sdfCheckpointAfterDuration",
       optional = true,
       description = "Dataflow Pipeline Option: Duration after which to checkpoint stateful DoFns.",
@@ -335,7 +325,7 @@ public interface KafkaToIcebergEmbeddingsYaml {
   String getSdfCheckpointAfterDuration();
 
   @TemplateParameter.Integer(
-      order = 29,
+      order = 28,
       name = "sdfCheckpointAfterOutputBytes",
       optional = true,
       description =

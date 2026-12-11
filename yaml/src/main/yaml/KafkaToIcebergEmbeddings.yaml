@@ -33,7 +33,7 @@ template:
     - ml_transform_common_options
     - sentence_transformer_embeddings_options
     - iceberg_common_options
-    - iceberg_write_options
+    - iceberg_append_write_options
     - iceberg_streaming_write_options
     - name: "kafkaReadErrorTable"
       description: "Iceberg dead-letter table for Kafka read errors."
