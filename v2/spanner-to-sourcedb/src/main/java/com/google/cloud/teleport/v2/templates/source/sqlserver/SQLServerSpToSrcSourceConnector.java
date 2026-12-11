@@ -106,7 +106,7 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
 
   /**
    * URL of the connections that write the replicated records: {@link #getConnectionUrl(Shard)} with
-   * {@code sendStringParametersAsUnicode=false} unless the shard sets it, so that {@link
+   * {@code sendStringParametersAsUnicode=false} unless the URL already sets it, so that {@link
    * SQLServerDMLGenerator} sends non-national string parameters as {@code varchar} (matching {@code
    * varchar} columns without an implicit conversion of the column) and national ones as {@code
    * nvarchar} via {@code setNString}. Other connections (schema scan, validation) keep the driver
@@ -114,9 +114,7 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
    */
   String getWriterConnectionUrl(Shard shard) {
     String url = getConnectionUrl(shard);
-    String connectionProperties = shard.getConnectionProperties();
-    if (connectionProperties != null
-        && connectionProperties.toLowerCase().contains("sendstringparametersasunicode")) {
+    if (url.toLowerCase().contains("sendstringparametersasunicode")) {
       return url;
     }
     return url + ";sendStringParametersAsUnicode=false";
