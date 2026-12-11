@@ -67,13 +67,25 @@ pipeline:
       config:
         bootstrap_servers: {{ bootstrapServers }}
         topic: {{ topic }}
-        confluent_schema_registry_subject: {{ confluentSchemaRegistrySubject }}
-        confluent_schema_registry_url: {{ confluentSchemaRegistryUrl }}
+        {% if confluentSchemaRegistrySubject %}
+        confluent_schema_registry_subject: "{{ confluentSchemaRegistrySubject }}"
+        {% endif %}
+        {% if confluentSchemaRegistryUrl %}
+        confluent_schema_registry_url: "{{ confluentSchemaRegistryUrl }}"
+        {% endif %}
+        {% if consumerConfigUpdates %}
         consumer_config: {{ consumerConfigUpdates }}
-        file_descriptor_path: {{ fileDescriptorPath }}
+        {% endif %}
+        {% if fileDescriptorPath %}
+        file_descriptor_path: "{{ fileDescriptorPath }}"
+        {% endif %}
         format: {{ format | default('JSON') }}
+        {% if maxReadTimeSeconds is defined and maxReadTimeSeconds is not none and maxReadTimeSeconds != "" %}
         max_read_time_seconds: {{ maxReadTimeSeconds }}
-        message_name: {{ messageName }}
+        {% endif %}
+        {% if messageName %}
+        message_name: "{{ messageName }}"
+        {% endif %}
         {% if schema %}
         schema: |
           {{ schema }}
@@ -126,13 +138,25 @@ pipeline:
         table: {{ table }}
         catalog_name: {{ catalogName }}
         catalog_properties: {{ catalogProperties }}
+        {% if configProperties %}
         config_properties: {{ configProperties }}
+        {% endif %}
+        {% if drop %}
         drop: {{ drop }}
+        {% endif %}
+        {% if keep %}
         keep: {{ keep }}
+        {% endif %}
+        {% if only %}
         only: {{ only }}
+        {% endif %}
+        {% if partitionFields %}
         partition_fields: {{ partitionFields }}
+        {% endif %}
+        {% if tableProperties %}
         table_properties: {{ tableProperties }}
-        triggering_frequency_seconds: {{ triggeringFrequencySeconds }}
+        {% endif %}
+        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
 
     # 6. Route Kafka ingest errors to dead-letter queue table in Iceberg
     - type: WriteToIceberg
@@ -142,8 +166,10 @@ pipeline:
         table: {{ kafkaReadErrorTable }}
         catalog_name: {{ catalogName }}
         catalog_properties: {{ catalogProperties }}
+        {% if configProperties %}
         config_properties: {{ configProperties }}
-        triggering_frequency_seconds: {{ triggeringFrequencySeconds }}
+        {% endif %}
+        triggering_frequency_seconds: {{ triggeringFrequencySeconds | default(60) }}
 
 options:
   yaml_experimental_features: ['ML']
