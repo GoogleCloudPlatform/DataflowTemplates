@@ -65,6 +65,16 @@ public class PipelineController {
       SpannerConfig spannerConfig,
       DbConfigContainer dbConfigContainer) {
     Ddl ddl = SpannerSchema.getInformationSchemaAsDdl(spannerConfig);
+    return executeMigrationForDbConfigContainer(
+        options, pipeline, spannerConfig, dbConfigContainer, ddl);
+  }
+
+  public static PipelineResult executeMigrationForDbConfigContainer(
+      SourceDbToSpannerOptions options,
+      Pipeline pipeline,
+      SpannerConfig spannerConfig,
+      DbConfigContainer dbConfigContainer,
+      Ddl ddl) {
     ISchemaMapper schemaMapper = PipelineController.getSchemaMapper(options, ddl);
     TableSelector tableSelector = new TableSelector(options.getTables(), ddl, schemaMapper);
 
@@ -187,7 +197,7 @@ public class PipelineController {
   }
 
   @VisibleForTesting
-  static ISchemaMapper getSchemaMapper(SourceDbToSpannerOptions options, Ddl ddl) {
+  public static ISchemaMapper getSchemaMapper(SourceDbToSpannerOptions options, Ddl ddl) {
     // Check if config types are specified
     boolean hasSessionFile =
         options.getSessionFilePath() != null && !options.getSessionFilePath().equals("");
