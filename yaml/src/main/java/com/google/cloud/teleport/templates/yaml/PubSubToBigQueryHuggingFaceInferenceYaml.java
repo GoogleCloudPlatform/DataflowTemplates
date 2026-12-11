@@ -42,7 +42,8 @@ import org.apache.beam.sdk.options.Validation;
     contactInformation = "https://cloud.google.com/support",
     requirements = {
       "The input Pub/Sub subscription must exist.",
-      "The target BigQuery dataset must exist."
+      "The target BigQuery dataset must exist.",
+      "Dataflow workers must have outbound internet access to PyPI and Hugging Face Hub (or use a custom container with torch, transformers, and the model pre-installed)."
     },
     streaming = true,
     hidden = false)
@@ -131,24 +132,25 @@ public interface PubSubToBigQueryHuggingFaceInferenceYaml {
 
   @TemplateParameter.Text(
       order = 9,
-      name = "task",
-      optional = true,
-      description = "Hugging Face pipeline task.",
-      helpText = "The Hugging Face transformers pipeline task to run, such as text-classification.",
-      example = "text-classification")
-  @Default.String("text-classification")
-  String getTask();
-
-  @TemplateParameter.Text(
-      order = 10,
       name = "modelName",
       optional = true,
-      description = "Hugging Face Hub model name.",
+      description = "Hugging Face Hub text-classification model name.",
       helpText =
-          "The pretrained Hugging Face Hub model identifier used for local CPU inference via HuggingFacePipelineModelHandler.",
+          "The pretrained Hugging Face Hub text-classification or sentiment analysis model identifier used for local CPU inference via HuggingFacePipelineModelHandler.",
       example = "distilbert-base-uncased-finetuned-sst-2-english")
   @Default.String("distilbert-base-uncased-finetuned-sst-2-english")
   String getModelName();
+
+  @TemplateParameter.Text(
+      order = 10,
+      name = "textColumn",
+      optional = true,
+      description = "Input column containing text to classify.",
+      helpText =
+          "Name of the input column containing text to pass to the Hugging Face text-classification model.",
+      example = "text")
+  @Default.String("text")
+  String getTextColumn();
 
   @TemplateParameter.Text(
       order = 11,
@@ -200,7 +202,7 @@ public interface PubSubToBigQueryHuggingFaceInferenceYaml {
       optional = false,
       description = "BigQuery dead-letter table for Pub/Sub read errors.",
       helpText =
-          "BigQuery table spec (project:dataset.table) to receive messages that failed parsing in ReadFromPubSub.",
+          "BigQuery table spec (project:dataset.table) to receive messages that failed parsing in ReadFromPubSub. Created automatically if it does not exist with schema (raw_payload: STRING, error_message: STRING, stack_trace: STRING).",
       example = "my-project:my_dataset.pubsub_read_errors")
   @Validation.Required
   String getPubsubReadErrorTable();
@@ -211,7 +213,7 @@ public interface PubSubToBigQueryHuggingFaceInferenceYaml {
       optional = false,
       description = "BigQuery dead-letter table for BigQuery write errors.",
       helpText =
-          "BigQuery table spec (project:dataset.table) to receive rows that failed to write to the main BigQuery predictions table.",
+          "BigQuery table spec (project:dataset.table) to receive rows that failed to write to the main BigQuery predictions table. Created automatically if it does not exist with schema (failed_row: RECORD matching the prediction row schema, error_message: STRING).",
       example = "my-project:my_dataset.bigquery_write_errors")
   @Validation.Required
   String getBigqueryWriteErrorTable();

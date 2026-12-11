@@ -19,8 +19,8 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 
 * **subscription**: Pub/Sub subscription to read the input from. For example, `projects/your-project-id/subscriptions/your-subscription-name`.
 * **table**: BigQuery table location to write the output to or read from. The name  should be in the format <project>:<dataset>.<table_name>. For write,  the table's schema must match input objects. For example, `my-project:my_dataset.my_table`.
-* **pubsubReadErrorTable**: BigQuery table spec (project:dataset.table) to receive messages that failed parsing in ReadFromPubSub. For example, `my-project:my_dataset.pubsub_read_errors`.
-* **bigqueryWriteErrorTable**: BigQuery table spec (project:dataset.table) to receive rows that failed to write to the main BigQuery predictions table. For example, `my-project:my_dataset.bigquery_write_errors`.
+* **pubsubReadErrorTable**: BigQuery table spec (project:dataset.table) to receive messages that failed parsing in ReadFromPubSub. Created automatically if it does not exist with schema (raw_payload: STRING, error_message: STRING, stack_trace: STRING). For example, `my-project:my_dataset.pubsub_read_errors`.
+* **bigqueryWriteErrorTable**: BigQuery table spec (project:dataset.table) to receive rows that failed to write to the main BigQuery predictions table. Created automatically if it does not exist with schema (failed_row: RECORD matching the prediction row schema, error_message: STRING). For example, `my-project:my_dataset.bigquery_write_errors`.
 
 ### Optional parameters
 
@@ -31,8 +31,8 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **idAttribute**: The attribute on incoming Pub/Sub messages to use as a unique record identifier. When specified, the value of this attribute (which can be any string that uniquely identifies the record) will be used for deduplication of messages. If not provided, we cannot guarantee that no duplicate data will be delivered on the Pub/Sub stream. In this case, deduplication of the stream will be strictly best effort. For example, `id`.
 * **timestampAttribute**: Message value to use as element timestamp. If None, uses message  publishing time as the timestamp. Timestamp values should be in one of two formats: 1). A numerical value representing the number of milliseconds since the Unix epoch. 2). A string in RFC 3339 format, UTC timezone. Example: ``2015-10-29T23:41:41.123Z``. The sub-second component of the timestamp is optional, and digits beyond the first three (i.e., time units smaller than milliseconds) may be ignored. For example, `timestamp`.
 * **publishTimeField**: Field to add to output messages with the Pub/Sub message publish time. If None, no such field is added. For example, `publish_time`.
-* **task**: The Hugging Face transformers pipeline task to run, such as text-classification. For example, `text-classification`. Defaults to: text-classification.
-* **modelName**: The pretrained Hugging Face Hub model identifier used for local CPU inference via HuggingFacePipelineModelHandler. For example, `distilbert-base-uncased-finetuned-sst-2-english`. Defaults to: distilbert-base-uncased-finetuned-sst-2-english.
+* **modelName**: The pretrained Hugging Face Hub text-classification or sentiment analysis model identifier used for local CPU inference via HuggingFacePipelineModelHandler. For example, `distilbert-base-uncased-finetuned-sst-2-english`. Defaults to: distilbert-base-uncased-finetuned-sst-2-english.
+* **textColumn**: Name of the input column containing text to pass to the Hugging Face text-classification model. For example, `text`. Defaults to: text.
 * **createDisposition**: Specifies whether a table should be created if it does not exist.  Valid inputs are 'CREATE_NEVER' and 'CREATE_IF_NEEDED'. For example, `CREATE_NEVER`. Defaults to: CREATE_NEVER.
 * **writeDisposition**: How to specify if a write should append to an existing table, replace the table, or verify that the table is empty. Note that the dataset being written to must already exist. Unbounded collections can only be written using 'WRITE_EMPTY' or 'WRITE_APPEND'. For example, `WRITE_APPEND`. Defaults to: WRITE_APPEND.
 * **numStreams**: Number of streams defines the parallelism of the BigQueryIO’s Write  transform and roughly corresponds to the number of Storage Write API’s  streams which will be used by the pipeline. See https://cloud.google.com/blog/products/data-analytics/streaming-data-into-bigquery-using-storage-write-api for the recommended values. The default value is 1. For example, `1`.
@@ -141,8 +141,8 @@ export ATTRIBUTES_MAP=<attributesMap>
 export ID_ATTRIBUTE=<idAttribute>
 export TIMESTAMP_ATTRIBUTE=<timestampAttribute>
 export PUBLISH_TIME_FIELD=<publishTimeField>
-export TASK=text-classification
 export MODEL_NAME=distilbert-base-uncased-finetuned-sst-2-english
+export TEXT_COLUMN=text
 export CREATE_DISPOSITION=CREATE_NEVER
 export WRITE_DISPOSITION=WRITE_APPEND
 export NUM_STREAMS=1
@@ -159,8 +159,8 @@ gcloud dataflow flex-template run "pubsub-to-bigquery-huggingface-inference-yaml
   --parameters "idAttribute=$ID_ATTRIBUTE" \
   --parameters "timestampAttribute=$TIMESTAMP_ATTRIBUTE" \
   --parameters "publishTimeField=$PUBLISH_TIME_FIELD" \
-  --parameters "task=$TASK" \
   --parameters "modelName=$MODEL_NAME" \
+  --parameters "textColumn=$TEXT_COLUMN" \
   --parameters "table=$TABLE" \
   --parameters "createDisposition=$CREATE_DISPOSITION" \
   --parameters "writeDisposition=$WRITE_DISPOSITION" \
@@ -198,8 +198,8 @@ export ATTRIBUTES_MAP=<attributesMap>
 export ID_ATTRIBUTE=<idAttribute>
 export TIMESTAMP_ATTRIBUTE=<timestampAttribute>
 export PUBLISH_TIME_FIELD=<publishTimeField>
-export TASK=text-classification
 export MODEL_NAME=distilbert-base-uncased-finetuned-sst-2-english
+export TEXT_COLUMN=text
 export CREATE_DISPOSITION=CREATE_NEVER
 export WRITE_DISPOSITION=WRITE_APPEND
 export NUM_STREAMS=1
@@ -211,7 +211,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="pubsub-to-bigquery-huggingface-inference-yaml-job" \
 -DtemplateName="PubSub_To_BigQuery_HuggingFace_Inference_Yaml" \
--Dparameters="subscription=$SUBSCRIPTION,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,publishTimeField=$PUBLISH_TIME_FIELD,task=$TASK,modelName=$MODEL_NAME,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS,pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE,bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE" \
+-Dparameters="subscription=$SUBSCRIPTION,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,publishTimeField=$PUBLISH_TIME_FIELD,modelName=$MODEL_NAME,textColumn=$TEXT_COLUMN,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS,pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE,bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE" \
 -f yaml
 ```
 
@@ -267,8 +267,8 @@ resource "google_dataflow_flex_template_job" "pubsub_to_bigquery_huggingface_inf
     # idAttribute = "<idAttribute>"
     # timestampAttribute = "<timestampAttribute>"
     # publishTimeField = "<publishTimeField>"
-    # task = "text-classification"
     # modelName = "distilbert-base-uncased-finetuned-sst-2-english"
+    # textColumn = "text"
     # createDisposition = "CREATE_NEVER"
     # writeDisposition = "WRITE_APPEND"
     # numStreams = "1"

@@ -111,7 +111,8 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
     LaunchInfo info = launchTemplate(options);
     assertThatPipeline(info).isRunning();
 
-    // 4. Publish clear positive and negative messages plus one malformed message.
+    // 4. Publish positive/negative messages, a null-text message (filtered), and a malformed
+    // message.
     List<Map<String, String>> validMessages =
         List.of(
             Map.of("message_id", "msg-pos", "text", "I love Apache Beam and Dataflow!"),
@@ -120,6 +121,10 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
       pubsubResourceManager.publish(
           inputTopic, Map.of(), ByteString.copyFromUtf8(new JSONObject(message).toString()));
     }
+    pubsubResourceManager.publish(
+        inputTopic,
+        Map.of(),
+        ByteString.copyFromUtf8("{\"message_id\":\"msg-null\",\"text\":null}"));
     pubsubResourceManager.publish(inputTopic, Map.of(), ByteString.copyFromUtf8("{not-valid-json"));
 
     // 5. Wait for predictions and dead-letter error row to land in BigQuery.
