@@ -384,19 +384,28 @@ public abstract class DatastreamToDML
   }
 
   public String getValueSql(JsonNode rowObj, String columnName, Map<String, String> tableSchema) {
-    String columnValue;
     JsonNode columnObj = rowObj.get(columnName);
     if (columnObj == null) {
       LOG.warn("Missing Required Value: {} in {}", columnName, rowObj.toString());
       return "";
     }
-    if (columnObj.isTextual()) {
-      columnValue = "\'" + cleanSql(columnObj.textValue()) + "\'";
-    } else {
-      columnValue = columnObj.toString();
-    }
     return cleanDataTypeValueSql(
-        columnValue, applyCasingLogic(columnName, this.columnCasing), tableSchema);
+        jsonNodeToSql(columnObj), applyCasingLogic(columnName, this.columnCasing), tableSchema);
+  }
+
+  /**
+   * Returns {@code node} as SQL: strings, objects and arrays as quoted string literals, other
+   * values (numbers, booleans, null) as their JSON text.
+   */
+  protected String jsonNodeToSql(JsonNode node) {
+    if (node.isTextual()) {
+      return "'" + escapeStringLiteral(node.textValue()) + "'";
+    }
+    if (node.isContainerNode()) {
+      // Objects and arrays are passed as their JSON text.
+      return "'" + escapeStringLiteral(node.toString()) + "'";
+    }
+    return node.toString();
   }
 
   public String cleanDataTypeValueSql(
@@ -406,6 +415,11 @@ public abstract class DatastreamToDML
 
   public String getNullValueSql() {
     return "NULL";
+  }
+
+  /** Returns {@code str} escaped for use inside a single-quoted SQL string literal. */
+  protected String escapeStringLiteral(String str) {
+    return cleanSql(str);
   }
 
   public static String cleanSql(String str) {
