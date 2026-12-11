@@ -467,4 +467,150 @@ public interface DataStreamToSpannerOptions
   String getSkipDirectoryName();
 
   void setSkipDirectoryName(String value);
+
+  @TemplateParameter.Text(
+      order = 37,
+      groupName = "Source",
+      optional = true,
+      description = "Amazon Neptune cluster endpoint hostname",
+      helpText =
+          "The Amazon Neptune cluster endpoint hostname used when datastreamSourceType is set to"
+              + " `neptune` (reads directly from Neptune Streams REST API).")
+  @Default.String("")
+  String getNeptuneEndpoint();
+
+  void setNeptuneEndpoint(String value);
+
+  @TemplateParameter.Integer(
+      order = 38,
+      groupName = "Source",
+      optional = true,
+      description = "Amazon Neptune cluster port",
+      helpText = "The port on which the Amazon Neptune cluster listens. Defaults to `8182`.")
+  @Default.Integer(8182)
+  Integer getNeptunePort();
+
+  void setNeptunePort(Integer value);
+
+  @TemplateParameter.Text(
+      order = 39,
+      groupName = "Source",
+      optional = true,
+      description = "AWS region for Amazon Neptune",
+      helpText =
+          "The AWS region of the Amazon Neptune cluster (used for SigV4 signing). Defaults to `us-east-1`.")
+  @Default.String("us-east-1")
+  String getNeptuneRegion();
+
+  void setNeptuneRegion(String value);
+
+  @TemplateParameter.Boolean(
+      order = 40,
+      groupName = "Source",
+      optional = true,
+      description = "Enable AWS IAM (SigV4) authentication for Amazon Neptune",
+      helpText =
+          "If true, signs Neptune Streams REST requests using AWS Signature Version 4. Defaults to"
+              + " `true`.")
+  @Default.Boolean(true)
+  Boolean getNeptuneUseIamAuth();
+
+  void setNeptuneUseIamAuth(Boolean value);
+
+  @TemplateParameter.Enum(
+      order = 41,
+      groupName = "Source",
+      enumOptions = {
+        @TemplateEnumOption("TRIM_HORIZON"),
+        @TemplateEnumOption("LATEST"),
+        @TemplateEnumOption("AT_SEQUENCE_NUMBER"),
+        @TemplateEnumOption("AFTER_SEQUENCE_NUMBER")
+      },
+      optional = true,
+      description = "Initial Amazon Neptune Streams iterator type",
+      helpText =
+          "The iterator type for starting to read from Amazon Neptune Streams. Defaults to"
+              + " `TRIM_HORIZON`.")
+  @Default.String("TRIM_HORIZON")
+  String getNeptuneIteratorType();
+
+  void setNeptuneIteratorType(String value);
+
+  @TemplateParameter.Long(
+      order = 42,
+      groupName = "Source",
+      optional = true,
+      description = "Initial Amazon Neptune Streams commit number",
+      helpText =
+          "Optional commitNum starting coordinate when neptuneIteratorType is AT_SEQUENCE_NUMBER or"
+              + " AFTER_SEQUENCE_NUMBER. Set to `-1` to omit.")
+  @Default.Long(-1L)
+  Long getNeptuneCommitNum();
+
+  void setNeptuneCommitNum(Long value);
+
+  @TemplateParameter.Long(
+      order = 43,
+      groupName = "Source",
+      optional = true,
+      description = "Initial Amazon Neptune Streams op number",
+      helpText =
+          "Optional opNum starting coordinate when neptuneIteratorType is AT_SEQUENCE_NUMBER or"
+              + " AFTER_SEQUENCE_NUMBER. Set to `-1` to omit.")
+  @Default.Long(-1L)
+  Long getNeptuneOpNum();
+
+  void setNeptuneOpNum(Long value);
+
+  @TemplateParameter.Long(
+      order = 44,
+      groupName = "Source",
+      optional = true,
+      description = "Amazon Neptune Streams poll interval in milliseconds",
+      helpText =
+          "Interval in milliseconds between Neptune Streams polls when no new records are"
+              + " available. Defaults to `2000`.")
+  @Default.Long(2000L)
+  Long getNeptunePollIntervalMs();
+
+  void setNeptunePollIntervalMs(Long value);
+
+  @TemplateParameter.Integer(
+      order = 45,
+      groupName = "Source",
+      optional = true,
+      description = "Amazon Neptune Streams batch limit",
+      helpText =
+          "Maximum number of stream records requested per REST call to `/propertygraph/stream`."
+              + " Defaults to `100`.")
+  @Default.Integer(100)
+  Integer getNeptuneBatchLimit();
+
+  void setNeptuneBatchLimit(Integer value);
+
+  @TemplateParameter.Text(
+      order = 46,
+      groupName = "Source",
+      optional = true,
+      description = "Optional SOCKS5 proxy host for Amazon Neptune connectivity",
+      helpText =
+          "Optional SOCKS5 proxy host used only for Amazon Neptune REST connections (e.g., an SSH"
+              + " tunnel `127.0.0.1`). Leave empty for direct VPC connectivity.")
+  @Default.String("")
+  String getNeptuneSocksProxyHost();
+
+  void setNeptuneSocksProxyHost(String value);
+
+  @TemplateParameter.Integer(
+      order = 47,
+      groupName = "Source",
+      optional = true,
+      description = "Optional SOCKS5 proxy port for Amazon Neptune connectivity",
+      helpText =
+          "Optional SOCKS5 proxy port used with neptuneSocksProxyHost (e.g., `1080`). Defaults to"
+              + " `0` (disabled).")
+  @Default.Integer(0)
+  Integer getNeptuneSocksProxyPort();
+
+  void setNeptuneSocksProxyPort(Integer value);
 }
