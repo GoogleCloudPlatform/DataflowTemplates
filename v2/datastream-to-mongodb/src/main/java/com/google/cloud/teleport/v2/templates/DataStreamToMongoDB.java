@@ -26,6 +26,8 @@ import java.util.Set;
 import org.apache.beam.sdk.Pipeline;
 import org.apache.beam.sdk.PipelineResult;
 import org.apache.beam.sdk.io.mongodb.MongoDbIO;
+import org.apache.beam.sdk.metrics.Counter;
+import org.apache.beam.sdk.metrics.Metrics;
 import org.apache.beam.sdk.options.Default;
 import org.apache.beam.sdk.options.Description;
 import org.apache.beam.sdk.options.PipelineOptions;
@@ -33,12 +35,13 @@ import org.apache.beam.sdk.options.PipelineOptionsFactory;
 import org.apache.beam.sdk.options.StreamingOptions;
 import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.transforms.Flatten;
-import org.apache.beam.sdk.transforms.MapElements;
-import org.apache.beam.sdk.transforms.SimpleFunction;
+import org.apache.beam.sdk.transforms.ParDo;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PCollectionList;
 import org.apache.beam.sdk.values.TupleTag;
+import org.bson.BSONException;
 import org.bson.Document;
+import org.bson.json.JsonParseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -253,17 +256,7 @@ public class DataStreamToMongoDB {
      * Inserts the data into MongoDB collections.
      */
     jsonRecords
-        .apply(
-            "jsonToDocuments",
-            MapElements.via(
-                new SimpleFunction<FailsafeElement<String, String>, Document>() {
-                  @Override
-                  public Document apply(FailsafeElement<String, String> jsonString) {
-                    String s = jsonString.getOriginalPayload();
-                    Document doc = Document.parse(s);
-                    return removeTableRowFields(doc, MAPPER_IGNORE_FIELDS);
-                  }
-                }))
+        .apply("jsonToDocuments", ParDo.of(new JsonToDocumentFn()))
         .apply(
             "Write To MongoDB",
             MongoDbIO.write()
@@ -279,6 +272,35 @@ public class DataStreamToMongoDB {
 
     // Execute the pipeline and return the result.
     return pipeline.run();
+  }
+
+  /**
+   * Parses each record's JSON payload into a BSON {@link Document} without the metadata fields.
+   * Records that cannot be parsed are counted and skipped so they do not fail the bundle.
+   */
+  static class JsonToDocumentFn extends DoFn<FailsafeElement<String, String>, Document> {
+
+    private final Counter parseFailures =
+        Metrics.counter(JsonToDocumentFn.class, "documentParseFailures");
+
+    @ProcessElement
+    public void processElement(
+        @Element FailsafeElement<String, String> element, OutputReceiver<Document> out) {
+      String payload = element.getOriginalPayload();
+      Document doc;
+      try {
+        doc = Document.parse(payload);
+      } catch (JsonParseException | BSONException e) {
+        parseFailures.inc();
+        // Log only the error type and size; the payload may hold row data.
+        LOG.warn(
+            "Skipping record that could not be parsed as a document: {} (length {})",
+            e.getClass().getName(),
+            payload.length());
+        return;
+      }
+      out.output(removeTableRowFields(doc, MAPPER_IGNORE_FIELDS));
+    }
   }
 
   /** DoFn that will parse the given string elements as Bson Documents. */
