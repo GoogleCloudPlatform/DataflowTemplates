@@ -665,7 +665,9 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("id", "3", "decimal_col", "0.0"),
             Map.of("id", "4", "decimal_col", "9.22337203685476E14"),
             Map.of("id", "5", "decimal_col", "-9.22337203685476E14")));
-    expectedData.put("bfile_table", java.util.Arrays.asList());
+    expectedData.put(
+        "bfile_table",
+        java.util.Arrays.asList(Map.of("id", "1", "bfile_col", "BFILE://DIR/file.txt")));
     expectedData.put(
         "national_character_table",
         java.util.Arrays.asList(
@@ -729,7 +731,9 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("smallint_col", "-922337203685477.000000000", "id", "2"),
             Map.of("smallint_col", "0.000000000", "id", "3"),
             Map.of("smallint_col", "922337203685476.000000000", "id", "5")));
-    expectedData.put("bfile_to_varchar_url_table", java.util.Arrays.asList());
+    expectedData.put(
+        "bfile_to_varchar_url_table",
+        java.util.Arrays.asList(Map.of("id", "1", "bfile_col", "BFILE://DIR/file.txt")));
     expectedData.put(
         "national_character_to_varchar_table",
         java.util.Arrays.asList(

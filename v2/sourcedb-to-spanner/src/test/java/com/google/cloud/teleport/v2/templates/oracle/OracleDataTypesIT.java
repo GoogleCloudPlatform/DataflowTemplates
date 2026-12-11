@@ -827,12 +827,7 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
             ));
     expectedData.put(
         "bfile_table",
-        java.util.Arrays.asList(
-            /* Rationale: Removing expected row (id=1) completely because mapping an explicit null clashes when Spanner generically drops the key entirely. */
-            /* Map.of("id", "1", "bfile_col", null), */
-            /* Rationale: Removing expected row (id=2) completely because mapping an explicit null clashes when Spanner generically drops the key entirely. */
-            /* Map.of("id", "2", "bfile_col", null) */
-            ));
+        java.util.Arrays.asList(Map.of("id", 1L, "bfile_col", "BFILE://DIR/file.txt")));
     expectedData.put(
         "bfile_to_bytes_table",
         java.util.Arrays.asList(
@@ -843,12 +838,7 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
             ));
     expectedData.put(
         "bfile_to_varchar_url_table",
-        java.util.Arrays.asList(
-            /* Rationale: Removing expected row (id=1) completely because mapping an explicit null clashes when Spanner generically drops the key entirely. */
-            /* Map.of("id", "1", "bfile_col", null), */
-            /* Rationale: Removing expected row (id=2) completely because mapping an explicit null clashes when Spanner generically drops the key entirely. */
-            /* Map.of("id", "2", "bfile_col", null) */
-            ));
+        java.util.Arrays.asList(Map.of("id", 1L, "bfile_col", "BFILE://DIR/file.txt")));
     expectedData.put(
         "long_table",
         java.util.Arrays.asList(

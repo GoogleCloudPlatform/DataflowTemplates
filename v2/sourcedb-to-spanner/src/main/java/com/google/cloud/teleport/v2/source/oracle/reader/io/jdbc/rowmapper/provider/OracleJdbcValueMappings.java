@@ -23,14 +23,23 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueMappe
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import com.google.common.collect.ImmutableMap;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
+import java.sql.CallableStatement;
+import java.sql.Connection;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.concurrent.TimeUnit;
+import oracle.jdbc.OracleBfile;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.generic.GenericRecordBuilder;
 import org.slf4j.Logger;
@@ -90,6 +99,133 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
         }
         return ByteBuffer.wrap(value);
       };
+
+  private static final String BFILE_GET_NAME_PLSQL =
+      "begin sys.dbms_lob.fileGetName(?, ?, ?); end;";
+
+  /**
+   * Extracts Oracle {@code BFILE} locator metadata as a {@code BFILE://<DIR_ALIAS>/<FILENAME>} URI
+   * string without opening or reading the external OS file (avoiding ORA-22289 on unopened BFILEs
+   * and ORA-22285 when external files are absent on the source host).
+   *
+   * <p>When a JDBC {@link Connection} is available from the {@link ResultSet}, both the directory
+   * alias and filename are fetched in a single {@code SYS.DBMS_LOB.FILEGETNAME} PL/SQL roundtrip
+   * (avoiding the two separate roundtrips incurred by calling {@link OracleBfile#getDirAlias()} and
+   * {@link OracleBfile#getName()} individually).
+   */
+  private static final ResultSetValueExtractor<String> bfileExtractor =
+      (rs, fieldName) -> {
+        Object value = rs.getObject(fieldName);
+        if (value == null) {
+          return null;
+        }
+        if (value instanceof CharSequence) {
+          return value.toString();
+        }
+        Method getDirAliasMethod = null;
+        Method getNameMethod = null;
+        boolean isOracleBfile = value instanceof OracleBfile;
+        if (!isOracleBfile) {
+          getDirAliasMethod = findPublicZeroArgMethod(value.getClass(), "getDirAlias");
+          getNameMethod = findPublicZeroArgMethod(value.getClass(), "getName");
+          if (getDirAliasMethod == null || getNameMethod == null) {
+            throw new SQLException(
+                "Unsupported BFILE value type for column "
+                    + fieldName
+                    + ": "
+                    + value.getClass().getName());
+          }
+        }
+
+        // Single-roundtrip PL/SQL fast path when an active JDBC Connection is available.
+        Statement statement = rs.getStatement();
+        Connection connection = statement != null ? statement.getConnection() : null;
+        if (connection != null) {
+          try (CallableStatement cs = connection.prepareCall(BFILE_GET_NAME_PLSQL)) {
+            cs.setObject(1, value);
+            cs.registerOutParameter(2, Types.VARCHAR);
+            cs.registerOutParameter(3, Types.VARCHAR);
+            cs.execute();
+            return formatBfileUri(cs.getString(2), cs.getString(3));
+          }
+        }
+
+        if (isOracleBfile) {
+          OracleBfile bfile = (OracleBfile) value;
+          return formatBfileUri(bfile.getDirAlias(), bfile.getName());
+        }
+        // Reflective fallback when the Oracle JDBC driver is loaded via an isolated URLClassLoader
+        // and no Statement/Connection is attached to the ResultSet.
+        try {
+          String dirAlias = (String) getDirAliasMethod.invoke(value);
+          String fileName = (String) getNameMethod.invoke(value);
+          return formatBfileUri(dirAlias, fileName);
+        } catch (IllegalAccessException e) {
+          throw new SQLException(
+              "Failed to access BFILE locator methods for column "
+                  + fieldName
+                  + ": "
+                  + value.getClass().getName(),
+              e);
+        } catch (InvocationTargetException e) {
+          Throwable cause = e.getCause();
+          if (cause instanceof SQLException) {
+            throw (SQLException) cause;
+          }
+          throw new SQLException("Failed to extract BFILE locator for column " + fieldName, cause);
+        }
+      };
+
+  private static Method findPublicZeroArgMethod(Class<?> clazz, String methodName) {
+    for (Class<?> cur = clazz; cur != null; cur = cur.getSuperclass()) {
+      if (Modifier.isPublic(cur.getModifiers())) {
+        try {
+          Method method = cur.getMethod(methodName);
+          if (String.class.equals(method.getReturnType())) {
+            return method;
+          }
+        } catch (NoSuchMethodException ignored) {
+          // Fall through to inspect public interfaces.
+        }
+      }
+      for (Class<?> iface : cur.getInterfaces()) {
+        Method found = findPublicZeroArgMethodOnInterface(iface, methodName);
+        if (found != null) {
+          return found;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Method findPublicZeroArgMethodOnInterface(Class<?> iface, String methodName) {
+    if (Modifier.isPublic(iface.getModifiers())) {
+      try {
+        Method method = iface.getMethod(methodName);
+        if (String.class.equals(method.getReturnType())) {
+          return method;
+        }
+      } catch (NoSuchMethodException ignored) {
+        // Check superinterfaces below.
+      }
+    }
+    for (Class<?> superIface : iface.getInterfaces()) {
+      Method found = findPublicZeroArgMethodOnInterface(superIface, methodName);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  private static String formatBfileUri(String dirAlias, String fileName) {
+    if (dirAlias == null && fileName == null) {
+      return null;
+    }
+    String safeDir = dirAlias != null ? dirAlias : "";
+    String safeFile = fileName != null ? fileName : "";
+    return "BFILE://" + safeDir + "/" + safeFile;
+  }
 
   private static long getLengthOrPrecision(SourceColumnType sourceColumnType) {
     Long[] mods = sourceColumnType.getMods();
@@ -310,9 +446,12 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
           .put("UROWID", ResultSet::getString, valuePassThrough, 4000)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-D4EC7A0D-C119-4CB6-B6A2-EB0BCEDDBD35
-           * Size of BFILE can go upto 2gb, so setting to Interger.MAX_VALUE
+           * BFILE is extracted as a locator URI string (BFILE://<DIR_ALIAS>/<FILENAME>) matching
+           * SMT's STRING(MAX)/VARCHAR default. Oracle caps directory aliases at 128 bytes and
+           * filenames at 255 bytes; 4000 bytes safely pads UTF-8 expansion without shrinking fetch
+           * sizes as Integer.MAX_VALUE would.
            */
-          .put("BFILE", ResultSet::getBytes, byteArrayToByteBuffer, Integer.MAX_VALUE)
+          .put("BFILE", bfileExtractor, valuePassThrough, 4000)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-D4EC7A0D-C119-4CB6-B6A2-EB0BCEDDBD35
            * Size of LONG RAW/LONG can go upto 2gb, so setting to Interger.MAX_VALUE

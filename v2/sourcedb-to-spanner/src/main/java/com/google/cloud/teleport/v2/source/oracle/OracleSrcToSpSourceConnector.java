@@ -64,7 +64,7 @@ public class OracleSrcToSpSourceConnector extends AbstractJdbcSrcToSpSourceConne
           .put("BLOB", UnifiedMappingProvider.Type.BYTES)
           .put("ROWID", UnifiedMappingProvider.Type.STRING)
           .put("UROWID", UnifiedMappingProvider.Type.STRING)
-          .put("BFILE", UnifiedMappingProvider.Type.BYTES)
+          .put("BFILE", UnifiedMappingProvider.Type.STRING)
           .put("LONG RAW", UnifiedMappingProvider.Type.BYTES)
           .put("LONG", UnifiedMappingProvider.Type.STRING)
           .put("JSON", UnifiedMappingProvider.Type.JSON)
@@ -121,9 +121,52 @@ public class OracleSrcToSpSourceConnector extends AbstractJdbcSrcToSpSourceConne
   }
 
   @Override
+  public JdbcIOWrapperConfig.Builder getJdbcIOWrapperConfigBuilder(String namespace) {
+    JdbcIOWrapperConfig.Builder builder = getJdbcIOWrapperConfigBuilder();
+    if (StringUtils.isNotBlank(namespace)) {
+      String normalizedNamespace = normalizeNamespace(namespace);
+      ImmutableList<String> initSeq =
+          ImmutableList.<String>builder()
+              .addAll(OracleConfigDefaults.DEFAULT_ORACLE_INIT_SEQ)
+              .add("ALTER SESSION SET CURRENT_SCHEMA = \"" + normalizedNamespace + "\"")
+              .build();
+      builder.setSqlInitSeq(initSeq);
+    }
+    return builder;
+  }
+
+  @Override
   public SourceSchemaReference getSourceSchemaReference(String dbName, String namespace) {
-    return SourceSchemaReference.ofJdbc(
-        JdbcSchemaReference.builder().setDbName(dbName).setNamespace(namespace).build());
+    JdbcSchemaReference.Builder builder = JdbcSchemaReference.builder().setDbName(dbName);
+    if (StringUtils.isNotBlank(namespace)) {
+      builder.setNamespace(normalizeNamespace(namespace));
+    }
+    return SourceSchemaReference.ofJdbc(builder.build());
+  }
+
+  /**
+   * Normalizes and validates an Oracle schema/namespace identifier so it can be safely passed to
+   * JDBC metadata lookups and double-quoted in {@code ALTER SESSION SET CURRENT_SCHEMA}.
+   *
+   * <p>Matching is case-sensitive and must match Oracle's data-dictionary case (uppercase for
+   * standard unquoted schemas, exact case for quoted schemas). Matching outer double quotes are
+   * unwrapped so both {@code AppSchema} and {@code "AppSchema"} normalize to {@code AppSchema}.
+   */
+  static String normalizeNamespace(String namespace) {
+    String trimmed = namespace.trim();
+    if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+      trimmed = trimmed.substring(1, trimmed.length() - 1);
+    }
+    if (StringUtils.isBlank(trimmed)) {
+      throw new IllegalArgumentException("Oracle namespace must not be empty.");
+    }
+    for (int i = 0; i < trimmed.length(); i++) {
+      char c = trimmed.charAt(i);
+      if (c == '"' || c == ';' || Character.isISOControl(c)) {
+        throw new IllegalArgumentException("Invalid Oracle namespace identifier: " + namespace);
+      }
+    }
+    return trimmed;
   }
 
   @Override
