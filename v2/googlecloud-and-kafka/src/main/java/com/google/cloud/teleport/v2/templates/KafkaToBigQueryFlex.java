@@ -174,7 +174,7 @@ public class KafkaToBigQueryFlex {
 
       if (options.getSchemaFormat().equals(SchemaFormat.SINGLE_SCHEMA_FILE)) {
         if (!options.getConfluentAvroSchemaPath().isBlank()
-            && (options.getOutputTableSpec() != null && options.getOutputTableSpec().isBlank())) {
+            && Strings.isNullOrEmpty(options.getOutputTableSpec())) {
           throw new IllegalArgumentException(
               "The outputTableSpec parameter is required when using the SINGLE_SCHEMA_FILE schema format.");
         }
@@ -353,9 +353,10 @@ public class KafkaToBigQueryFlex {
 
   private static WriteResult handleSingleSchemaFileFormat(
       PCollection<KafkaRecord<byte[], byte[]>> kafkaRecords, KafkaToBigQueryFlexOptions options) {
-    if (!(options.getConfluentAvroSchemaPath() != null && options.getOutputTableSpec() != null)) {
-      // TODO: Add error.
-      throw new RuntimeException("");
+    if (Strings.isNullOrEmpty(options.getConfluentAvroSchemaPath())
+        || Strings.isNullOrEmpty(options.getOutputTableSpec())) {
+      throw new IllegalArgumentException(
+          "The confluentAvroSchemaPath and outputTableSpec parameters are required when using the SINGLE_SCHEMA_FILE schema format.");
     }
     WriteResult writeResult;
     BigQueryWriteUtils.BigQueryWrite bigQueryWrite;
