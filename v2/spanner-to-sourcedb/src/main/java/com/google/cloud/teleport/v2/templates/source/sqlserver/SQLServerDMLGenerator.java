@@ -576,11 +576,16 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
    * unquoted literal previously generated for it: integers that fit a {@code bigint} as {@link
    * Long}, other numbers that fit a {@code decimal} as {@link BigDecimal}, larger / smaller
    * magnitudes as {@link Double}. Any other text is bound as a string (it is never interpreted as
-   * SQL), which SQL Server converts to the column type.
+   * SQL), which SQL Server converts to the column type. Blank text is rejected: SQL Server would
+   * silently convert it to {@code 0}.
    */
   @VisibleForTesting
   static PreparedStatementValue toNumericValue(String value) {
     String trimmed = value.trim();
+    if (trimmed.isEmpty()) {
+      throw new InvalidDMLGenerationException(
+          "Cannot write blank text to a numeric column: it is not a number");
+    }
     boolean isInteger = INTEGER_LITERAL.matcher(trimmed).matches();
     if (isInteger) {
       try {
@@ -625,11 +630,15 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Decodes the hex text of a binary value, with or without a {@code 0x} prefix. {@code hint} is
-   * appended to the error message.
+   * Decodes the hex text of a binary value, with or without a {@code 0x} prefix. Like a SQL Server
+   * binary constant, an odd number of digits is read with a leading zero ({@code ABC} is {@code
+   * 0x0ABC}). {@code hint} is appended to the error message.
    */
   private static byte[] parseHex(String value, String hint) {
     String hex = value.startsWith("0x") || value.startsWith("0X") ? value.substring(2) : value;
+    if (hex.length() % 2 != 0) {
+      hex = "0" + hex;
+    }
     try {
       return HexFormat.of().parseHex(hex);
     } catch (IllegalArgumentException e) {

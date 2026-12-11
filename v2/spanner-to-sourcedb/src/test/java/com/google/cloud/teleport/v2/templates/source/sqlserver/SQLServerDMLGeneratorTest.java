@@ -252,6 +252,9 @@ public final class SQLServerDMLGeneratorTest {
     assertEquals(
         binding(PreparedStatementValue.ofBytes(new byte[0])),
         SQLServerDMLGenerator.getCustomValueBinding(sourceColumn("c", "varbinary"), ""));
+    assertEquals(
+        binding(PreparedStatementValue.ofBytes(new byte[] {(byte) 0x0A, (byte) 0xBC})),
+        SQLServerDMLGenerator.getCustomValueBinding(sourceColumn("c", "varbinary"), "0xABC"));
     InvalidDMLGenerationException e =
         assertThrows(
             InvalidDMLGenerationException.class,
@@ -588,6 +591,13 @@ public final class SQLServerDMLGeneratorTest {
           SQLServerDMLGenerator.getMappedColumnBinding(
               col, sourceColumn("s", "varbinary"), new JSONObject().put("s", hex), "+00:00"));
     }
+    // An odd number of digits is read with a leading zero, like a SQL Server binary constant.
+    for (String hex : List.of("ABC", "0xABC")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofBytes(new byte[] {(byte) 0x0A, (byte) 0xBC})),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              col, sourceColumn("s", "varbinary"), new JSONObject().put("s", hex), "+00:00"));
+    }
     assertThrows(
         InvalidDMLGenerationException.class,
         () ->
@@ -737,6 +747,11 @@ public final class SQLServerDMLGeneratorTest {
     assertEquals(
         PreparedStatementValue.ofString("1; DROP TABLE x"),
         SQLServerDMLGenerator.toNumericValue("1; DROP TABLE x"));
+    // Blank text is rejected instead of being converted to 0 by SQL Server.
+    for (String blank : List.of("", "  ")) {
+      assertThrows(
+          InvalidDMLGenerationException.class, () -> SQLServerDMLGenerator.toNumericValue(blank));
+    }
   }
 
   @Test
