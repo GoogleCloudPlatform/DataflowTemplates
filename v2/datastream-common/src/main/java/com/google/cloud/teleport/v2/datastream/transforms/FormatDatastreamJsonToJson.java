@@ -103,6 +103,9 @@ public final class FormatDatastreamJsonToJson
       // SQL Server Specific Metadata
       outputObject.put("_metadata_lsn", getSourceMetadata(record, "lsn"));
       outputObject.put("_metadata_tx_id", getSourceMetadata(record, "tx_id"));
+      if (includeSortKeys) {
+        outputObject.put("_metadata_sort_keys", getSortKeys(record));
+      }
     } else if (sourceType.equals("backfill") || sourceType.equals("cdc")) {
       // MongoDB Specific Metadata, MongoDB has different structure for sourceType.
       outputObject.put("_metadata_timestamp_seconds", getSecondsFromMongoSortKeys(record));
@@ -201,6 +204,15 @@ public final class FormatDatastreamJsonToJson
     }
     String timestamp = record.get("source_timestamp").textValue();
     return convertTimestampStringToSeconds(timestamp);
+  }
+
+  /** Returns Datastream's sort_keys as a JSON array string, or null if absent or empty. */
+  private String getSortKeys(JsonNode record) {
+    JsonNode sortKeys = record.get("sort_keys");
+    if (sortKeys == null || !sortKeys.isArray() || sortKeys.size() == 0) {
+      return null;
+    }
+    return sortKeys.toString();
   }
 
   private String getSecondsFromMongoSortKeys(JsonNode record) {

@@ -113,6 +113,7 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
   private Boolean lowercaseSourceColumns = false;
   private Map<String, String> renameColumns = new HashMap<>();
   private Boolean hashRowId = false;
+  private Boolean includeSortKeys = false;
   private Duration directoryWatchDuration = Duration.standardMinutes(10);
   PCollection<String> directories = null;
   private String datastreamSourceType;
@@ -189,6 +190,15 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
     return this;
   }
 
+  /**
+   * Copy Datastream's {@code sort_keys} into {@code _metadata_sort_keys} (a JSON array) for SQL
+   * Server events, so the consumer can order events the way Datastream documents.
+   */
+  public DataStreamIO withSortKeys() {
+    this.includeSortKeys = true;
+    return this;
+  }
+
   public DataStreamIO withDatastreamSourceType(String datastreamSourceType) {
     this.datastreamSourceType = datastreamSourceType;
     return this;
@@ -226,7 +236,8 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
                               .withRenameColumnValues(this.renameColumns)
                               .withHashRowId(this.hashRowId)
                               .withLowercaseSourceColumns(this.lowercaseSourceColumns)
-                              .withDatastreamSourceType(this.datastreamSourceType)))
+                              .withDatastreamSourceType(this.datastreamSourceType)
+                              .withSortKeys(this.includeSortKeys)))
               .setCoder(coder);
     } else {
       SerializableFunction<GenericRecord, FailsafeElement<String, String>> parseFn =
@@ -235,7 +246,8 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
               .withRenameColumnValues(this.renameColumns)
               .withHashRowId(this.hashRowId)
               .withLowercaseSourceColumns(this.lowercaseSourceColumns)
-              .withDatastreamSourceType(this.datastreamSourceType);
+              .withDatastreamSourceType(this.datastreamSourceType)
+              .withSortKeys(this.includeSortKeys);
       datastreamRecords =
           datastreamFiles
               .apply("ReshuffleFiles", Reshuffle.<ReadableFile>viaRandomKey())

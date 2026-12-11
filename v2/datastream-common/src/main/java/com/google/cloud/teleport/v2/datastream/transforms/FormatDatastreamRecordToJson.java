@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.datastream.transforms;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import java.io.IOException;
@@ -79,6 +80,7 @@ public class FormatDatastreamRecordToJson
   private Map<String, String> renameColumns = new HashMap<String, String>();
   private boolean hashRowId = false;
   private String datastreamSourceType;
+  private boolean includeSortKeys = false;
 
   private static final Long DATETIME_POSITIVE_INFINITY = 9223372036825200000L;
   private static final Long DATETIME_NEGATIVE_INFINITY = -9223372036832400000L;
@@ -118,6 +120,15 @@ public class FormatDatastreamRecordToJson
   /** Set the Datastream source type override. */
   public FormatDatastreamRecordToJson withDatastreamSourceType(String datastreamSourceType) {
     this.datastreamSourceType = datastreamSourceType;
+    return this;
+  }
+
+  /**
+   * Set whether to copy Datastream's {@code sort_keys} into {@code _metadata_sort_keys} (a JSON
+   * array) for SQL Server events. Off by default so other templates' output is unchanged.
+   */
+  public FormatDatastreamRecordToJson withSortKeys(Boolean includeSortKeys) {
+    this.includeSortKeys = includeSortKeys;
     return this;
   }
 
@@ -168,6 +179,9 @@ public class FormatDatastreamRecordToJson
       outputObject.put("_metadata_schema", getMetadataSchema(record));
       outputObject.put("_metadata_lsn", getSourceMetadata(record, "lsn"));
       outputObject.put("_metadata_tx_id", getSourceMetadata(record, "tx_id"));
+      if (includeSortKeys) {
+        outputObject.put("_metadata_sort_keys", getSortKeys(record));
+      }
     } else if (sourceType.equals("backfill") || sourceType.equals("cdc")) {
       // MongoDB Specific Metadata, MongoDB has different structure for sourceType.
       outputObject.put("_metadata_timestamp_seconds", getSecondsFromMongoSortKeys(record));
@@ -386,6 +400,26 @@ public class FormatDatastreamRecordToJson
     }
 
     return null;
+  }
+
+  /** Returns Datastream's sort_keys as a JSON array string, or null if absent or empty. */
+  private String getSortKeys(GenericRecord record) {
+    if (!record.hasField("sort_keys") || record.get("sort_keys") == null) {
+      return null;
+    }
+    GenericData.Array<?> sortKeys = (GenericData.Array<?>) record.get("sort_keys");
+    if (sortKeys.isEmpty()) {
+      return null;
+    }
+    ArrayNode array = new ObjectMapper().createArrayNode();
+    for (Object key : sortKeys) {
+      if (key instanceof Long || key instanceof Integer) {
+        array.add(((Number) key).longValue());
+      } else {
+        array.add(String.valueOf(key));
+      }
+    }
+    return array.toString();
   }
 
   private String getSecondsFromMongoSortKeys(GenericRecord record) {

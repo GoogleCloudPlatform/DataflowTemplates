@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.datastream.transforms;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -140,6 +141,39 @@ public class FormatDatastreamRecordToJsonTest {
       record = dataFileReader.next();
       FormatDatastreamRecordToJson.create().apply(record);
     }
+  }
+
+  @Test
+  public void testSqlServerSortKeys() throws IOException, URISyntaxException {
+    // SQL Server change-tables event from Datastream; sort_keys = [1795996800, 46, 2944, 2, 1].
+    URL resource =
+        getClass()
+            .getClassLoader()
+            .getResource("FormatDatastreamRecordToJsonTest/sqlserver_cdc_sort_keys.avro");
+    File file = new File(resource.toURI());
+    DataFileReader<GenericRecord> dataFileReader =
+        new DataFileReader<>(file, new GenericDatumReader<>());
+    GenericRecord record = dataFileReader.next();
+    ObjectMapper mapper = new ObjectMapper();
+
+    JsonNode withSortKeys =
+        mapper.readTree(
+            FormatDatastreamRecordToJson.create()
+                .withDatastreamSourceType("sqlserver")
+                .withSortKeys(true)
+                .apply(record)
+                .getOriginalPayload());
+    assertEquals("[1795996800,46,2944,2,1]", withSortKeys.get("_metadata_sort_keys").asText());
+    assertEquals("0000002E00000B800002", withSortKeys.get("_metadata_lsn").asText());
+
+    JsonNode withoutSortKeys =
+        mapper.readTree(
+            FormatDatastreamRecordToJson.create()
+                .withDatastreamSourceType("sqlserver")
+                .apply(record)
+                .getOriginalPayload());
+    assertFalse(withoutSortKeys.has("_metadata_sort_keys"));
+    dataFileReader.close();
   }
 
   @Test

@@ -226,6 +226,27 @@ public abstract class ChangeEventContext {
     return shadowTable;
   }
 
+  /**
+   * Returns the shadow table column that stores Datastream sort_keys, or null if the shadow table
+   * doesn't have it (shadow tables created by older template versions).
+   */
+  public String getSortKeysShadowColumn(Ddl shadowDdl) {
+    String column = safeShadowColNames.get(SortKeys.SORT_KEYS_KEY);
+    return SortKeys.shadowTableHasColumn(shadowDdl, shadowTable, column) ? column : null;
+  }
+
+  /** Adds the event's sort_keys to the shadow table mutation, if the shadow table stores them. */
+  protected void addSortKeysToShadowMutation(Mutation.WriteBuilder builder, Ddl shadowDdl) {
+    String column = getSortKeysShadowColumn(shadowDdl);
+    if (column == null) {
+      return;
+    }
+    JsonNode sortKeys = changeEvent.get(SortKeys.SORT_KEYS_KEY);
+    builder
+        .set(column)
+        .to(Value.string(sortKeys == null || sortKeys.isNull() ? null : sortKeys.asText()));
+  }
+
   // Getter for the safe shadow table column names.
   public String getSafeShadowColumn(String key) {
     return safeShadowColNames.get(key);

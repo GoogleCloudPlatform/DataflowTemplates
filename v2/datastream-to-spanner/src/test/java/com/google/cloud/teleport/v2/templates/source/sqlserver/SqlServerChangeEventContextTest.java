@@ -32,6 +32,7 @@ import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ChangeEventConvertorException;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventContext;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventConvertorTest;
+import com.google.cloud.teleport.v2.templates.datastream.SortKeys;
 import java.io.IOException;
 import java.util.Map;
 import org.json.JSONObject;
@@ -217,6 +218,61 @@ public final class SqlServerChangeEventContextTest {
     assertEquals(Value.string(eventLsn), actual.get("change_lsn"));
     assertEquals("shadow_Users", shadowMutation.getTable());
     assertEquals(Mutation.Op.INSERT_OR_UPDATE, shadowMutation.getOperation());
+  }
+
+  @Test
+  public void canGenerateShadowTableMutationWithSortKeys() throws Exception {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("name")
+            .string()
+            .size(50)
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .createTable("shadow_Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("timestamp")
+            .int64()
+            .endColumn()
+            .column("change_lsn")
+            .string()
+            .max()
+            .endColumn()
+            .column("sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+
+    JSONObject changeEvent = new JSONObject();
+    changeEvent.put("id", 1L);
+    changeEvent.put("name", "John");
+    changeEvent.put(Constants.EVENT_TABLE_NAME_KEY, "Users");
+    changeEvent.put(Constants.EVENT_SOURCE_TYPE_KEY, SQLSERVER_SOURCE_TYPE);
+    changeEvent.put(SqlServerDsToSpSourceConnector.SQLSERVER_TIMESTAMP_KEY, eventTimestamp);
+    changeEvent.put(SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_KEY, eventLsn);
+    changeEvent.put(SortKeys.SORT_KEYS_KEY, "[1795651200,33,271,1,1]");
+
+    SqlServerChangeEventContext context =
+        new SqlServerChangeEventContext(getJsonNode(changeEvent.toString()), ddl, ddl, "shadow_");
+
+    Map<String, Value> actual = context.getShadowTableMutation().asMap();
+
+    assertEquals(Value.string(eventLsn), actual.get("change_lsn"));
+    assertEquals(Value.string("[1795651200,33,271,1,1]"), actual.get("sort_keys"));
   }
 
   @Test
