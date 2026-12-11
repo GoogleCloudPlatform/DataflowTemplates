@@ -116,3 +116,27 @@ options:
         default: "us-central1"
         required: false
         type: text
+
+  - name: "huggingface_pipeline_inference_options"
+    parameters:
+      - order: 1
+        name: "modelName"
+        description: "Hugging Face Hub text-classification model name."
+        help: >
+          The pretrained Hugging Face Hub text-classification or sentiment
+          analysis model identifier used for local CPU inference via
+          HuggingFacePipelineModelHandler.
+        example: "distilbert-base-uncased-finetuned-sst-2-english"
+        default: "distilbert-base-uncased-finetuned-sst-2-english"
+        required: false
+        type: text
+      - order: 2
+        name: "textColumn"
+        description: "Input column containing text to classify."
+        help: >
+          Name of the input column containing text to pass to the Hugging Face
+          text-classification model.
+        example: "text"
+        default: "text"
+        required: false
+        type: text
