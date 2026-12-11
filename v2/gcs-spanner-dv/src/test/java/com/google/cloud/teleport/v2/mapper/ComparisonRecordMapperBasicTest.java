@@ -244,8 +244,9 @@ public class ComparisonRecordMapperBasicTest {
   }
 
   @Test
-  public void testMapFromAvroRecord_invalidUuidStringIsReportedAsMismatch() throws Exception {
-    GenericRecord avroRecord = createUuidAvroRecord("not-a-uuid");
+  public void testMapFromAvroRecord_invalidCanonicalLengthUuidStringIsReportedAsMismatch()
+      throws Exception {
+    GenericRecord avroRecord = createUuidAvroRecord("ZZZZZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZZZZZZZZZ");
     mockUuidTable();
 
     ComparisonRecord sourceRecord = mapper.mapFrom(avroRecord);
@@ -283,6 +284,55 @@ public class ComparisonRecordMapperBasicTest {
                 .build());
 
     assertNotEquals(spannerRecord.getHash(), sourceRecord.getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_lowercaseUuidStringHashIsUnchanged() throws Exception {
+    // Sources that already send lowercase canonical UUIDs must keep the same hash as when the value
+    // was hashed as a plain string.
+    String uuid = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+    mockUuidTable();
+    ComparisonRecord uuidColumnRecord = mapper.mapFrom(createUuidAvroRecord(uuid));
+
+    when(mockSchemaMapper.getSpannerColumnType(
+            anyString(), anyString(), org.mockito.ArgumentMatchers.eq("uid")))
+        .thenReturn(Type.string());
+    Table stringTable = mock(Table.class);
+    when(mockDdl.table("Users")).thenReturn(stringTable);
+    IndexColumn pkCol = IndexColumn.create("id", IndexColumn.Order.ASC);
+    when(stringTable.primaryKeys()).thenReturn(com.google.common.collect.ImmutableList.of(pkCol));
+    ComparisonRecord stringColumnRecord = mapper.mapFrom(createUuidAvroRecord(uuid));
+
+    assertEquals(stringColumnRecord.getHash(), uuidColumnRecord.getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_uppercaseUuidPrimaryKeyMatchesSpannerUuid() throws Exception {
+    String uuid = "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11";
+    mockUuidTable();
+    Table table = mockDdl.table("Users");
+    IndexColumn pkCol = IndexColumn.create("uid", IndexColumn.Order.ASC);
+    when(table.primaryKeys()).thenReturn(com.google.common.collect.ImmutableList.of(pkCol));
+
+    ComparisonRecord sourceRecord = mapper.mapFrom(createUuidAvroRecord(uuid));
+    ComparisonRecord spannerRecord =
+        mapper.mapFrom(
+            Struct.newBuilder()
+                .set("id")
+                .to(1L)
+                .set("uid")
+                .to(Value.uuid(UUID.fromString(uuid)))
+                .set(GCSSpannerDVConstants.TABLE_NAME_COLUMN)
+                .to("Users")
+                .build());
+
+    assertEquals(
+        spannerRecord.getPrimaryKeyColumns().get(0).getColValue(),
+        sourceRecord.getPrimaryKeyColumns().get(0).getColValue());
+    assertEquals(
+        "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+        sourceRecord.getPrimaryKeyColumns().get(0).getColValue());
+    assertEquals(spannerRecord.getHash(), sourceRecord.getHash());
   }
 
   private GenericRecord createUuidAvroRecord(String uuid) {

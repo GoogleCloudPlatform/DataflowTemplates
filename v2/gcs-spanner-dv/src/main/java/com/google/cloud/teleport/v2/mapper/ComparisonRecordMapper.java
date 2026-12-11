@@ -34,6 +34,8 @@ import com.google.common.hash.Hasher;
 import com.google.common.hash.Hashing;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -54,6 +56,7 @@ public class ComparisonRecordMapper implements Serializable {
   private final ISchemaMapper schemaMapper;
   private final ISpannerMigrationTransformer transformer;
   private final Ddl ddl;
+  private transient Map<Table, Map<String, Boolean>> uuidColumnCache;
 
   public ComparisonRecordMapper(
       ISchemaMapper schemaMapper, ISpannerMigrationTransformer transformer, Ddl ddl) {
@@ -188,18 +191,13 @@ public class ComparisonRecordMapper implements Serializable {
    * hash the same value. Strings that are not canonical 36-character UUIDs are left unchanged, so
    * that they are reported as mismatches.
    */
-  private static void normalizeUuidValues(Table table, Map<String, Value> values) {
+  private void normalizeUuidValues(Table table, Map<String, Value> values) {
     for (Map.Entry<String, Value> entry : values.entrySet()) {
       Value value = entry.getValue();
       if (value == null
           || value.isNull()
-          || value.getType().getCode() != com.google.cloud.spanner.Type.Code.STRING) {
-        continue;
-      }
-      com.google.cloud.teleport.v2.spanner.ddl.Column column = table.column(entry.getKey());
-      if (column == null
-          || (column.type().getCode() != Type.Code.UUID
-              && column.type().getCode() != Type.Code.PG_UUID)) {
+          || value.getType().getCode() != com.google.cloud.spanner.Type.Code.STRING
+          || !isUuidColumn(table, entry.getKey())) {
         continue;
       }
       String uuid = value.getString();
@@ -214,6 +212,26 @@ public class ComparisonRecordMapper implements Serializable {
         LOG.debug("Source value of UUID column {} is not a valid UUID", entry.getKey(), e);
       }
     }
+  }
+
+  /**
+   * Returns whether the column is a Spanner UUID column. Results are cached per table, since {@link
+   * Table#column} scans all the columns of the table.
+   */
+  private boolean isUuidColumn(Table table, String columnName) {
+    if (uuidColumnCache == null) {
+      uuidColumnCache = new IdentityHashMap<>();
+    }
+    return uuidColumnCache
+        .computeIfAbsent(table, t -> new HashMap<>())
+        .computeIfAbsent(
+            columnName,
+            name -> {
+              com.google.cloud.teleport.v2.spanner.ddl.Column column = table.column(name);
+              return column != null
+                  && (column.type().getCode() == Type.Code.UUID
+                      || column.type().getCode() == Type.Code.PG_UUID);
+            });
   }
 
   private static String getCleanTableName(String tableName) {

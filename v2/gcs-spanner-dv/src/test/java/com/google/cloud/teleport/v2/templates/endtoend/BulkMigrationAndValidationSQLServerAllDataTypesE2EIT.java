@@ -147,7 +147,9 @@ public class BulkMigrationAndValidationSQLServerAllDataTypesE2EIT extends EndToE
      * 4. Spanner Payload Limits: SQL Server supports up to 2GB for large-value types (text, ntext,
      *    image, xml and the (MAX) types). We clamp their maximum test values to 2621440 characters
      *    or bytes, the Spanner STRING(MAX) limit.
-     * 5. Known Exclusions:
+     * 5. UUIDs: SQL Server returns uniqueidentifier values in uppercase, while Spanner returns UUID
+     *    values in lowercase. The uniqueidentifier table checks that DV still matches them.
+     * 6. Known Exclusions:
      *      - DECIMAL, NUMERIC, MONEY and SMALLMONEY to Spanner NUMERIC (the SMT default) are skipped
      *        due to padding mismatches (b/544589449). These types are covered through their STRING
      *        mapping (the *_to_string tables) instead.
