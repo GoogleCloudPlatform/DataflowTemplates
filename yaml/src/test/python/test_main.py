@@ -73,6 +73,77 @@ class TestMain(unittest.TestCase):
         self.assertIn('name: test_pipeline', result)
         self.assertNotIn('optional:', result)
 
+    def test_get_cleaned_pipeline_jdbc_secret_manager_password(self):
+        yaml_dir = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), '../../main/yaml')
+        )
+        blueprints = [
+            'IcebergToAlloyDB.yaml',
+            'IcebergToMySQL.yaml',
+            'IcebergToPostgreSQL.yaml',
+            'MySQLToBigQuery.yaml',
+            'MySQLToIceberg.yaml',
+            'PostgreSQLToBigQuery.yaml',
+            'PostgreSQLToIceberg.yaml',
+        ]
+        secret_json = '{"name": "my-db-secret", "project": "my-project"}'
+        base_vars = {
+            'jdbcUrl': 'jdbc:postgresql://host:5432/db',
+            'username': 'user1',
+            'table': 'ds.tbl',
+            'catalogName': 'cat',
+            'catalogProperties': '{"type": "hadoop"}',
+            'location': 'my_tbl',
+            'postgresTable': 'my_tbl',
+            'alloydbTable': 'my_tbl',
+        }
+
+        for bp in blueprints:
+            with self.subTest(blueprint=bp):
+                with open(os.path.join(yaml_dir, bp)) as f:
+                    raw = f.read()
+                pipeline_tpl = raw[raw.index('pipeline:'):]
+
+                def _extract_jdbc_config(rendered_yaml):
+                    parsed = yaml.safe_load(rendered_yaml)
+                    return next(
+                        t['config']
+                        for t in parsed['pipeline']['transforms']
+                        if any(db in t['type'] for db in ('MySql', 'Postgres'))
+                    )
+
+                # JSON secret spec with secret_manager enabled stays a string
+                cleaned = main._get_cleaned_pipeline(
+                    pipeline_tpl,
+                    {
+                        **base_vars,
+                        'password': secret_json,
+                        'secretManager': 'GoogleCloudSecretManager',
+                    },
+                )
+                cfg = _extract_jdbc_config(cleaned)
+                self.assertIsInstance(cfg['password'], str)
+                self.assertEqual(cfg['password'], secret_json)
+                self.assertEqual(
+                    cfg['secret_manager'], 'GoogleCloudSecretManager'
+                )
+
+                # Plain passwords with quotes/special chars or digits stay strings
+                for plain in ('p@ss:"word":#123', '123456'):
+                    cleaned = main._get_cleaned_pipeline(
+                        pipeline_tpl, {**base_vars, 'password': plain}
+                    )
+                    cfg = _extract_jdbc_config(cleaned)
+                    self.assertIsInstance(cfg['password'], str)
+                    self.assertEqual(cfg['password'], plain)
+                    self.assertNotIn('secret_manager', cfg)
+
+                # Omitted password and secretManager are omitted cleanly
+                cleaned = main._get_cleaned_pipeline(pipeline_tpl, base_vars)
+                cfg = _extract_jdbc_config(cleaned)
+                self.assertNotIn('password', cfg)
+                self.assertNotIn('secret_manager', cfg)
+
     @patch('json.load')
     @patch('main.FileSystems')
     def test_get_pipeline_yaml(self, mock_fs, mock_load):
