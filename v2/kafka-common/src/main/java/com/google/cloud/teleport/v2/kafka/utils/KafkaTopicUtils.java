@@ -24,6 +24,21 @@ public class KafkaTopicUtils {
   private static final Pattern GMK_PATTERN =
       Pattern.compile("^projects/([^/]+)/locations/([^/]+)/clusters/([^/]+)/topics/([^/]+)$");
 
+  // Host form built by getBootstrapServerAndTopic; the project part may contain dots.
+  private static final Pattern MANAGED_KAFKA_SERVER_PATTERN =
+      Pattern.compile(
+          "^bootstrap\\.[a-z0-9-]+\\.[a-z0-9-]+\\.managedkafka\\.[a-z0-9.-]+\\.cloud\\.goog(:\\d+)?$",
+          Pattern.CASE_INSENSITIVE);
+
+  /**
+   * Returns whether {@code server} (host with optional port) is a Google Cloud Managed Service for
+   * Apache Kafka bootstrap server, e.g. {@code
+   * bootstrap.my-cluster.us-central1.managedkafka.my-project.cloud.goog:9092}.
+   */
+  public static boolean isManagedKafkaBootstrapServer(String server) {
+    return server != null && MANAGED_KAFKA_SERVER_PATTERN.matcher(server.trim()).matches();
+  }
+
   private static String sanitizeProjectIdForHostname(String projectId) {
     // Domain-scoped project IDs (like 'example.com:my-project') map to
     // 'my-project.example.com' in cloud.goog hostnames.
