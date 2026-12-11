@@ -48,8 +48,12 @@ pipeline:
       config:
         url: "{{ jdbcUrl }}"
         username: "{{ username }}"
-        password: "{{ password }}"
-        secret_manager: {{ secretManager }}
+        {% if password %}
+        password: {{ password | tojson }}
+        {% endif %}
+        {% if secretManager %}
+        secret_manager: "{{ secretManager }}"
+        {% endif %}
         query: {{ query }}
         connection_properties: {{ connectionProperties }}
         table: {{ postgresTable }}

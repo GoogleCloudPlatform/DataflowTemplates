@@ -68,8 +68,9 @@ public interface PostgreSQLToIcebergYaml {
       order = 3,
       name = "password",
       optional = true,
-      description = "Password for the JDBC connection.",
-      helpText = "The database password.",
+      description = "Password for the JDBC connection or Secret Manager JSON spec.",
+      helpText =
+          "The database password. Can be specified as a plain password when secretManager is unset, or as a Secret Manager JSON specification such as {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when secretManager is set.",
       example = "my_secret_password")
   String getPassword();
 
@@ -106,7 +107,7 @@ public interface PostgreSQLToIcebergYaml {
       optional = true,
       description = "Secret manager to use for fetching secret values.",
       helpText =
-          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager.",
+          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is used and password is treated as a plain password.",
       example = "GoogleCloudSecretManager")
   String getSecretManager();
 

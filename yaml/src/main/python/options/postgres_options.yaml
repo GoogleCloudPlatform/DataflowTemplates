@@ -17,8 +17,12 @@ options:
         type: text
       - order: 3
         name: "password"
-        description: "Password for the JDBC connection."
-        help: "The database password."
+        description: "Password for the JDBC connection or Secret Manager JSON spec."
+        help: >
+          The database password. Can be specified as a plain password when
+          secretManager is unset, or as a Secret Manager JSON specification such
+          as {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when
+          secretManager is set.
         example: "my_secret_password"
         required: false
         type: password
@@ -46,7 +50,11 @@ options:
       - order: 7
         name: "secretManager"
         description: "Secret manager to use for fetching secret values."
-        help: "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager."
+        help: >
+          Secret manager to use for fetching secret values. Available options:
+          GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If
+          unset, no secret manager is used and password is treated as a plain
+          password.
         example: "GoogleCloudSecretManager"
         required: false
         type: text
