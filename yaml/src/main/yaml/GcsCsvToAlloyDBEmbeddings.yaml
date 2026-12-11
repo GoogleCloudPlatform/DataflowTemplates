@@ -107,7 +107,7 @@ pipeline:
         {% if connectionProperties %}
         connection_properties: "{{ connectionProperties }}"
         {% endif %}
-        batch_size: {{ batchSize }}
+        batch_size: {{ batchSize | default(1000) }}
         {% if autoSharding is defined and autoSharding is not none and autoSharding != "" %}
         auto_sharding: {{ autoSharding }}
         {% endif %}
