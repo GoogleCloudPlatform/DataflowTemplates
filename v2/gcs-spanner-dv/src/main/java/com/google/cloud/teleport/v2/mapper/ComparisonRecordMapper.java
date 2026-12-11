@@ -25,6 +25,7 @@ import com.google.cloud.teleport.v2.spanner.ddl.IndexColumn;
 import com.google.cloud.teleport.v2.spanner.ddl.Table;
 import com.google.cloud.teleport.v2.spanner.migrations.avro.GenericRecordTypeConvertor;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
+import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.cloud.teleport.v2.spanner.utils.ISpannerMigrationTransformer;
 import com.google.cloud.teleport.v2.visitor.IUnifiedVisitor;
 import com.google.cloud.teleport.v2.visitor.UnifiedHasherVisitor;
@@ -36,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.avro.generic.GenericRecord;
 import org.slf4j.Logger;
@@ -84,7 +86,9 @@ public class ComparisonRecordMapper implements Serializable {
       }
       List<String> pkNames =
           table.primaryKeys().stream().map(IndexColumn::name).collect(Collectors.toList());
-      return buildRecord(spannerTableName, new TreeMap<>(values), pkNames, shardId);
+      TreeMap<String, Value> sourceValues = new TreeMap<>(values);
+      normalizeUuidValues(table, sourceValues);
+      return buildRecord(spannerTableName, sourceValues, pkNames, shardId);
     } catch (Exception e) {
       throw new RuntimeException(
           "Error mapping GenericRecord to ComparisonRecord: " + e.getMessage(), e);
@@ -172,6 +176,37 @@ public class ComparisonRecordMapper implements Serializable {
         .setSchemaName(schemaName)
         .setShardId(shardId)
         .build();
+  }
+
+  /**
+   * Converts source values of Spanner UUID columns from strings to UUID values.
+   *
+   * <p>Source UUIDs reach the mapper as strings in the format of the source database (for example,
+   * SQL Server returns {@code uniqueidentifier} values in uppercase), while Spanner returns UUID
+   * values, which hash in the lowercase canonical form. Parsing the source string makes both sides
+   * hash the same value. Strings that are not valid UUIDs are left unchanged, so that they are
+   * reported as mismatches.
+   */
+  private static void normalizeUuidValues(Table table, Map<String, Value> values) {
+    for (Map.Entry<String, Value> entry : values.entrySet()) {
+      Value value = entry.getValue();
+      if (value == null
+          || value.isNull()
+          || value.getType().getCode() != com.google.cloud.spanner.Type.Code.STRING) {
+        continue;
+      }
+      com.google.cloud.teleport.v2.spanner.ddl.Column column = table.column(entry.getKey());
+      if (column == null
+          || (column.type().getCode() != Type.Code.UUID
+              && column.type().getCode() != Type.Code.PG_UUID)) {
+        continue;
+      }
+      try {
+        entry.setValue(Value.uuid(UUID.fromString(value.getString())));
+      } catch (IllegalArgumentException e) {
+        LOG.debug("Source value of UUID column {} is not a valid UUID", entry.getKey(), e);
+      }
+    }
   }
 
   private static String getCleanTableName(String tableName) {
