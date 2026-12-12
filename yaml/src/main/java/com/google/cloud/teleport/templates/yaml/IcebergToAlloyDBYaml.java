@@ -135,8 +135,9 @@ public interface IcebergToAlloyDBYaml {
       order = 10,
       name = "password",
       optional = true,
-      description = "Password for the JDBC connection.",
-      helpText = "The database password.",
+      description = "Password for the JDBC connection or Secret Manager JSON spec.",
+      helpText =
+          "The database password. Can be specified as a plain password when secretManager is unset, or as a Secret Manager JSON specification such as {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when secretManager is set.",
       example = "my_secret_password")
   String getPassword();
 
@@ -167,8 +168,18 @@ public interface IcebergToAlloyDBYaml {
       example = "SELECT * FROM my_table WHERE status = 'active'")
   String getQuery();
 
-  @TemplateParameter.Integer(
+  @TemplateParameter.Text(
       order = 14,
+      name = "secretManager",
+      optional = true,
+      description = "Secret manager to use for fetching secret values.",
+      helpText =
+          "Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is used and password is treated as a plain password.",
+      example = "GoogleCloudSecretManager")
+  String getSecretManager();
+
+  @TemplateParameter.Integer(
+      order = 15,
       name = "batchSize",
       optional = true,
       description = "The number of records to group for each write operation.",
@@ -178,7 +189,7 @@ public interface IcebergToAlloyDBYaml {
   Integer getBatchSize();
 
   @TemplateParameter.Boolean(
-      order = 15,
+      order = 16,
       name = "autoSharding",
       optional = true,
       description = "If true, enables using a dynamically determined number of shards to write.",
