@@ -39,9 +39,11 @@ public interface ElasticsearchWriteOptions extends PipelineOptions {
 
   @TemplateParameter.Text(
       order = 2,
+      optional = true,
       description = "Base64 Encoded API Key for access without requiring basic authentication",
-      helpText = "The Base64-encoded API key to use for authentication.")
-  @Validation.Required
+      helpText =
+          "The Base64-encoded API key to use for authentication. Required when `apiKeySource` is"
+              + " `PLAINTEXT` or `KMS` and no username and password are provided.")
   String getApiKey();
 
   void setApiKey(String apiKey);
@@ -308,7 +310,7 @@ public interface ElasticsearchWriteOptions extends PipelineOptions {
       },
       description = "Source of the API key passed. One of PLAINTEXT, KMS or SECRET_MANAGER.",
       helpText =
-          "The source of the API key. Allowed values are `PLAINTEXT`, `KMS` orand `SECRET_MANAGER`. This parameter "
+          "The source of the API key. Allowed values are `PLAINTEXT`, `KMS` or `SECRET_MANAGER`. This parameter "
               + "is required when you use Secret Manager or KMS. If `apiKeySource` is set to `KMS`, "
               + "`apiKeyKMSEncryptionKey` and encrypted apiKey must be provided. If `apiKeySource` is set to "
               + "`SECRET_MANAGER`, `apiKeySecretId` must be provided. If `apiKeySource` is set to `PLAINTEXT`, "
