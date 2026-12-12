@@ -23,23 +23,143 @@ import com.google.cloud.teleport.v2.spanner.sourceddl.SourceColumn;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceSchema;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
 import com.google.cloud.teleport.v2.spanner.type.Type;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.ColumnBinding;
 import com.google.cloud.teleport.v2.templates.dbutils.dml.DMLGeneratorUtils;
 import com.google.cloud.teleport.v2.templates.dbutils.dml.IDMLGenerator;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.PreparedStatementValue;
 import com.google.cloud.teleport.v2.templates.exceptions.InvalidDMLGenerationException;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorRequest;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
+import java.math.BigDecimal;
+import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.regex.Pattern;
+import javax.annotation.Nullable;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONObject;
 
+/**
+ * Creates parameterized DML statements for SQL Server.
+ *
+ * <p>All column values (including custom transformation values and the source database timezone
+ * offset) are bound as {@link java.sql.PreparedStatement} parameters. Only template-generated SQL
+ * and escaped identifiers are part of the SQL text.
+ *
+ * <p>Values keep the semantics of the SQL literals generated before parameter binding was
+ * introduced:
+ *
+ * <ul>
+ *   <li>Character, date/time and {@code uniqueidentifier} columns receive strings. {@code nvarchar}
+ *       / {@code nchar} / {@code ntext} columns receive national (Unicode) strings, like the {@code
+ *       N'...'} literals used before; all other strings are sent as {@code varchar}, like the
+ *       {@code '...'} literals used before (the connector sets {@code
+ *       sendStringParametersAsUnicode=false} on the writer connections unless the shard sets it).
+ *   <li>Spanner {@code BYTES} values are bound as the decoded bytes, cast to text or {@code
+ *       uniqueidentifier} for those columns as before.
+ *   <li>{@code bit} columns receive booleans, binary columns receive bytes, and all other columns
+ *       (numeric and unknown types, which received unquoted literals before) receive numbers when
+ *       the value is a number, see {@link #toNumericValue(String)}.
+ *   <li>{@code NULL} values are bound as typed {@code NULL}s ({@code varbinary} for binary columns,
+ *       {@code nvarchar} for national character columns, {@code varchar} otherwise), since SQL
+ *       Server does not convert an untyped ({@code varbinary}) {@code NULL} parameter to date/time
+ *       or floating point columns, nor a {@code varchar} one to {@code varbinary}.
+ * </ul>
+ *
+ * <p>Custom transformation values are written as returned: each value is bound to a plain {@code ?}
+ * with the setter of its Java type ({@code String}, {@code byte[]}, {@code Boolean}, {@code Long},
+ * {@code Double}, {@code BigDecimal}, other types as their {@code toString()}), and SQL Server
+ * converts it to the column type. Strings for national character columns are sent as Unicode, and
+ * strings for binary columns are read as hexadecimal text (see {@link #getCustomValueBinding}). No
+ * SQL functions, timezone conversion or other changes are applied, so a custom transformation
+ * returns values that SQL Server accepts for the column (e.g. {@code byte[]} for binary columns,
+ * timestamps in the source timezone), rather than SQL literals or expressions.
+ */
 public class SQLServerDMLGenerator implements IDMLGenerator {
+
+  /**
+   * Maximum number of values bound in one statement. SQL Server accepts at most 2,100 parameters
+   * per request, and the JDBC driver sends each prepared statement through {@code sp_executesql} /
+   * {@code sp_prepexec}, which use two of them (a statement with 2,099 parameters fails with error
+   * 8003).
+   */
+  @VisibleForTesting static final int MAX_PARAMETERS = 2098;
+
+  /** SQL fragment converting bytes to a non-Unicode string. */
+  @VisibleForTesting static final String VARCHAR_FROM_BYTES = "CAST(? AS VARCHAR(MAX))";
+
+  /** SQL fragment converting bytes to a non-Unicode string and then to a Unicode string. */
+  @VisibleForTesting
+  static final String NVARCHAR_FROM_BYTES = "CAST(CAST(? AS VARCHAR(MAX)) AS NVARCHAR(MAX))";
+
+  /** SQL fragment converting bytes to a {@code uniqueidentifier}. */
+  @VisibleForTesting
+  static final String UNIQUEIDENTIFIER_FROM_BYTES = "CAST(? AS UNIQUEIDENTIFIER)";
+
+  /** National (Unicode) character types, written as {@code N'...'} literals before. */
+  private static final ImmutableSet<String> NATIONAL_TEXT_TYPES =
+      ImmutableSet.of("nvarchar", "nchar", "ntext");
+
+  /** Types written as {@code '...'} literals before. */
+  private static final ImmutableSet<String> TEXT_TYPES =
+      ImmutableSet.of(
+          "varchar", "char", "text", "sysname", "xml", "json", "vector", "date", "time");
+
+  /**
+   * Date/time types converted from UTC to the source database timezone, mapped to the type they are
+   * cast to after the conversion.
+   */
+  private static final ImmutableMap<String, String> DATETIME_TYPES =
+      ImmutableMap.of(
+          "datetimeoffset", "DATETIMEOFFSET",
+          "datetime2", "DATETIME2",
+          "datetime", "DATETIME",
+          "smalldatetime", "SMALLDATETIME");
+
+  private static final ImmutableSet<String> BINARY_TYPES =
+      ImmutableSet.of("binary", "varbinary", "image");
+
+  private static final String UNIQUEIDENTIFIER_TYPE = "uniqueidentifier";
+
+  private static final String BIT_TYPE = "bit";
+
+  private static final Pattern INTEGER_LITERAL = Pattern.compile("[+-]?\\d+");
+  private static final Pattern DECIMAL_LITERAL = Pattern.compile("[+-]?(\\d+\\.\\d*|\\.\\d+)");
+  private static final Pattern SCIENTIFIC_LITERAL =
+      Pattern.compile("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)[eE][+-]?\\d+");
+
+  /** Maximum precision (and scale) of a SQL Server {@code decimal} value. */
+  private static final int MAX_DECIMAL_DIGITS = 38;
+
+  /** Maps column values, including {@code NULL}s, to their bindings. */
+  private static final DMLGeneratorUtils.ColumnBindingMapper COLUMN_BINDING_MAPPER =
+      new DMLGeneratorUtils.ColumnBindingMapper() {
+        @Override
+        public ColumnBinding getColumnBinding(
+            Column spannerColDef,
+            SourceColumn sourceColDef,
+            JSONObject valuesJson,
+            String sourceDbTimezoneOffset) {
+          return getMappedColumnBinding(
+              spannerColDef, sourceColDef, valuesJson, sourceDbTimezoneOffset);
+        }
+
+        @Override
+        public ColumnBinding getNullColumnBinding(Column spannerColDef, SourceColumn sourceColDef) {
+          return SQLServerDMLGenerator.getNullColumnBinding(sourceColDef);
+        }
+      };
 
   public DMLGeneratorResponse getDMLStatement(DMLGeneratorRequest dmlGeneratorRequest) {
     if (dmlGeneratorRequest == null) {
@@ -90,8 +210,8 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
               sourceTableName));
     }
 
-    Map<String, String> pkcolumnNameValues =
-        DMLGeneratorUtils.getPkColumnValues(
+    Map<String, ColumnBinding> pkColumnBindings =
+        DMLGeneratorUtils.getPkColumnBindings(
             schemaMapper,
             spannerTable,
             sourceTable,
@@ -99,9 +219,9 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
             dmlGeneratorRequest.getKeyValuesJson(),
             dmlGeneratorRequest.getSourceDbTimezoneOffset(),
             dmlGeneratorRequest.getCustomTransformationResponse(),
-            SQLServerDMLGenerator::getMappedColumnValue,
-            new ArrayList<>());
-    if (pkcolumnNameValues == null || pkcolumnNameValues.isEmpty()) {
+            COLUMN_BINDING_MAPPER,
+            SQLServerDMLGenerator::getCustomValueBinding);
+    if (pkColumnBindings == null || pkColumnBindings.isEmpty()) {
       throw new InvalidDMLGenerationException(
           String.format(
               "Cannot reverse replicate for table %s without primary key, skipping the record",
@@ -111,10 +231,10 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
     if ("INSERT".equals(dmlGeneratorRequest.getModType())
         || "UPDATE".equals(dmlGeneratorRequest.getModType())) {
       return generateUpsertStatement(
-          spannerTable, sourceTable, dmlGeneratorRequest, pkcolumnNameValues);
+          spannerTable, sourceTable, dmlGeneratorRequest, pkColumnBindings);
 
     } else if ("DELETE".equals(dmlGeneratorRequest.getModType())) {
-      return getDeleteStatement(sourceTable.name(), pkcolumnNameValues);
+      return getDeleteStatement(sourceTable.name(), pkColumnBindings);
     } else {
       throw new InvalidDMLGenerationException(
           String.format(
@@ -124,7 +244,9 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Generates a SQL Server MERGE statement.
+   * Generates a SQL Server MERGE statement. Each value is bound once, in the {@code USING (SELECT
+   * ... ) AS source} row, and referenced as {@code source.[col]} by the {@code ON}, {@code UPDATE}
+   * and {@code INSERT} clauses.
    *
    * <p>The target is locked with {@code HOLDLOCK, UPDLOCK}. {@code HOLDLOCK} holds a key-range lock
    * for the statement so two concurrent MERGEs for the same key cannot both take the {@code WHEN
@@ -133,102 +255,85 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
    * second session blocks at the read rather than deadlocking when both try to convert to an insert
    * lock.
    *
-   * <p>TODO: for generated PK column, populate onConditionColumnNameValues with old values.
+   * <p>TODO: for generated PK column, populate onConditionColumns with old values.
    *
    * @param tableName The target SQL Server table name.
-   * @param allColumnNameValues Map of all non-generated column names to their SQL values.
-   * @param onConditionColumnNameValues Map of column names to SQL values used in the MERGE ON
-   *     clause. When the primary key is a generated column, this contains all non-generated columns
-   *     so the database evaluates the generated key; otherwise it contains the primary key columns.
+   * @param allColumnBindings Bindings of all non-generated columns, in order.
+   * @param onConditionColumns Columns compared in the MERGE ON clause. When the primary key is a
+   *     generated column, these are all non-generated columns so the database evaluates the
+   *     generated key; otherwise they are the primary key columns. Each must be a key of {@code
+   *     allColumnBindings}.
    * @param primaryKeyColumns Set of actual primary key column names defined on the source table,
    *     used to exclude primary key columns from the WHEN MATCHED THEN UPDATE SET clause.
    */
   @VisibleForTesting
   static DMLGeneratorResponse getUpsertStatement(
       String tableName,
-      Map<String, String> allColumnNameValues,
-      Map<String, String> onConditionColumnNameValues,
+      Map<String, ColumnBinding> allColumnBindings,
+      Set<String> onConditionColumns,
       Set<String> primaryKeyColumns) {
-
-    StringBuilder updateValues = new StringBuilder();
-    StringBuilder insertColumns = new StringBuilder();
-    StringBuilder insertValues = new StringBuilder();
-    StringBuilder onCondition = new StringBuilder();
-
-    int pkIndex = 0;
-    for (Map.Entry<String, String> entry : onConditionColumnNameValues.entrySet()) {
-      if (pkIndex > 0) {
-        onCondition.append(" AND ");
-      }
-      // ON Condition: target.[col_name] = col_value or target.[col_name] IS NULL
-      if (entry.getValue() == null) {
-        onCondition.append("target.").append(quoteIdentifier(entry.getKey())).append(" IS NULL");
-      } else {
-        onCondition
-            .append("target.")
-            .append(quoteIdentifier(entry.getKey()))
-            .append(" = ")
-            .append(entry.getValue());
-      }
-      pkIndex++;
+    if (allColumnBindings.isEmpty()) {
+      throw new InvalidDMLGenerationException(
+          String.format("No columns to write for table %s", tableName));
     }
+    List<String> sourceColumns = new ArrayList<>();
+    List<String> insertColumns = new ArrayList<>();
+    List<String> insertValues = new ArrayList<>();
+    List<String> updates = new ArrayList<>();
+    List<Object> params = new ArrayList<>();
 
-    for (Map.Entry<String, String> entry : allColumnNameValues.entrySet()) {
+    for (Map.Entry<String, ColumnBinding> entry : allColumnBindings.entrySet()) {
       String colName = entry.getKey();
-      String colValue = entry.getValue();
-      String sqlValue = (colValue == null) ? "NULL" : colValue;
-
-      if (!insertColumns.isEmpty()) {
-        insertColumns.append(", ");
-        insertValues.append(", ");
-      }
-      // [col_name]
-      insertColumns.append(quoteIdentifier(colName));
-      insertValues.append(sqlValue);
-
+      String quotedColumn = quoteIdentifier(colName);
+      ColumnBinding binding = entry.getValue();
+      // ? AS [col_name]
+      sourceColumns.add(binding.getPlaceholderSql() + " AS " + quotedColumn);
+      params.addAll(binding.getParams());
+      insertColumns.add(quotedColumn);
+      insertValues.add("source." + quotedColumn);
       if (!primaryKeyColumns.contains(colName)) {
-        if (!updateValues.isEmpty()) {
-          updateValues.append(", ");
-        }
-        // target.[col_name] = col_value
-        updateValues
-            .append("target.")
-            .append(quoteIdentifier(colName))
-            .append(" = ")
-            .append(sqlValue);
+        // target.[col_name] = source.[col_name]
+        updates.add("target." + quotedColumn + " = source." + quotedColumn);
       }
     }
 
-    // MERGE INTO TargetTable WITH (HOLDLOCK, UPDLOCK) AS target
-    // USING (SELECT 1 AS dummy) AS source
-    //    ON target.Id = 1
+    List<String> onConditions = new ArrayList<>();
+    for (String colName : onConditionColumns) {
+      String quotedColumn = quoteIdentifier(colName);
+      ColumnBinding binding = allColumnBindings.get(colName);
+      if (binding == null || isNullBinding(binding)) {
+        // "col = NULL" never matches. The ON columns include all non-primary-key columns (which
+        // can be NULL) when the primary key contains a generated column.
+        onConditions.add("target." + quotedColumn + " IS NULL");
+      } else {
+        onConditions.add("target." + quotedColumn + " = source." + quotedColumn);
+      }
+    }
+
+    // MERGE INTO [TargetTable] WITH (HOLDLOCK, UPDLOCK) AS target
+    // USING (SELECT ? AS [Id], ? AS [Name], ? AS [Age]) AS source
+    //    ON (target.[Id] = source.[Id])
     // WHEN MATCHED THEN
-    //    UPDATE SET
-    //        target.Name = source.Name,
-    //        target.Age = source.Age
+    //    UPDATE SET target.[Name] = source.[Name], target.[Age] = source.[Age]
     // WHEN NOT MATCHED THEN
-    //    INSERT (Id, Name, Age)
-    //    VALUES (source.Id, source.Name, source.Age);
-    String returnVal =
-        "MERGE INTO "
-            + quoteIdentifier(tableName)
-            + " WITH (HOLDLOCK, UPDLOCK) AS target "
-            + "USING (SELECT 1 AS dummy) AS source "
-            + "ON ("
-            + onCondition
-            + ") ";
-
-    if (!updateValues.isEmpty()) {
-      returnVal += "WHEN MATCHED THEN UPDATE SET " + updateValues + " ";
+    //    INSERT ([Id], [Name], [Age]) VALUES (source.[Id], source.[Name], source.[Age]);
+    StringBuilder sql =
+        new StringBuilder("MERGE INTO ")
+            .append(quoteIdentifier(tableName))
+            .append(" WITH (HOLDLOCK, UPDLOCK) AS target USING (SELECT ")
+            .append(String.join(", ", sourceColumns))
+            .append(") AS source ON (")
+            .append(String.join(" AND ", onConditions))
+            .append(") ");
+    if (!updates.isEmpty()) {
+      sql.append("WHEN MATCHED THEN UPDATE SET ").append(String.join(", ", updates)).append(" ");
     }
-    if (!insertColumns.isEmpty()) {
-      returnVal +=
-          "WHEN NOT MATCHED THEN INSERT (" + insertColumns + ") VALUES (" + insertValues + ");";
-    } else {
-      returnVal += "WHEN NOT MATCHED THEN INSERT DEFAULT VALUES;";
-    }
-
-    return new DMLGeneratorResponse(returnVal);
+    sql.append("WHEN NOT MATCHED THEN INSERT (")
+        .append(String.join(", ", insertColumns))
+        .append(") VALUES (")
+        .append(String.join(", ", insertValues))
+        .append(");");
+    return newResponse(tableName, sql.toString(), params);
   }
 
   @VisibleForTesting
@@ -239,39 +344,56 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
     return "[" + identifier.replace("]", "]]") + "]";
   }
 
+  /** Builds {@code DELETE FROM [t] WHERE [pk1] = ? AND ...} ({@code IS NULL} for NULL values). */
   @VisibleForTesting
   static DMLGeneratorResponse getDeleteStatement(
-      String tableName, Map<String, String> pkColumnNameValues) {
-    StringBuilder deleteValues = new StringBuilder();
-
-    int index = 0;
-    for (Map.Entry<String, String> entry : pkColumnNameValues.entrySet()) {
-      if (index > 0) {
-        deleteValues.append(" AND ");
-      }
-      String colName = entry.getKey();
-      String colValue = entry.getValue();
-
-      // [col_name] = col_value or [col_name] IS NULL
-      if (colValue == null) {
-        deleteValues.append(" ").append(quoteIdentifier(colName)).append(" IS NULL");
+      String tableName, Map<String, ColumnBinding> pkColumnBindings) {
+    List<String> conditions = new ArrayList<>();
+    List<Object> params = new ArrayList<>();
+    for (Map.Entry<String, ColumnBinding> entry : pkColumnBindings.entrySet()) {
+      ColumnBinding binding = entry.getValue();
+      if (isNullBinding(binding)) {
+        // [col_name] IS NULL
+        conditions.add(quoteIdentifier(entry.getKey()) + " IS NULL");
       } else {
-        deleteValues.append(" ").append(quoteIdentifier(colName)).append(" = ").append(colValue);
+        // [col_name] = ?
+        conditions.add(quoteIdentifier(entry.getKey()) + " = " + binding.getPlaceholderSql());
+        params.addAll(binding.getParams());
       }
-      index++;
     }
-    String returnVal = "DELETE FROM " + quoteIdentifier(tableName) + " WHERE " + deleteValues;
+    String sql =
+        "DELETE FROM " + quoteIdentifier(tableName) + " WHERE " + String.join(" AND ", conditions);
+    return newResponse(tableName, sql, params);
+  }
 
-    return new DMLGeneratorResponse(returnVal);
+  /** Returns true for a plain {@code ?} binding of a {@code NULL} value. */
+  private static boolean isNullBinding(ColumnBinding binding) {
+    return ColumnBinding.PLACEHOLDER.equals(binding.getPlaceholderSql())
+        && binding.getParams().size() == 1
+        && binding.getParams().get(0).isNull();
+  }
+
+  private static DMLGeneratorResponse newResponse(
+      String tableName, String sql, List<Object> params) {
+    if (params.size() > MAX_PARAMETERS) {
+      throw new InvalidDMLGenerationException(
+          String.format(
+              "Cannot write to table %s: the statement needs %d parameters, more than the %d that"
+                  + " SQL Server accepts in one statement.",
+              tableName, params.size(), MAX_PARAMETERS));
+    }
+    DMLGeneratorResponse response = new DMLGeneratorResponse(sql);
+    response.setPreparedStatementParameters(params);
+    return response;
   }
 
   private static DMLGeneratorResponse generateUpsertStatement(
       Table spannerTable,
       SourceTable sourceTable,
       DMLGeneratorRequest dmlGeneratorRequest,
-      Map<String, String> pkcolumnNameValues) {
-    Map<String, String> columnNameValues =
-        DMLGeneratorUtils.getColumnValues(
+      Map<String, ColumnBinding> pkColumnBindings) {
+    Map<String, ColumnBinding> columnBindings =
+        DMLGeneratorUtils.getColumnBindings(
             dmlGeneratorRequest.getSchemaMapper(),
             spannerTable,
             sourceTable,
@@ -279,161 +401,268 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
             dmlGeneratorRequest.getKeyValuesJson(),
             dmlGeneratorRequest.getSourceDbTimezoneOffset(),
             dmlGeneratorRequest.getCustomTransformationResponse(),
-            SQLServerDMLGenerator::getMappedColumnValue,
-            new ArrayList<>());
-    Map<String, String> allColumnNameValues = new LinkedHashMap<>();
-    allColumnNameValues.putAll(pkcolumnNameValues);
-    allColumnNameValues.putAll(columnNameValues);
+            COLUMN_BINDING_MAPPER,
+            SQLServerDMLGenerator::getCustomValueBinding);
+    Map<String, ColumnBinding> allColumnBindings = new LinkedHashMap<>();
+    allColumnBindings.putAll(pkColumnBindings);
+    allColumnBindings.putAll(columnBindings);
     return getUpsertStatement(
         sourceTable.name(),
-        allColumnNameValues,
-        pkcolumnNameValues,
+        allColumnBindings,
+        pkColumnBindings.keySet(),
         new HashSet<>(sourceTable.primaryKeyColumns()));
   }
 
+  /**
+   * Maps a non-null Spanner column value to a {@link ColumnBinding} based on the Spanner column
+   * type and the SQL Server source column type.
+   */
   @VisibleForTesting
-  static String getMappedColumnValue(
+  static ColumnBinding getMappedColumnBinding(
       Column spannerColDef,
       SourceColumn sourceColDef,
       JSONObject valuesJson,
-      String sourceDbTimezoneOffset,
-      List<Object> preparedStatementParameters) {
-
-    String colInputValue = "";
+      String sourceDbTimezoneOffset) {
     Type colType = spannerColDef.type();
     String colName = spannerColDef.name();
-    if (colType.getCode().equals(Type.Code.FLOAT64)
-        || colType.getCode().equals(Type.Code.FLOAT32)
-        || colType.getCode().equals(Type.Code.PG_FLOAT4)
-        || colType.getCode().equals(Type.Code.PG_FLOAT8)
-        || colType.getCode().equals(Type.Code.PG_NUMERIC)) {
-      colInputValue = valuesJson.getBigDecimal(colName).toString();
-    } else if (colType.getCode().equals(Type.Code.BOOL)
-        || colType.getCode().equals(Type.Code.PG_BOOL)) {
-      // SQL Server bit: 1 for true, 0 for false
-      boolean b = valuesJson.getBoolean(colName);
-      colInputValue = b ? "1" : "0";
-    } else if (colType.getCode().equals(Type.Code.BYTES)
-        || colType.getCode().equals(Type.Code.PG_BYTEA)) {
-      colInputValue = convertBase64ToHex(valuesJson.getString(colName));
-    } else if (colType.getCode().equals(Type.Code.ARRAY)
-        || colType.getCode().equals(Type.Code.PG_ARRAY)) {
-      if (valuesJson.optJSONArray(colName) != null) {
-        colInputValue = valuesJson.getJSONArray(colName).toString();
-      } else {
-        colInputValue = valuesJson.getString(colName);
+    Type.Code code = colType.getCode();
+    String sourceType = DMLGeneratorUtils.normalizeSourceType(sourceColDef.type());
+
+    // Spanner BYTES values are Base64 encoded in the change stream.
+    if (code.equals(Type.Code.BYTES) || code.equals(Type.Code.PG_BYTEA)) {
+      byte[] bytes = Base64.getDecoder().decode(valuesJson.getString(colName));
+      return getBytesBinding(sourceType, bytes);
+    }
+    String value = getSpannerValueText(colType, valuesJson, colName);
+    return getTextBinding(sourceType, value, code, sourceDbTimezoneOffset);
+  }
+
+  /**
+   * Binding of a Spanner {@code BYTES} value for a column of SQL Server type {@code sourceType}.
+   */
+  private static ColumnBinding getBytesBinding(String sourceType, byte[] bytes) {
+    PreparedStatementValue value = PreparedStatementValue.ofBytes(bytes);
+    if (NATIONAL_TEXT_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(NVARCHAR_FROM_BYTES, ImmutableList.of(value));
+    }
+    if (TEXT_TYPES.contains(sourceType) || DATETIME_TYPES.containsKey(sourceType)) {
+      return ColumnBinding.of(VARCHAR_FROM_BYTES, ImmutableList.of(value));
+    }
+    if (UNIQUEIDENTIFIER_TYPE.equals(sourceType)) {
+      return ColumnBinding.of(UNIQUEIDENTIFIER_FROM_BYTES, ImmutableList.of(value));
+    }
+    if (BIT_TYPE.equals(sourceType)) {
+      // The previous literal (0x...) was neither "true" nor "1", which was written as 0.
+      return ColumnBinding.of(PreparedStatementValue.ofBoolean(false));
+    }
+    // Binary, numeric and unknown types received the 0x... literal unquoted.
+    return ColumnBinding.of(value);
+  }
+
+  /**
+   * Binding of the text of a non-BYTES Spanner value for a column of SQL Server type {@code
+   * sourceType}.
+   */
+  private static ColumnBinding getTextBinding(
+      String sourceType, String value, Type.Code code, String sourceDbTimezoneOffset) {
+    String cleaned = DMLGeneratorUtils.removeNullBytes(value);
+    if (NATIONAL_TEXT_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.ofNString(cleaned));
+    }
+    if (TEXT_TYPES.contains(sourceType) || UNIQUEIDENTIFIER_TYPE.equals(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.ofString(cleaned));
+    }
+    if (DATETIME_TYPES.containsKey(sourceType)) {
+      if (sourceDbTimezoneOffset != null
+          && !sourceDbTimezoneOffset.isEmpty()
+          && (code.equals(Type.Code.TIMESTAMP) || code.equals(Type.Code.PG_TIMESTAMPTZ))) {
+        // Converts the UTC timestamp to the source database timezone.
+        return ColumnBinding.of(
+            "CAST(SWITCHOFFSET(?, ?) AS " + DATETIME_TYPES.get(sourceType) + ")",
+            ImmutableList.of(
+                PreparedStatementValue.ofString(cleaned),
+                PreparedStatementValue.ofString(sourceDbTimezoneOffset)));
       }
-    } else {
-      colInputValue = valuesJson.getString(colName);
+      return ColumnBinding.of(PreparedStatementValue.ofString(cleaned));
     }
-    return getColumnValueByType(
-        sourceColDef.type(), colInputValue, sourceDbTimezoneOffset, colType.toString());
+    if (BINARY_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.ofBytes(parseHex(cleaned, "")));
+    }
+    if (BIT_TYPE.equals(sourceType)) {
+      // SQL Server bit: 1 for "true" (or "1", the text of a Spanner BOOL true), 0 otherwise.
+      return ColumnBinding.of(
+          PreparedStatementValue.ofBoolean("true".equalsIgnoreCase(value) || "1".equals(value)));
+    }
+    return ColumnBinding.of(toNumericValue(value));
   }
 
+  /**
+   * Text of a non-BYTES Spanner change stream value: floating point and {@code PG_NUMERIC} values
+   * in decimal notation, booleans as {@code 1} / {@code 0}, arrays as their JSON text and
+   * everything else as the JSON string.
+   */
+  private static String getSpannerValueText(Type colType, JSONObject valuesJson, String colName) {
+    Type.Code code = colType.getCode();
+    if (code.equals(Type.Code.FLOAT64)
+        || code.equals(Type.Code.FLOAT32)
+        || code.equals(Type.Code.PG_FLOAT4)
+        || code.equals(Type.Code.PG_FLOAT8)
+        || code.equals(Type.Code.PG_NUMERIC)) {
+      checkFinite(valuesJson, colName);
+      return valuesJson.getBigDecimal(colName).toString();
+    }
+    if (code.equals(Type.Code.BOOL) || code.equals(Type.Code.PG_BOOL)) {
+      return valuesJson.getBoolean(colName) ? "1" : "0";
+    }
+    if (code.equals(Type.Code.ARRAY) || code.equals(Type.Code.PG_ARRAY)) {
+      if (valuesJson.optJSONArray(colName) != null) {
+        return valuesJson.getJSONArray(colName).toString();
+      }
+    }
+    return valuesJson.getString(colName);
+  }
+
+  /**
+   * Binding of a {@code NULL} value: {@code varbinary} for binary columns, {@code nvarchar} for
+   * national character columns and {@code varchar} for all other columns.
+   */
   @VisibleForTesting
-  protected static String convertBase64ToHex(String base64EncodedString) {
-    String rawHex = DMLGeneratorUtils.convertBase64ToRawHex(base64EncodedString);
-    return rawHex == null ? null : "0x" + rawHex;
+  static ColumnBinding getNullColumnBinding(SourceColumn sourceColDef) {
+    String sourceType = DMLGeneratorUtils.normalizeSourceType(sourceColDef.type());
+    if (BINARY_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.VARBINARY));
+    }
+    if (NATIONAL_TEXT_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.ofNString(null));
+    }
+    return ColumnBinding.of(PreparedStatementValue.nullValue(Types.VARCHAR));
   }
 
+  /**
+   * Maps a custom transformation value of a source column to a {@link ColumnBinding}. The value is
+   * written as returned: bound to a plain {@code ?} with the setter of its Java type, without any
+   * conversion. Strings for national character columns are sent as Unicode.
+   *
+   * <p>SQL Server does not convert a string parameter to a binary column, so a {@code String} for a
+   * {@code binary} / {@code varbinary} / {@code image} column is read as hexadecimal text (with or
+   * without a {@code 0x} prefix), like a Spanner {@code STRING} value written to such a column and
+   * like the {@code 0x...} literal such a custom transformation returned before values were bound.
+   * A {@code byte[]} is written as is.
+   */
   @VisibleForTesting
-  static String getColumnValueByType(
-      String columnType, String colValue, String sourceDbTimezoneOffset, String spannerColType) {
-    String response = "";
-    switch (columnType.toLowerCase()) {
-      case "nvarchar":
-      case "nchar":
-      case "ntext":
-        response = getQuotedEscapedString(colValue, spannerColType, true);
-        break;
-      case "varchar":
-      case "char":
-      case "text":
-      case "sysname":
-      case "xml":
-      case "json":
-      case "vector":
-      case "date":
-      case "time":
-        response = getQuotedEscapedString(colValue, spannerColType, false);
-        break;
-      case "datetimeoffset":
-      case "datetime2":
-      case "datetime":
-      case "smalldatetime":
-        if (sourceDbTimezoneOffset != null
-            && !sourceDbTimezoneOffset.isEmpty()
-            && ("TIMESTAMP".equals(spannerColType) || "PG_TIMESTAMPTZ".equals(spannerColType))) {
-          if (colValue == null || "null".equalsIgnoreCase(colValue)) {
-            response = "NULL";
-          } else {
-            response =
-                "CAST(SWITCHOFFSET("
-                    + getQuotedEscapedString(colValue, spannerColType)
-                    + ", '"
-                    + sourceDbTimezoneOffset
-                    + "') AS "
-                    + columnType.toUpperCase()
-                    + ")";
-          }
-        } else {
-          response = getQuotedEscapedString(colValue, spannerColType);
-        }
-        break;
-      case "uniqueidentifier":
-        if ("BYTES".equals(spannerColType) || "PG_BYTEA".equals(spannerColType)) {
-          if (colValue == null || "null".equalsIgnoreCase(colValue)) {
-            response = "NULL";
-          } else {
-            response = "CAST(" + colValue + " AS UNIQUEIDENTIFIER)";
-          }
-        } else {
-          response = getQuotedEscapedString(colValue, spannerColType);
-        }
-        break;
-      case "binary":
-      case "varbinary":
-      case "image":
-        if (colValue == null || "null".equalsIgnoreCase(colValue)) {
-          response = "NULL";
-        } else if (!colValue.startsWith("0x") && !colValue.startsWith("0X")) {
-          response = "0x" + colValue;
-        } else {
-          response = colValue;
-        }
-        break;
-      case "bit":
-        if (colValue == null || "null".equalsIgnoreCase(colValue)) {
-          response = "NULL";
-        } else {
-          response = "true".equalsIgnoreCase(colValue) || "1".equals(colValue) ? "1" : "0";
-        }
-        break;
-      default:
-        response = colValue;
+  static ColumnBinding getCustomValueBinding(
+      SourceColumn sourceColDef, @Nullable Object customValue) {
+    if (customValue == null || JSONObject.NULL.equals(customValue)) {
+      return getNullColumnBinding(sourceColDef);
     }
-    return response;
+    String sourceType = DMLGeneratorUtils.normalizeSourceType(sourceColDef.type());
+    if (customValue instanceof String && NATIONAL_TEXT_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.ofNString((String) customValue));
+    }
+    if (customValue instanceof String && BINARY_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(
+          PreparedStatementValue.ofBytes(
+              parseHex(
+                  (String) customValue,
+                  " (a custom transformation returns byte[] or hexadecimal text for column "
+                      + sourceColDef.name()
+                      + ")")));
+    }
+    return ColumnBinding.of(PreparedStatementValue.fromObject(customValue));
   }
 
-  private static String escapeString(String input) {
-    return StringUtils.replace(DMLGeneratorUtils.removeNullBytes(input), "'", "''");
+  /**
+   * Binds the text written to a numeric (or unknown type) column the way SQL Server evaluated the
+   * unquoted literal previously generated for it: integers that fit a {@code bigint} as {@link
+   * Long}, other numbers that fit a {@code decimal} as {@link BigDecimal}, larger / smaller
+   * magnitudes as {@link Double}. Any other text is bound as a string (it is never interpreted as
+   * SQL), which SQL Server converts to the column type. Blank text is rejected: SQL Server would
+   * silently convert it to {@code 0}.
+   */
+  @VisibleForTesting
+  static PreparedStatementValue toNumericValue(String value) {
+    String trimmed = value.trim();
+    if (trimmed.isEmpty()) {
+      throw new InvalidDMLGenerationException(
+          "Cannot write blank text to a numeric column: it is not a number");
+    }
+    boolean isInteger = INTEGER_LITERAL.matcher(trimmed).matches();
+    if (isInteger) {
+      try {
+        return PreparedStatementValue.ofLong(Long.parseLong(trimmed));
+      } catch (NumberFormatException e) {
+        // Larger than a bigint, handled as a decimal below.
+      }
+    }
+    if (isInteger
+        || DECIMAL_LITERAL.matcher(trimmed).matches()
+        || SCIENTIFIC_LITERAL.matcher(trimmed).matches()) {
+      BigDecimal decimal = toSqlServerDecimal(trimmed);
+      if (decimal != null) {
+        return PreparedStatementValue.ofBigDecimal(decimal);
+      }
+      double d = Double.parseDouble(trimmed);
+      if (Double.isFinite(d)) {
+        return PreparedStatementValue.ofDouble(d);
+      }
+    }
+    return PreparedStatementValue.ofString(DMLGeneratorUtils.removeNullBytes(value));
   }
 
-  private static String getQuotedEscapedString(String input, String spannerColType) {
-    return getQuotedEscapedString(input, spannerColType, false);
+  /**
+   * Returns {@code value} as a {@link BigDecimal} that a SQL Server {@code decimal} can hold
+   * exactly (at most 38 digits, non-negative scale), or {@code null} if it cannot.
+   */
+  @Nullable
+  private static BigDecimal toSqlServerDecimal(String value) {
+    BigDecimal decimal;
+    try {
+      decimal = new BigDecimal(value);
+    } catch (NumberFormatException e) {
+      return null; // Exponent outside the int range.
+    }
+    long scale = decimal.scale();
+    long digits = Math.max(decimal.precision() - scale, 0L) + Math.max(scale, 0L);
+    if (digits > MAX_DECIMAL_DIGITS || scale > MAX_DECIMAL_DIGITS) {
+      return null;
+    }
+    return scale < 0 ? decimal.setScale(0) : decimal;
   }
 
-  private static String getQuotedEscapedString(
-      String input, String spannerColType, boolean isNational) {
-    if (input == null || "null".equalsIgnoreCase(input)) {
-      return "NULL";
+  /**
+   * Decodes the hex text of a binary value, with or without a {@code 0x} prefix. Like a SQL Server
+   * binary constant, an odd number of digits is read with a leading zero ({@code ABC} is {@code
+   * 0x0ABC}). {@code hint} is appended to the error message.
+   */
+  private static byte[] parseHex(String value, String hint) {
+    String hex = value.startsWith("0x") || value.startsWith("0X") ? value.substring(2) : value;
+    if (hex.length() % 2 != 0) {
+      hex = "0" + hex;
     }
-    if ("BYTES".equals(spannerColType) || "PG_BYTEA".equals(spannerColType)) {
-      return isNational
-          ? "CAST(CAST(" + input + " AS VARCHAR(MAX)) AS NVARCHAR(MAX))"
-          : "CAST(" + input + " AS VARCHAR(MAX))";
+    try {
+      return HexFormat.of().parseHex(hex);
+    } catch (IllegalArgumentException e) {
+      throw new InvalidDMLGenerationException(
+          String.format(
+              "Cannot write '%s' to a binary column: it is not hexadecimal text%s",
+              StringUtils.abbreviate(value, 64), hint),
+          e);
     }
-    String cleanedString = escapeString(input);
-    return (isNational ? "N'" : "'") + cleanedString + "'";
+  }
+
+  /**
+   * SQL Server floating point and decimal types cannot store {@code NaN} or {@code Infinity}, so
+   * such values are rejected with a (permanent) {@link InvalidDMLGenerationException} instead of
+   * failing while parsing the value.
+   */
+  private static void checkFinite(JSONObject valuesJson, String colName) {
+    String nonFiniteText = DMLGeneratorUtils.getNonFiniteText(valuesJson, colName);
+    if (nonFiniteText != null) {
+      throw new InvalidDMLGenerationException(
+          String.format(
+              "Cannot write %s to column %s: SQL Server numeric types do not support NaN or"
+                  + " Infinity.",
+              nonFiniteText, colName));
+    }
   }
 }

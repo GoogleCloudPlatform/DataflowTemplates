@@ -16,8 +16,7 @@
 package com.google.cloud.teleport.v2.templates.source.sqlserver;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -34,14 +33,21 @@ import com.google.cloud.teleport.v2.spanner.sourceddl.SourceDatabaseType;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceSchema;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
 import com.google.cloud.teleport.v2.spanner.type.Type;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.ColumnBinding;
+import com.google.cloud.teleport.v2.templates.dbutils.dml.PreparedStatementValue;
 import com.google.cloud.teleport.v2.templates.exceptions.InvalidDMLGenerationException;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorRequest;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import com.google.cloud.teleport.v2.templates.utils.SchemaUtils;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
@@ -53,160 +59,233 @@ import org.junit.runners.JUnit4;
 @RunWith(JUnit4.class)
 public final class SQLServerDMLGeneratorTest {
 
-  @Test
-  public void testUpsertBasicTable() {
-    String sessionFile = "src/test/resources/allMatchSession.json";
+  private static final String ALL_MATCH_SESSION = "src/test/resources/allMatchSession.json";
+
+  private static final PreparedStatementValue VARCHAR_NULL =
+      PreparedStatementValue.nullValue(Types.VARCHAR);
+
+  private static DMLGeneratorResponse generate(
+      String sessionFile,
+      String modType,
+      String tableName,
+      JSONObject newValuesJson,
+      JSONObject keyValuesJson,
+      Map<String, Object> customResponse) {
     Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(sessionFile);
     SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
     ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
-
-    String tableName = "Singers";
-    String newValuesString = "{\"FirstName\":\"John\",\"LastName\":\"Doe\"}";
-    JSONObject newValuesJson = new JSONObject(newValuesString);
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\"}");
-    String modType = "INSERT";
-
-    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
-    DMLGeneratorResponse response =
-        generator.getDMLStatement(
+    return new SQLServerDMLGenerator()
+        .getDMLStatement(
             new DMLGeneratorRequest.Builder(
                     modType, tableName, newValuesJson, keyValuesJson, "+00:00")
                 .setSchemaMapper(schemaMapper)
                 .setDdl(ddl)
                 .setSourceSchema(sourceSchema)
+                .setCustomTransformationResponse(customResponse)
                 .build());
+  }
 
-    String sql = response.getDmlStatement();
-    assertNotNull(sql);
-    assertTrue(sql.contains("MERGE INTO [Singers] WITH (HOLDLOCK, UPDLOCK) AS target"));
-    assertTrue(sql.contains("ON (target.[SingerId] = 999)"));
-    assertTrue(sql.contains("WHEN MATCHED THEN UPDATE SET"));
-    assertTrue(sql.contains("target.[FirstName] = 'John'"));
-    assertTrue(sql.contains("target.[LastName] = 'Doe'"));
-    assertTrue(sql.contains("WHEN NOT MATCHED THEN INSERT ("));
-    assertTrue(sql.contains("[SingerId]"));
-    assertTrue(sql.contains("[FirstName]"));
-    assertTrue(sql.contains("[LastName]"));
-    assertTrue(sql.contains("VALUES ("));
+  private static SourceColumn sourceColumn(String name, String type) {
+    return SourceColumn.builder(SourceDatabaseType.SQLSERVER).name(name).type(type).build();
+  }
+
+  private static ColumnBinding binding(PreparedStatementValue value) {
+    return ColumnBinding.of(value);
+  }
+
+  @Test
+  public void testUpsertBasicTable() {
+    DMLGeneratorResponse response =
+        generate(
+            ALL_MATCH_SESSION,
+            "INSERT",
+            "Singers",
+            new JSONObject("{\"FirstName\":\"John\",\"LastName\":\"Doe\"}"),
+            new JSONObject("{\"SingerId\":\"999\"}"),
+            null);
+
+    assertEquals(
+        "MERGE INTO [Singers] WITH (HOLDLOCK, UPDLOCK) AS target USING (SELECT ? AS [SingerId],"
+            + " ? AS [FirstName], ? AS [LastName]) AS source ON (target.[SingerId] ="
+            + " source.[SingerId]) WHEN MATCHED THEN UPDATE SET target.[FirstName] ="
+            + " source.[FirstName], target.[LastName] = source.[LastName] WHEN NOT MATCHED THEN"
+            + " INSERT ([SingerId], [FirstName], [LastName]) VALUES (source.[SingerId],"
+            + " source.[FirstName], source.[LastName]);",
+        response.getDmlStatement());
+    // Each value is bound once.
+    assertEquals(
+        List.of(
+            PreparedStatementValue.ofLong(999L),
+            PreparedStatementValue.ofString("John"),
+            PreparedStatementValue.ofString("Doe")),
+        response.getPreparedStatementParameters());
   }
 
   @Test
   public void testDeleteBasicTable() {
-    String sessionFile = "src/test/resources/allMatchSession.json";
-    Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(sessionFile);
-    SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
-    ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
-
-    String tableName = "Singers";
-    JSONObject newValuesJson = new JSONObject("{}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\"}");
-    String modType = "DELETE";
-
-    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
     DMLGeneratorResponse response =
-        generator.getDMLStatement(
-            new DMLGeneratorRequest.Builder(
-                    modType, tableName, newValuesJson, keyValuesJson, "+00:00")
-                .setSchemaMapper(schemaMapper)
-                .setDdl(ddl)
-                .setSourceSchema(sourceSchema)
-                .build());
+        generate(
+            ALL_MATCH_SESSION,
+            "DELETE",
+            "Singers",
+            new JSONObject("{}"),
+            new JSONObject("{\"SingerId\":\"999\"}"),
+            null);
 
-    String sql = response.getDmlStatement();
-    assertEquals("DELETE FROM [Singers] WHERE  [SingerId] = 999", sql);
+    assertEquals("DELETE FROM [Singers] WHERE [SingerId] = ?", response.getDmlStatement());
+    assertEquals(
+        List.of(PreparedStatementValue.ofLong(999L)), response.getPreparedStatementParameters());
   }
 
   @Test
   public void testDeleteMultiplePKColumns() {
-    String sessionFile = "src/test/resources/MultiColmPKSession.json";
-    Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(sessionFile);
-    SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
-    ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
-
-    String tableName = "Singers";
-    JSONObject newValuesJson = new JSONObject("{\"LastName\":null}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\",\"FirstName\":\"John\"}");
-    String modType = "DELETE";
-
-    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
     DMLGeneratorResponse response =
-        generator.getDMLStatement(
-            new DMLGeneratorRequest.Builder(
-                    modType, tableName, newValuesJson, keyValuesJson, "+00:00")
-                .setSchemaMapper(schemaMapper)
-                .setDdl(ddl)
-                .setSourceSchema(sourceSchema)
-                .build());
+        generate(
+            "src/test/resources/MultiColmPKSession.json",
+            "DELETE",
+            "Singers",
+            new JSONObject("{\"LastName\":null}"),
+            new JSONObject("{\"SingerId\":\"999\",\"FirstName\":\"John\"}"),
+            null);
+
+    assertEquals(
+        "DELETE FROM [Singers] WHERE [SingerId] = ? AND [FirstName] = ?",
+        response.getDmlStatement());
+    assertEquals(
+        List.of(PreparedStatementValue.ofLong(999L), PreparedStatementValue.ofString("John")),
+        response.getPreparedStatementParameters());
+  }
+
+  @Test
+  public void testValuesAreNeverPartOfTheSql() {
+    String injection = "x'); DROP TABLE [Singers]; --";
+    DMLGeneratorResponse response =
+        generate(
+            ALL_MATCH_SESSION,
+            "UPDATE",
+            "Singers",
+            new JSONObject().put("FirstName", injection).put("LastName", "O'Connor\0"),
+            new JSONObject("{\"SingerId\":\"1; DROP TABLE x\"}"),
+            null);
 
     String sql = response.getDmlStatement();
-    assertTrue(sql.startsWith("DELETE FROM [Singers] WHERE "));
-    assertTrue(sql.contains("[SingerId] = 999"));
-    assertTrue(sql.contains("[FirstName] = 'John'"));
-    assertTrue(sql.contains(" AND "));
+    assertFalse(sql.contains("DROP"));
+    assertFalse(sql.contains("Connor"));
+    assertEquals(
+        List.of(
+            PreparedStatementValue.ofString("1; DROP TABLE x"),
+            PreparedStatementValue.ofString(injection),
+            // NUL characters are removed, quotes are kept as data.
+            PreparedStatementValue.ofString("O'Connor")),
+        response.getPreparedStatementParameters());
   }
 
   @Test
-  public void testBitDataType() {
-    String valTrue = SQLServerDMLGenerator.getColumnValueByType("bit", "true", "+00:00", "BOOL");
-    String valFalse = SQLServerDMLGenerator.getColumnValueByType("bit", "false", "+00:00", "BOOL");
-    String valOne = SQLServerDMLGenerator.getColumnValueByType("bit", "1", "+00:00", "BOOL");
+  public void testCustomTransformationValuesAreBoundAsReturned() {
+    Map<String, Object> customResponse = new HashMap<>();
+    customResponse.put("FirstName", "'CustomJohn'");
+    customResponse.put("LastName", null);
+    customResponse.put("SingerId", 7L);
 
-    assertEquals("1", valTrue);
-    assertEquals("0", valFalse);
-    assertEquals("1", valOne);
-    assertEquals("NULL", SQLServerDMLGenerator.getColumnValueByType("bit", null, "+00:00", "BOOL"));
+    DMLGeneratorResponse response =
+        generate(
+            ALL_MATCH_SESSION,
+            "UPDATE",
+            "Singers",
+            new JSONObject("{\"FirstName\":\"John\",\"LastName\":\"Doe\"}"),
+            new JSONObject("{\"SingerId\":\"999\"}"),
+            customResponse);
+
+    assertFalse(response.getDmlStatement().contains("CustomJohn"));
     assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("bit", "null", "+00:00", "BOOL"));
-    assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("bit", "NULL", "+00:00", "BOOL"));
+        List.of(
+            PreparedStatementValue.ofLong(7L),
+            // Quotes returned by the custom transformation are data, not SQL.
+            PreparedStatementValue.ofString("'CustomJohn'"),
+            VARCHAR_NULL),
+        response.getPreparedStatementParameters());
   }
 
   @Test
-  public void testBinaryDataType() {
-    String hex = SQLServerDMLGenerator.convertBase64ToHex("SGVsbG8=");
-    assertEquals("0x48656c6c6f", hex);
+  public void testCustomValueBinding() {
+    SourceColumn nvarcharCol = sourceColumn("c", "nvarchar");
+    SourceColumn varcharCol = sourceColumn("c", "varchar");
+    SourceColumn varbinaryCol = sourceColumn("c", "varbinary");
+    SourceColumn bitCol = sourceColumn("c", "bit");
 
-    String emptyHex = SQLServerDMLGenerator.convertBase64ToHex("");
-    assertEquals("0x", emptyHex);
-
-    assertNull(SQLServerDMLGenerator.convertBase64ToHex(null));
-
-    String binaryVal =
-        SQLServerDMLGenerator.getColumnValueByType("varbinary", "0x48656c6c6f", "+00:00", "BYTES");
-    assertEquals("0x48656c6c6f", binaryVal);
+    assertEquals(
+        binding(PreparedStatementValue.ofNString("名前")),
+        SQLServerDMLGenerator.getCustomValueBinding(nvarcharCol, "名前"));
+    assertEquals(
+        binding(PreparedStatementValue.ofString("abc")),
+        SQLServerDMLGenerator.getCustomValueBinding(varcharCol, "abc"));
+    byte[] bytes = {1, 2, 3};
+    assertEquals(
+        binding(PreparedStatementValue.ofBytes(bytes)),
+        SQLServerDMLGenerator.getCustomValueBinding(varbinaryCol, bytes));
+    assertEquals(
+        binding(PreparedStatementValue.ofBoolean(true)),
+        SQLServerDMLGenerator.getCustomValueBinding(bitCol, true));
+    assertEquals(
+        binding(PreparedStatementValue.ofLong(5L)),
+        SQLServerDMLGenerator.getCustomValueBinding(varcharCol, 5));
+    // Nulls are typed by the column type.
+    assertEquals(
+        binding(PreparedStatementValue.nullValue(Types.VARBINARY)),
+        SQLServerDMLGenerator.getCustomValueBinding(varbinaryCol, null));
+    assertEquals(
+        binding(PreparedStatementValue.ofNString(null)),
+        SQLServerDMLGenerator.getCustomValueBinding(nvarcharCol, JSONObject.NULL));
+    assertEquals(binding(VARCHAR_NULL), SQLServerDMLGenerator.getCustomValueBinding(bitCol, null));
   }
 
   @Test
-  public void testStringEscaping() {
-    String escaped =
-        SQLServerDMLGenerator.getColumnValueByType("nvarchar", "O'Connor\0", "+00:00", "STRING");
-    assertEquals("N'O''Connor'", escaped);
-
-    String escapedVarchar =
-        SQLServerDMLGenerator.getColumnValueByType("varchar", "O'Connor\0", "+00:00", "STRING");
-    assertEquals("'O''Connor'", escapedVarchar);
-
-    String escapedNchar =
-        SQLServerDMLGenerator.getColumnValueByType("nchar", "test", "+00:00", "STRING");
-    assertEquals("N'test'", escapedNchar);
-
-    String escapedNtext =
-        SQLServerDMLGenerator.getColumnValueByType("ntext", "text", "+00:00", "STRING");
-    assertEquals("N'text'", escapedNtext);
-
-    String pathWithBackslashes =
-        SQLServerDMLGenerator.getColumnValueByType(
-            "varchar", "C:\\Program Files\\App", "+00:00", "STRING");
-    assertEquals("'C:\\Program Files\\App'", pathWithBackslashes);
-
+  public void testCustomStringForBinaryColumnIsHexText() {
+    byte[] expected = {(byte) 0xAB, (byte) 0xCD};
+    for (String type : List.of("binary", "varbinary", "image")) {
+      for (String hex : List.of("ABCD", "0xabcd", "0XABCD")) {
+        assertEquals(
+            binding(PreparedStatementValue.ofBytes(expected)),
+            SQLServerDMLGenerator.getCustomValueBinding(sourceColumn("c", type), hex));
+      }
+    }
     assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("varchar", null, "+00:00", "STRING"));
+        binding(PreparedStatementValue.ofBytes(new byte[0])),
+        SQLServerDMLGenerator.getCustomValueBinding(sourceColumn("c", "varbinary"), ""));
     assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("varchar", "null", "+00:00", "STRING"));
+        binding(PreparedStatementValue.ofBytes(new byte[] {(byte) 0x0A, (byte) 0xBC})),
+        SQLServerDMLGenerator.getCustomValueBinding(sourceColumn("c", "varbinary"), "0xABC"));
+    InvalidDMLGenerationException e =
+        assertThrows(
+            InvalidDMLGenerationException.class,
+            () ->
+                SQLServerDMLGenerator.getCustomValueBinding(
+                    sourceColumn("photo", "varbinary"), "not hex"));
+    assertTrue(e.getMessage().contains("returns byte[] or hexadecimal text for column photo"));
+    // Other column types keep the string.
     assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("date", null, "+00:00", "DATE"));
+        binding(PreparedStatementValue.ofString("ABCD")),
+        SQLServerDMLGenerator.getCustomValueBinding(sourceColumn("c", "varchar"), "ABCD"));
+  }
+
+  @Test
+  public void testNullColumnBinding() {
     assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("time", null, "+00:00", "TIME"));
+        binding(PreparedStatementValue.nullValue(Types.VARBINARY)),
+        SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", "binary")));
+    assertEquals(
+        binding(PreparedStatementValue.nullValue(Types.VARBINARY)),
+        SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", "IMAGE")));
+    assertEquals(
+        binding(PreparedStatementValue.ofNString(null)),
+        SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", "nchar")));
+    for (String type :
+        List.of("varchar", "int", "datetime2", "date", "float", "uniqueidentifier", "bit")) {
+      assertEquals(
+          type,
+          binding(VARCHAR_NULL),
+          SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", type)));
+    }
   }
 
   @Test
@@ -219,28 +298,70 @@ public final class SQLServerDMLGeneratorTest {
 
   @Test
   public void testUpsertStatementWithSpecialIdentifierCharacters() {
-    Map<String, String> allColValues = ImmutableMap.of("col]1", "'val1'", "col2", "'val2'");
-    Map<String, String> onCondition = ImmutableMap.of("col]1", "'val1'");
+    Map<String, ColumnBinding> allColumns = new LinkedHashMap<>();
+    allColumns.put("col]1", binding(PreparedStatementValue.ofString("val1")));
+    allColumns.put("col2", binding(PreparedStatementValue.ofString("val2")));
 
     DMLGeneratorResponse response =
         SQLServerDMLGenerator.getUpsertStatement(
-            "my]table", allColValues, onCondition, Set.of("col]1"));
+            "my]table", allColumns, Set.of("col]1"), Set.of("col]1"));
 
-    String sql = response.getDmlStatement();
-    assertTrue(sql.startsWith("MERGE INTO [my]]table] WITH (HOLDLOCK, UPDLOCK) AS target"));
-    assertTrue(sql.contains("target.[col]]1] = 'val1'"));
-    assertTrue(sql.contains("[col]]1]"));
-    assertTrue(sql.contains("target.[col2] = 'val2'"));
+    assertEquals(
+        "MERGE INTO [my]]table] WITH (HOLDLOCK, UPDLOCK) AS target USING (SELECT ? AS [col]]1], ?"
+            + " AS [col2]) AS source ON (target.[col]]1] = source.[col]]1]) WHEN MATCHED THEN"
+            + " UPDATE SET target.[col2] = source.[col2] WHEN NOT MATCHED THEN INSERT ([col]]1],"
+            + " [col2]) VALUES (source.[col]]1], source.[col2]);",
+        response.getDmlStatement());
+  }
+
+  @Test
+  public void testUpsertWithOnlyPrimaryKeyColumnsHasNoUpdate() {
+    Map<String, ColumnBinding> allColumns =
+        ImmutableMap.of("id", binding(PreparedStatementValue.ofLong(1L)));
+
+    String sql =
+        SQLServerDMLGenerator.getUpsertStatement("t", allColumns, Set.of("id"), Set.of("id"))
+            .getDmlStatement();
+
+    assertFalse(sql.contains("WHEN MATCHED"));
+    assertTrue(sql.endsWith("WHEN NOT MATCHED THEN INSERT ([id]) VALUES (source.[id]);"));
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () -> SQLServerDMLGenerator.getUpsertStatement("t", Map.of(), Set.of(), Set.of()));
   }
 
   @Test
   public void testDeleteStatementWithSpecialIdentifierCharacters() {
-    Map<String, String> pkValues = ImmutableMap.of("col]1", "'val1'");
+    DMLGeneratorResponse response =
+        SQLServerDMLGenerator.getDeleteStatement(
+            "my]table", ImmutableMap.of("col]1", binding(PreparedStatementValue.ofString("v"))));
 
-    DMLGeneratorResponse response = SQLServerDMLGenerator.getDeleteStatement("my]table", pkValues);
+    assertEquals("DELETE FROM [my]]table] WHERE [col]]1] = ?", response.getDmlStatement());
+    assertEquals(
+        List.of(PreparedStatementValue.ofString("v")), response.getPreparedStatementParameters());
+  }
 
-    String sql = response.getDmlStatement();
-    assertEquals("DELETE FROM [my]]table] WHERE  [col]]1] = 'val1'", sql);
+  @Test
+  public void testParameterLimit() {
+    Map<String, ColumnBinding> atLimit = new LinkedHashMap<>();
+    for (int i = 0; i < SQLServerDMLGenerator.MAX_PARAMETERS; i++) {
+      atLimit.put("c" + i, binding(PreparedStatementValue.ofLong((long) i)));
+    }
+    assertEquals(
+        SQLServerDMLGenerator.MAX_PARAMETERS,
+        SQLServerDMLGenerator.getUpsertStatement("t", atLimit, Set.of("c0"), Set.of("c0"))
+            .getPreparedStatementParameters()
+            .size());
+
+    Map<String, ColumnBinding> overLimit = new LinkedHashMap<>(atLimit);
+    overLimit.put("extra", binding(PreparedStatementValue.ofLong(0L)));
+    InvalidDMLGenerationException e =
+        assertThrows(
+            InvalidDMLGenerationException.class,
+            () ->
+                SQLServerDMLGenerator.getUpsertStatement(
+                    "t", overLimit, Set.of("c0"), Set.of("c0")));
+    assertTrue(e.getMessage().contains("2099 parameters"));
   }
 
   @Test
@@ -251,179 +372,386 @@ public final class SQLServerDMLGeneratorTest {
 
   @Test
   public void testMissingTableThrowsException() {
-    String sessionFile = "src/test/resources/allMatchSession.json";
-    Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(sessionFile);
-    SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
-    ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
-
-    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
     assertThrows(
         InvalidDMLGenerationException.class,
         () ->
-            generator.getDMLStatement(
-                new DMLGeneratorRequest.Builder(
-                        "INSERT",
-                        "NonExistentTable",
-                        new JSONObject("{}"),
-                        new JSONObject("{}"),
-                        "+00:00")
-                    .setSchemaMapper(schemaMapper)
-                    .setDdl(ddl)
-                    .setSourceSchema(sourceSchema)
-                    .build()));
+            generate(
+                ALL_MATCH_SESSION,
+                "INSERT",
+                "NonExistentTable",
+                new JSONObject("{}"),
+                new JSONObject("{}"),
+                null));
   }
 
   @Test
   public void testUnsupportedModTypeThrowsException() {
-    String sessionFile = "src/test/resources/allMatchSession.json";
-    Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(sessionFile);
-    SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
-    ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
-
-    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
     assertThrows(
         InvalidDMLGenerationException.class,
         () ->
-            generator.getDMLStatement(
-                new DMLGeneratorRequest.Builder(
-                        "DROP",
-                        "Singers",
-                        new JSONObject("{\"FirstName\":\"John\"}"),
-                        new JSONObject("{\"SingerId\":\"999\"}"),
-                        "+00:00")
-                    .setSchemaMapper(schemaMapper)
-                    .setDdl(ddl)
-                    .setSourceSchema(sourceSchema)
-                    .build()));
+            generate(
+                ALL_MATCH_SESSION,
+                "DROP",
+                "Singers",
+                new JSONObject("{\"FirstName\":\"John\"}"),
+                new JSONObject("{\"SingerId\":\"999\"}"),
+                null));
   }
 
   @Test
-  public void testCustomTransformationApplied() {
-    String sessionFile = "src/test/resources/allMatchSession.json";
-    Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(sessionFile);
-    SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
-    ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
-
-    String tableName = "Singers";
-    JSONObject newValuesJson = new JSONObject("{\"FirstName\":\"John\",\"LastName\":\"Doe\"}");
-    JSONObject keyValuesJson = new JSONObject("{\"SingerId\":\"999\"}");
-
-    Map<String, Object> customResponse = new HashMap<>();
-    customResponse.put("FirstName", "'CustomJohn'");
-
-    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
-    DMLGeneratorResponse response =
-        generator.getDMLStatement(
-            new DMLGeneratorRequest.Builder(
-                    "UPDATE", tableName, newValuesJson, keyValuesJson, "+00:00")
-                .setSchemaMapper(schemaMapper)
-                .setDdl(ddl)
-                .setSourceSchema(sourceSchema)
-                .setCustomTransformationResponse(customResponse)
-                .build());
-
-    String sql = response.getDmlStatement();
-    assertTrue(sql.contains("target.[FirstName] = 'CustomJohn'"));
-  }
-
-  @Test
-  public void testJsonDataType() {
-    String jsonVal = "{\"key\":\"value\",\"num\":123}";
-
-    // Test SQL Server json column with GSQL JSON and PG jsonb / string / varchar
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getColumnValueByType("json", jsonVal, "+00:00", "JSON"));
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getColumnValueByType("json", jsonVal, "+00:00", "PG_JSONB"));
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getColumnValueByType("json", jsonVal, "+00:00", "STRING"));
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getColumnValueByType("json", jsonVal, "+00:00", "PG_VARCHAR"));
-
-    // Test SQL Server varchar column with JSON / PG_JSONB
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getColumnValueByType("varchar", jsonVal, "+00:00", "JSON"));
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getColumnValueByType("varchar", jsonVal, "+00:00", "PG_JSONB"));
-
-    // Test getMappedColumnValue with JSON column
+  public void testTextColumnBindings() {
     Ddl ddl =
         Ddl.builder()
             .createTable("T")
+            .column("s")
+            .string()
+            .max()
+            .endColumn()
             .column("json_col")
             .type(Type.json())
             .endColumn()
             .column("pg_jsonb_col")
             .type(Type.pgJsonb())
             .endColumn()
-            .endTable()
-            .build();
-    Column gsqlJsonCol = ddl.table("T").column("json_col");
-    SourceColumn sourceJsonCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("json_col").type("json").build();
-    JSONObject valuesJson = new JSONObject();
-    valuesJson.put("json_col", jsonVal);
-    valuesJson.put("pg_jsonb_col", jsonVal);
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            gsqlJsonCol, sourceJsonCol, valuesJson, "+00:00", new ArrayList<>()));
-
-    // Test getMappedColumnValue with PG_JSONB column
-    Column pgJsonbCol = ddl.table("T").column("pg_jsonb_col");
-    assertEquals(
-        "'{\"key\":\"value\",\"num\":123}'",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            pgJsonbCol, sourceJsonCol, valuesJson, "+00:00", new ArrayList<>()));
-  }
-
-  @Test
-  public void testVectorDataType() {
-    String vectorVal = "[1.5,2.5,3.5]";
-
-    // Test SQL Server vector column with GSQL ARRAY and PG ARRAY
-    assertEquals(
-        "'[1.5,2.5,3.5]'",
-        SQLServerDMLGenerator.getColumnValueByType(
-            "vector", vectorVal, "+00:00", "ARRAY<FLOAT64>"));
-    assertEquals(
-        "'[1.5,2.5,3.5]'",
-        SQLServerDMLGenerator.getColumnValueByType("vector", vectorVal, "+00:00", "PG_ARRAY"));
-
-    // Test getMappedColumnValue with GSQL ARRAY column
-    Ddl ddl =
-        Ddl.builder()
-            .createTable("T")
             .column("vec_col")
             .type(Type.array(Type.float64()))
             .endColumn()
             .column("pg_vec_col")
             .type(Type.pgArray(Type.pgFloat8()))
             .endColumn()
+            .column("arr_col")
+            .type(Type.array(Type.string()))
+            .endColumn()
             .endTable()
             .build();
-    Column gsqlArrayCol = ddl.table("T").column("vec_col");
-    SourceColumn sourceVectorCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("vec_col").type("vector").build();
-    JSONObject valuesJson =
-        new JSONObject("{\"vec_col\":[1.5,2.5,3.5],\"pg_vec_col\":[1.5,2.5,3.5]}");
-    assertEquals(
-        "'[1.5,2.5,3.5]'",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            gsqlArrayCol, sourceVectorCol, valuesJson, "+00:00", new ArrayList<>()));
+    Table table = ddl.table("T");
+    String jsonVal = "{\"key\":\"value\",\"num\":123}";
+    JSONObject values =
+        new JSONObject()
+            .put("s", "Zürich 名前")
+            .put("json_col", jsonVal)
+            .put("pg_jsonb_col", jsonVal)
+            .put("vec_col", new org.json.JSONArray("[1.5,2.5,3.5]"))
+            .put("pg_vec_col", new org.json.JSONArray("[1.5,2.5,3.5]"))
+            .put("arr_col", "raw_str");
 
-    // Test getMappedColumnValue with PG ARRAY column
-    Column pgArrayCol = ddl.table("T").column("pg_vec_col");
+    // National character types are bound as national strings, the others as varchar strings.
+    for (String type : List.of("nvarchar", "nchar", "ntext", "NVARCHAR")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofNString("Zürich 名前")),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("s"), sourceColumn("s", type), values, "+00:00"));
+    }
+    for (String type :
+        List.of("varchar", "char", "text", "sysname", "xml", "date", "time", "uniqueidentifier")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofString("Zürich 名前")),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("s"), sourceColumn("s", type), values, "+00:00"));
+    }
+    // JSON and vector columns.
+    for (String col : List.of("json_col", "pg_jsonb_col")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofString(jsonVal)),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column(col), sourceColumn(col, "json"), values, "+00:00"));
+    }
+    for (String col : List.of("vec_col", "pg_vec_col")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofString("[1.5,2.5,3.5]")),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column(col), sourceColumn(col, "vector"), values, "+00:00"));
+    }
+    // A string array value that is not a JSON array is written as is.
     assertEquals(
-        "'[1.5,2.5,3.5]'",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            pgArrayCol, sourceVectorCol, valuesJson, "+00:00", new ArrayList<>()));
+        binding(PreparedStatementValue.ofString("raw_str")),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("arr_col"), sourceColumn("arr_col", "varchar"), values, "+00:00"));
+    // The text "null" is a value, not NULL.
+    assertEquals(
+        binding(PreparedStatementValue.ofString("null")),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("s"),
+            sourceColumn("s", "varchar"),
+            new JSONObject().put("s", "null"),
+            "+00:00"));
+  }
+
+  @Test
+  public void testDateTimeBindings() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("T")
+            .column("ts")
+            .timestamp()
+            .endColumn()
+            .column("pg_ts")
+            .pgTimestamptz()
+            .endColumn()
+            .column("s")
+            .string()
+            .max()
+            .endColumn()
+            .endTable()
+            .build();
+    Table table = ddl.table("T");
+    JSONObject values =
+        new JSONObject()
+            .put("ts", "2026-01-01T00:00:00Z")
+            .put("pg_ts", "2026-01-01T00:00:00Z")
+            .put("s", "2026-01-01 10:00:00");
+
+    assertEquals(
+        ColumnBinding.of(
+            "CAST(SWITCHOFFSET(?, ?) AS DATETIMEOFFSET)",
+            ImmutableList.of(
+                PreparedStatementValue.ofString("2026-01-01T00:00:00Z"),
+                PreparedStatementValue.ofString("+05:30"))),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("ts"), sourceColumn("ts", "datetimeoffset"), values, "+05:30"));
+    for (String type : List.of("datetime2", "datetime", "smalldatetime")) {
+      assertEquals(
+          ColumnBinding.of(
+              "CAST(SWITCHOFFSET(?, ?) AS " + type.toUpperCase() + ")",
+              ImmutableList.of(
+                  PreparedStatementValue.ofString("2026-01-01T00:00:00Z"),
+                  PreparedStatementValue.ofString("-08:00"))),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("pg_ts"), sourceColumn("pg_ts", type), values, "-08:00"));
+    }
+    // No offset, or a non-timestamp Spanner column: written as is.
+    assertEquals(
+        binding(PreparedStatementValue.ofString("2026-01-01T00:00:00Z")),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("ts"), sourceColumn("ts", "datetime2"), values, ""));
+    assertEquals(
+        binding(PreparedStatementValue.ofString("2026-01-01 10:00:00")),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("s"), sourceColumn("s", "datetime"), values, "+05:30"));
+  }
+
+  @Test
+  public void testBytesBindings() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("T")
+            .column("b")
+            .bytes()
+            .max()
+            .endColumn()
+            .column("pg_b")
+            .pgBytea()
+            .endColumn()
+            .endTable()
+            .build();
+    Table table = ddl.table("T");
+    byte[] hello = "Hello".getBytes(StandardCharsets.UTF_8);
+    JSONObject values = new JSONObject().put("b", "SGVsbG8=").put("pg_b", "SGVsbG8=");
+    PreparedStatementValue bytes = PreparedStatementValue.ofBytes(hello);
+
+    for (String type : List.of("binary", "varbinary", "image", "int", "unknown_type")) {
+      assertEquals(
+          binding(bytes),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("b"), sourceColumn("b", type), values, "+00:00"));
+    }
+    assertEquals(
+        ColumnBinding.of(SQLServerDMLGenerator.VARCHAR_FROM_BYTES, ImmutableList.of(bytes)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("pg_b"), sourceColumn("pg_b", "varchar"), values, "+00:00"));
+    assertEquals(
+        ColumnBinding.of(SQLServerDMLGenerator.VARCHAR_FROM_BYTES, ImmutableList.of(bytes)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("b"), sourceColumn("b", "datetime2"), values, "+05:30"));
+    assertEquals(
+        ColumnBinding.of(SQLServerDMLGenerator.NVARCHAR_FROM_BYTES, ImmutableList.of(bytes)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("b"), sourceColumn("b", "nchar"), values, "+00:00"));
+    assertEquals(
+        ColumnBinding.of(
+            SQLServerDMLGenerator.UNIQUEIDENTIFIER_FROM_BYTES, ImmutableList.of(bytes)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("b"), sourceColumn("b", "uniqueidentifier"), values, "+00:00"));
+    assertEquals(
+        binding(PreparedStatementValue.ofBoolean(false)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("b"), sourceColumn("b", "bit"), values, "+00:00"));
+  }
+
+  @Test
+  public void testBinaryColumnFromHexText() {
+    Ddl ddl =
+        Ddl.builder().createTable("T").column("s").string().max().endColumn().endTable().build();
+    Column col = ddl.table("T").column("s");
+    byte[] expected = {(byte) 0xAB, (byte) 0xCD};
+
+    for (String hex : List.of("ABCD", "0xabcd", "0XABCD")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofBytes(expected)),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              col, sourceColumn("s", "varbinary"), new JSONObject().put("s", hex), "+00:00"));
+    }
+    // An odd number of digits is read with a leading zero, like a SQL Server binary constant.
+    for (String hex : List.of("ABC", "0xABC")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofBytes(new byte[] {(byte) 0x0A, (byte) 0xBC})),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              col, sourceColumn("s", "varbinary"), new JSONObject().put("s", hex), "+00:00"));
+    }
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () ->
+            SQLServerDMLGenerator.getMappedColumnBinding(
+                col, sourceColumn("s", "binary"), new JSONObject().put("s", "xyz"), "+00:00"));
+  }
+
+  @Test
+  public void testBitBindings() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("T")
+            .column("b")
+            .bool()
+            .endColumn()
+            .column("s")
+            .string()
+            .max()
+            .endColumn()
+            .endTable()
+            .build();
+    Table table = ddl.table("T");
+    SourceColumn bit = sourceColumn("c", "bit");
+
+    assertEquals(
+        binding(PreparedStatementValue.ofBoolean(true)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("b"), bit, new JSONObject().put("b", true), "+00:00"));
+    assertEquals(
+        binding(PreparedStatementValue.ofBoolean(false)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("b"), bit, new JSONObject().put("b", false), "+00:00"));
+    for (String text : List.of("true", "TRUE", "1")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofBoolean(true)),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("s"), bit, new JSONObject().put("s", text), "+00:00"));
+    }
+    for (String text : List.of("false", "0", "5")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofBoolean(false)),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("s"), bit, new JSONObject().put("s", text), "+00:00"));
+    }
+  }
+
+  @Test
+  public void testNumericBindings() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("types_table")
+            .column("f_col")
+            .float64()
+            .endColumn()
+            .column("f32_col")
+            .float32()
+            .endColumn()
+            .column("num_col")
+            .numeric()
+            .endColumn()
+            .column("pg_num_col")
+            .pgNumeric()
+            .endColumn()
+            .column("pg_f8_col")
+            .pgFloat8()
+            .endColumn()
+            .column("i_col")
+            .int64()
+            .endColumn()
+            .column("b_col")
+            .bool()
+            .endColumn()
+            .endTable()
+            .build();
+    Table table = ddl.table("types_table");
+    JSONObject values =
+        new JSONObject(
+            "{\"f_col\":123.45,\"f32_col\":1.5,\"num_col\":\"52.67\",\"pg_num_col\":\"52.67\","
+                + "\"pg_f8_col\":10.0,\"i_col\":\"9007199254740993\",\"b_col\":true}");
+
+    assertEquals(
+        binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("123.45"))),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("f_col"), sourceColumn("f_col", "float"), values, "+00:00"));
+    assertEquals(
+        binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.5"))),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("f32_col"), sourceColumn("f32_col", "real"), values, "+00:00"));
+    for (String type : List.of("float", "decimal", "numeric", "money", "smallmoney")) {
+      for (String col : List.of("num_col", "pg_num_col")) {
+        assertEquals(
+            binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("52.67"))),
+            SQLServerDMLGenerator.getMappedColumnBinding(
+                table.column(col), sourceColumn(col, type), values, "+00:00"));
+      }
+    }
+    for (String type : List.of("tinyint", "smallint", "int", "bigint")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("10.0"))),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("pg_f8_col"), sourceColumn("pg_f8_col", type), values, "+00:00"));
+    }
+    // INT64 values are bound exactly.
+    assertEquals(
+        binding(PreparedStatementValue.ofLong(9007199254740993L)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("i_col"), sourceColumn("i_col", "bigint"), values, "+00:00"));
+    // BOOL into a numeric column: 1 / 0.
+    assertEquals(
+        binding(PreparedStatementValue.ofLong(1L)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("b_col"), sourceColumn("b_col", "int"), values, "+00:00"));
+    // NaN / Infinity cannot be stored by SQL Server.
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () ->
+            SQLServerDMLGenerator.getMappedColumnBinding(
+                table.column("f_col"),
+                sourceColumn("f_col", "float"),
+                new JSONObject().put("f_col", "NaN"),
+                "+00:00"));
+  }
+
+  @Test
+  public void testToNumericValue() {
+    assertEquals(PreparedStatementValue.ofLong(42L), SQLServerDMLGenerator.toNumericValue(" 42 "));
+    assertEquals(PreparedStatementValue.ofLong(-7L), SQLServerDMLGenerator.toNumericValue("-7"));
+    assertEquals(
+        PreparedStatementValue.ofBigDecimal(new BigDecimal("99999999999999999999")),
+        SQLServerDMLGenerator.toNumericValue("99999999999999999999"));
+    assertEquals(
+        PreparedStatementValue.ofBigDecimal(new BigDecimal("0.25")),
+        SQLServerDMLGenerator.toNumericValue("0.25"));
+    assertEquals(
+        PreparedStatementValue.ofBigDecimal(new BigDecimal("1200")),
+        SQLServerDMLGenerator.toNumericValue("1.2E+3"));
+    // Too many digits for a decimal: bound as a double.
+    assertEquals(
+        PreparedStatementValue.ofDouble(1.7976931348623157E308),
+        SQLServerDMLGenerator.toNumericValue("1.7976931348623157E+308"));
+    assertEquals(
+        PreparedStatementValue.ofDouble(1.0E-50), SQLServerDMLGenerator.toNumericValue("1E-50"));
+    // Anything else is bound as a string.
+    assertEquals(
+        PreparedStatementValue.ofString("POINT(1 2)"),
+        SQLServerDMLGenerator.toNumericValue("POINT(1 2)"));
+    assertEquals(
+        PreparedStatementValue.ofString("1; DROP TABLE x"),
+        SQLServerDMLGenerator.toNumericValue("1; DROP TABLE x"));
+    // Blank text is rejected instead of being converted to 0 by SQL Server.
+    for (String blank : List.of("", "  ")) {
+      assertThrows(
+          InvalidDMLGenerationException.class, () -> SQLServerDMLGenerator.toNumericValue(blank));
+    }
   }
 
   @Test
@@ -476,60 +804,127 @@ public final class SQLServerDMLGeneratorTest {
             .build();
 
     ISchemaMapper schemaMapper = new IdentityMapper(ddl);
-
     SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
 
-    // 1. Test UPDATE with generated PK column
-    JSONObject updateNewValues =
-        new JSONObject("{\"first_name_col\":\"a\",\"last_name_col\":\"c\"}");
-    JSONObject updateKeyValues = new JSONObject("{\"generated_column_col\":\"a \"}");
+    // 1. UPDATE with a generated PK column: all non-generated columns are compared in ON.
     DMLGeneratorResponse upsertResponse =
         generator.getDMLStatement(
             new DMLGeneratorRequest.Builder(
                     "UPDATE",
                     "generated_pk_column_table",
-                    updateNewValues,
-                    updateKeyValues,
+                    new JSONObject("{\"first_name_col\":\"a\",\"last_name_col\":null}"),
+                    new JSONObject("{\"generated_column_col\":\"a \"}"),
                     "+00:00")
                 .setSchemaMapper(schemaMapper)
                 .setDdl(ddl)
                 .setSourceSchema(sourceSchema)
                 .build());
 
-    String upsertSql = upsertResponse.getDmlStatement();
-    assertTrue(upsertSql.contains("WHEN MATCHED THEN UPDATE SET"));
-    assertTrue(upsertSql.contains("target.[first_name_col] = 'a'"));
-    assertTrue(upsertSql.contains("target.[last_name_col] = 'c'"));
+    assertEquals(
+        "MERGE INTO [generated_pk_column_table] WITH (HOLDLOCK, UPDLOCK) AS target USING (SELECT"
+            + " ? AS [first_name_col], ? AS [last_name_col]) AS source ON"
+            + " (target.[first_name_col] = source.[first_name_col] AND target.[last_name_col] IS"
+            + " NULL) WHEN MATCHED THEN UPDATE SET target.[first_name_col] ="
+            + " source.[first_name_col], target.[last_name_col] = source.[last_name_col] WHEN NOT"
+            + " MATCHED THEN INSERT ([first_name_col], [last_name_col]) VALUES"
+            + " (source.[first_name_col], source.[last_name_col]);",
+        upsertResponse.getDmlStatement());
+    assertEquals(
+        List.of(PreparedStatementValue.ofString("a"), VARCHAR_NULL),
+        upsertResponse.getPreparedStatementParameters());
 
-    // 2. Test DELETE with null non-PK column value in generated PK table
-    JSONObject deleteNewValues =
-        new JSONObject("{\"first_name_col\":\"b\",\"last_name_col\":null}");
-    JSONObject deleteKeyValues = new JSONObject("{\"generated_column_col\":\"b \"}");
+    // 2. DELETE with a null non-PK column value in a generated PK table.
     DMLGeneratorResponse deleteResponse =
         generator.getDMLStatement(
             new DMLGeneratorRequest.Builder(
                     "DELETE",
                     "generated_pk_column_table",
-                    deleteNewValues,
-                    deleteKeyValues,
+                    new JSONObject("{\"first_name_col\":\"b\",\"last_name_col\":null}"),
+                    new JSONObject("{\"generated_column_col\":\"b \"}"),
                     "+00:00")
                 .setSchemaMapper(schemaMapper)
                 .setDdl(ddl)
                 .setSourceSchema(sourceSchema)
                 .build());
 
-    String deleteSql = deleteResponse.getDmlStatement();
     assertEquals(
-        "DELETE FROM [generated_pk_column_table] WHERE  [first_name_col] = 'b' AND  [last_name_col] IS NULL",
-        deleteSql);
+        "DELETE FROM [generated_pk_column_table] WHERE [first_name_col] = ? AND [last_name_col]"
+            + " IS NULL",
+        deleteResponse.getDmlStatement());
+    assertEquals(
+        List.of(PreparedStatementValue.ofString("b")),
+        deleteResponse.getPreparedStatementParameters());
+  }
+
+  @Test
+  public void testUpsertWithNullPkInOnCondition() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("null_pk_table")
+            .column("id_col")
+            .int64()
+            .endColumn()
+            .column("name_col")
+            .string()
+            .endColumn()
+            .primaryKey()
+            .asc("id_col")
+            .end()
+            .endTable()
+            .build();
+
+    SourceTable sourceTable =
+        SourceTable.builder(SourceDatabaseType.SQLSERVER)
+            .name("null_pk_table")
+            .columns(
+                ImmutableList.of(
+                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
+                        .name("id_col")
+                        .type("bigint")
+                        .isPrimaryKey(true)
+                        .build(),
+                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
+                        .name("name_col")
+                        .type("varchar")
+                        .isPrimaryKey(true)
+                        .build()))
+            .primaryKeyColumns(ImmutableList.of("id_col", "name_col"))
+            .build();
+
+    SourceSchema sourceSchema =
+        SourceSchema.builder(SourceDatabaseType.SQLSERVER)
+            .databaseName("test")
+            .tables(ImmutableMap.of("null_pk_table", sourceTable))
+            .build();
+
+    DMLGeneratorResponse response =
+        new SQLServerDMLGenerator()
+            .getDMLStatement(
+                new DMLGeneratorRequest.Builder(
+                        "UPDATE",
+                        "null_pk_table",
+                        new JSONObject("{\"name_col\":null}"),
+                        new JSONObject("{\"id_col\":\"10\"}"),
+                        "+00:00")
+                    .setSchemaMapper(new IdentityMapper(ddl))
+                    .setDdl(ddl)
+                    .setSourceSchema(sourceSchema)
+                    .build());
+
+    String sql = response.getDmlStatement();
+    assertTrue(
+        sql.contains("ON (target.[id_col] = source.[id_col] AND target.[name_col] IS NULL)"));
+    assertFalse(sql.contains("WHEN MATCHED"));
+    assertEquals(
+        List.of(PreparedStatementValue.ofLong(10L), VARCHAR_NULL),
+        response.getPreparedStatementParameters());
   }
 
   @Test
   public void testValidationAndErrorBranches() {
-    String sessionFile = "src/test/resources/allMatchSession.json";
-    Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(sessionFile);
-    SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(sessionFile);
-    ISchemaMapper schemaMapper = new SessionBasedMapper(sessionFile, ddl);
+    Ddl ddl = SchemaUtils.buildSpannerDdlFromSessionFile(ALL_MATCH_SESSION);
+    SourceSchema sourceSchema = SchemaUtils.buildSourceSchemaFromSessionFile(ALL_MATCH_SESSION);
+    ISchemaMapper schemaMapper = new SessionBasedMapper(ALL_MATCH_SESSION, ddl);
     SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
 
     // 1. Null schemaMapper
@@ -634,277 +1029,18 @@ public final class SQLServerDMLGeneratorTest {
   }
 
   @Test
-  public void testGetColumnValueByTypeAllBranches() {
-    // Datetimeoffset with timezone offset & TIMESTAMP
-    assertEquals(
-        "CAST(SWITCHOFFSET('2026-01-01T00:00:00Z', '+05:30') AS DATETIMEOFFSET)",
-        SQLServerDMLGenerator.getColumnValueByType(
-            "datetimeoffset", "2026-01-01T00:00:00Z", "+05:30", "TIMESTAMP"));
-    assertEquals(
-        "NULL",
-        SQLServerDMLGenerator.getColumnValueByType("datetime2", null, "+05:30", "PG_TIMESTAMPTZ"));
-    assertEquals(
-        "'2026-01-01'",
-        SQLServerDMLGenerator.getColumnValueByType("datetime", "2026-01-01", "", "STRING"));
-
-    // Uniqueidentifier with BYTES / PG_BYTEA / STRING
-    assertEquals(
-        "CAST(0x1234 AS UNIQUEIDENTIFIER)",
-        SQLServerDMLGenerator.getColumnValueByType(
-            "uniqueidentifier", "0x1234", "+00:00", "BYTES"));
-    assertEquals(
-        "NULL",
-        SQLServerDMLGenerator.getColumnValueByType("uniqueidentifier", null, "+00:00", "PG_BYTEA"));
-    assertEquals(
-        "'12345678-1234-1234-1234-123456789012'",
-        SQLServerDMLGenerator.getColumnValueByType(
-            "uniqueidentifier", "12345678-1234-1234-1234-123456789012", "+00:00", "STRING"));
-
-    // Binary / varbinary / image
-    assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("binary", null, "+00:00", "BYTES"));
-    assertEquals(
-        "0xABCD",
-        SQLServerDMLGenerator.getColumnValueByType("varbinary", "ABCD", "+00:00", "BYTES"));
-    assertEquals(
-        "0XABCD", SQLServerDMLGenerator.getColumnValueByType("image", "0XABCD", "+00:00", "BYTES"));
-
-    // String types with BYTES Spanner column
-    assertEquals(
-        "CAST(0x48656c6c6f AS VARCHAR(MAX))",
-        SQLServerDMLGenerator.getColumnValueByType("varchar", "0x48656c6c6f", "+00:00", "BYTES"));
-    assertEquals(
-        "CAST(CAST(0x48656c6c6f AS VARCHAR(MAX)) AS NVARCHAR(MAX))",
-        SQLServerDMLGenerator.getColumnValueByType("nvarchar", "0x48656c6c6f", "+00:00", "BYTES"));
-    assertEquals(
-        "CAST(CAST(0x48656c6c6f AS VARCHAR(MAX)) AS NVARCHAR(MAX))",
-        SQLServerDMLGenerator.getColumnValueByType("nchar", "0x48656c6c6f", "+00:00", "PG_BYTEA"));
-    assertEquals(
-        "NULL", SQLServerDMLGenerator.getColumnValueByType("varchar", null, "+00:00", "PG_BYTEA"));
-  }
-
-  @Test
-  public void testGetMappedColumnValueAllTypes() {
-    Ddl ddl =
-        Ddl.builder()
-            .createTable("types_table")
-            .column("f_col")
-            .float64()
-            .endColumn()
-            .column("b_col")
-            .bool()
-            .endColumn()
-            .column("by_col")
-            .bytes()
-            .endColumn()
-            .column("arr_col")
-            .type(Type.array(Type.string()))
-            .endColumn()
-            .primaryKey()
-            .asc("f_col")
-            .end()
-            .endTable()
-            .build();
-    Table table = ddl.table("types_table");
-
-    Column floatCol = table.column("f_col");
-    SourceColumn srcFloatCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("f_col").type("float").build();
-    JSONObject json = new JSONObject("{\"f_col\":123.45}");
-    assertEquals(
-        "123.45",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            floatCol, srcFloatCol, json, "+00:00", new ArrayList<>()));
-
-    Column boolCol = table.column("b_col");
-    SourceColumn srcBoolCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("b_col").type("bit").build();
-    JSONObject boolJson = new JSONObject("{\"b_col\":true}");
-    assertEquals(
-        "1",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            boolCol, srcBoolCol, boolJson, "+00:00", new ArrayList<>()));
-
-    Column bytesCol = table.column("by_col");
-    SourceColumn srcBytesCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("by_col").type("varbinary").build();
-    JSONObject bytesJson = new JSONObject("{\"by_col\":\"SGVsbG8=\"}");
-    assertEquals(
-        "0x48656c6c6f",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            bytesCol, srcBytesCol, bytesJson, "+00:00", new ArrayList<>()));
-
-    Column arrCol = table.column("arr_col");
-    SourceColumn srcArrCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("arr_col").type("varchar").build();
-    JSONObject arrJson = new JSONObject("{\"arr_col\":[\"a\",\"b\"]}");
-    assertEquals(
-        "'[\"a\",\"b\"]'",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            arrCol, srcArrCol, arrJson, "+00:00", new ArrayList<>()));
-
-    JSONObject arrStrJson = new JSONObject("{\"arr_col\":\"raw_str\"}");
-    assertEquals(
-        "'raw_str'",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            arrCol, srcArrCol, arrStrJson, "+00:00", new ArrayList<>()));
-  }
-
-  @Test
-  public void testUpsertWithNullPkInOnCondition() {
-    // Tests line 156: when onConditionColumnNameValues has a null value in UPDATE/INSERT
-    Ddl ddl =
-        Ddl.builder()
-            .createTable("null_pk_table")
-            .column("id_col")
-            .int64()
-            .endColumn()
-            .column("name_col")
-            .string()
-            .endColumn()
-            .primaryKey()
-            .asc("id_col")
-            .end()
-            .endTable()
-            .build();
-
-    SourceTable sourceTable =
-        SourceTable.builder(SourceDatabaseType.SQLSERVER)
-            .name("null_pk_table")
-            .columns(
-                ImmutableList.of(
-                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
-                        .name("id_col")
-                        .type("bigint")
-                        .isPrimaryKey(true)
-                        .build(),
-                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
-                        .name("name_col")
-                        .type("varchar")
-                        .isPrimaryKey(true)
-                        .build()))
-            .primaryKeyColumns(ImmutableList.of("id_col", "name_col"))
-            .build();
-
-    SourceSchema sourceSchema =
-        SourceSchema.builder(SourceDatabaseType.SQLSERVER)
-            .databaseName("test")
-            .tables(ImmutableMap.of("null_pk_table", sourceTable))
-            .build();
-
-    ISchemaMapper schemaMapper = new IdentityMapper(ddl);
-    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
-
-    JSONObject updateNewValues = new JSONObject("{\"name_col\":null}");
-    JSONObject updateKeyValues = new JSONObject("{\"id_col\":\"10\"}");
-
+  public void testParametersAreObjects() {
+    // JdbcDao binds PreparedStatementValue parameters with their typed setter.
     DMLGeneratorResponse response =
-        generator.getDMLStatement(
-            new DMLGeneratorRequest.Builder(
-                    "UPDATE", "null_pk_table", updateNewValues, updateKeyValues, "+00:00")
-                .setSchemaMapper(schemaMapper)
-                .setDdl(ddl)
-                .setSourceSchema(sourceSchema)
-                .build());
-
-    String sql = response.getDmlStatement();
-    assertTrue(sql.contains("target.[name_col] IS NULL"));
-
-    // Tests line 215: when insertColumns is empty -> WHEN NOT MATCHED THEN INSERT DEFAULT VALUES;
-    DMLGeneratorResponse defaultInsertResp =
-        SQLServerDMLGenerator.getUpsertStatement(
-            "null_pk_table", Map.of(), Map.of("id_col", "10"), Set.of("id_col"));
-    assertTrue(
-        defaultInsertResp
-            .getDmlStatement()
-            .contains("WHEN NOT MATCHED THEN INSERT DEFAULT VALUES;"));
-  }
-
-  @Test
-  public void testFloatAndIntegerAlternativeMappings() {
-    Ddl ddl =
-        Ddl.builder()
-            .createTable("types_table")
-            .column("f_col")
-            .float64()
-            .endColumn()
-            .column("num_col")
-            .numeric()
-            .endColumn()
-            .column("pg_num_col")
-            .pgNumeric()
-            .endColumn()
-            .column("pg_f8_col")
-            .pgFloat8()
-            .endColumn()
-            .primaryKey()
-            .asc("f_col")
-            .end()
-            .endTable()
-            .build();
-    Table table = ddl.table("types_table");
-
-    // float to numeric: Spanner NUMERIC -> SQL Server FLOAT
-    Column numCol = table.column("num_col");
-    SourceColumn srcFloatCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("num_col").type("float").build();
-    JSONObject numJson = new JSONObject("{\"num_col\":\"52.67\"}");
-    assertEquals(
-        "52.67",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            numCol, srcFloatCol, numJson, "+00:00", new ArrayList<>()));
-
-    // float to numeric (PG dialect): Spanner pgNumeric -> SQL Server FLOAT
-    Column pgNumCol = table.column("pg_num_col");
-    JSONObject pgNumJson = new JSONObject("{\"pg_num_col\":\"52.67\"}");
-    assertEquals(
-        "52.67",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            pgNumCol, srcFloatCol, pgNumJson, "+00:00", new ArrayList<>()));
-
-    // tinyint to float: Spanner FLOAT64 -> SQL Server TINYINT
-    Column floatCol = table.column("f_col");
-    SourceColumn srcTinyintCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("f_col").type("tinyint").build();
-    JSONObject floatJson = new JSONObject("{\"f_col\":10.0}");
-    assertEquals(
-        "10.0",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            floatCol, srcTinyintCol, floatJson, "+00:00", new ArrayList<>()));
-
-    // smallint to float: Spanner FLOAT64 -> SQL Server SMALLINT
-    SourceColumn srcSmallintCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("f_col").type("smallint").build();
-    JSONObject smallintJson = new JSONObject("{\"f_col\":15.0}");
-    assertEquals(
-        "15.0",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            floatCol, srcSmallintCol, smallintJson, "+00:00", new ArrayList<>()));
-
-    // int to float: Spanner FLOAT64 -> SQL Server INT
-    SourceColumn srcIntCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("f_col").type("int").build();
-    JSONObject intJson = new JSONObject("{\"f_col\":30.0}");
-    assertEquals(
-        "30.0",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            floatCol, srcIntCol, intJson, "+00:00", new ArrayList<>()));
-
-    // bigint to float: Spanner FLOAT64 -> SQL Server BIGINT
-    SourceColumn srcBigintCol =
-        SourceColumn.builder(SourceDatabaseType.SQLSERVER).name("f_col").type("bigint").build();
-    JSONObject bigintJson = new JSONObject("{\"f_col\":40.0}");
-    assertEquals(
-        "40.0",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            floatCol, srcBigintCol, bigintJson, "+00:00", new ArrayList<>()));
-
-    // tinyint to float (PG dialect): Spanner pgFloat8 -> SQL Server TINYINT
-    Column pgFloat8Col = table.column("pg_f8_col");
-    JSONObject pgFloat8Json = new JSONObject("{\"pg_f8_col\":10.0}");
-    assertEquals(
-        "10.0",
-        SQLServerDMLGenerator.getMappedColumnValue(
-            pgFloat8Col, srcTinyintCol, pgFloat8Json, "+00:00", new ArrayList<>()));
+        generate(
+            ALL_MATCH_SESSION,
+            "INSERT",
+            "Singers",
+            new JSONObject("{\"FirstName\":\"John\",\"LastName\":null}"),
+            new JSONObject("{\"SingerId\":\"1\"}"),
+            null);
+    List<Object> params = new ArrayList<>(response.getPreparedStatementParameters());
+    assertTrue(params.stream().allMatch(p -> p instanceof PreparedStatementValue));
+    assertEquals(VARCHAR_NULL, params.get(2));
   }
 }
