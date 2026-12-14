@@ -23,6 +23,7 @@ import com.datastax.driver.core.ResultSet;
 import com.datastax.driver.core.Session;
 import com.datastax.driver.core.Token;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Joiner;
 import java.math.BigInteger;
 import java.util.Collections;
 import java.util.Iterator;
@@ -31,7 +32,6 @@ import java.util.stream.Collectors;
 import org.apache.beam.sdk.io.cassandra.Mapper;
 import org.apache.beam.sdk.io.localcassandra.CassandraIO.Read;
 import org.apache.beam.sdk.transforms.DoFn;
-import com.google.common.base.Joiner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
