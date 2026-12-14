@@ -20,7 +20,7 @@ import static com.google.cloud.teleport.spanner.spannerio.MutationUtils.isPointD
 import com.google.cloud.spanner.KeySet;
 import com.google.cloud.spanner.Mutation;
 import com.google.cloud.spanner.Mutation.Op;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.collect.Iterables;
+import com.google.common.collect.Iterables;
 
 /**
  * WARNING: This file is forked from Apache Beam. Ensure corresponding changes are made in Apache

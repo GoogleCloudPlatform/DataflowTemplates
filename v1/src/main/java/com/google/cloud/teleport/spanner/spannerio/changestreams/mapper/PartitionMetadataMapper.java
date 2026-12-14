@@ -33,7 +33,7 @@ import com.google.cloud.teleport.spanner.spannerio.changestreams.dao.PartitionMe
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata.State;
 import java.util.List;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.collect.Sets;
+import com.google.common.collect.Sets;
 
 /** This class is responsible for transforming a {@link Struct} to a {@link PartitionMetadata}. */
 public class PartitionMetadataMapper {

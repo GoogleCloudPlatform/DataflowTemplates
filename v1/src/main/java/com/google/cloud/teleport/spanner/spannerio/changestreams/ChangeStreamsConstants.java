@@ -21,7 +21,7 @@ import com.google.cloud.teleport.spanner.spannerio.changestreams.dofn.DetectNewP
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata.State;
 import java.util.Collections;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.collect.Sets;
+import com.google.common.collect.Sets;
 import org.joda.time.Duration;
 
 /**

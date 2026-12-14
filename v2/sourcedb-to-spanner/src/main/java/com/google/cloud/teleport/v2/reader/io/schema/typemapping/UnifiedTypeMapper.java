@@ -21,7 +21,7 @@ import com.google.common.collect.ImmutableMap;
 import java.io.Serializable;
 import org.apache.avro.Schema;
 import org.apache.avro.SchemaBuilder;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Preconditions;
+import com.google.common.base.Preconditions;
 
 /**
  * Maps the source schema to unified avro type.

@@ -24,7 +24,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Strings;
+import com.google.common.base.Strings;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 /**

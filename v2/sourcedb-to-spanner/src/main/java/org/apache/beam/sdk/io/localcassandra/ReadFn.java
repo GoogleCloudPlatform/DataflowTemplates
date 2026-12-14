@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
 import org.apache.beam.sdk.io.cassandra.Mapper;
 import org.apache.beam.sdk.io.localcassandra.CassandraIO.Read;
 import org.apache.beam.sdk.transforms.DoFn;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Joiner;
+import com.google.common.base.Joiner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

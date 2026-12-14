@@ -47,7 +47,7 @@ import org.apache.beam.it.gcp.storage.GcsResourceManager;
 import org.apache.beam.it.jdbc.StaticJDBCResource;
 import org.apache.beam.it.jdbc.StaticMySQLResource;
 import org.apache.beam.it.jdbc.StaticPostgresqlResource;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.io.Resources;
+import com.google.common.io.Resources;
 import org.junit.After;
 
 /**

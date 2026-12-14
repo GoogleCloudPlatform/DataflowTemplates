@@ -18,7 +18,7 @@ package com.google.cloud.teleport.spanner.spannerio;
 import static com.google.cloud.teleport.spanner.spannerio.StructUtils.beamRowToStruct;
 import static com.google.cloud.teleport.spanner.spannerio.StructUtils.beamTypeToSpannerType;
 import static java.util.stream.Collectors.toList;
-import static org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Preconditions.checkNotNull;
+import static com.google.common.base.Preconditions.checkNotNull;
 
 import com.google.cloud.ByteArray;
 import com.google.cloud.Timestamp;
@@ -33,7 +33,7 @@ import java.util.stream.StreamSupport;
 import org.apache.beam.sdk.schemas.Schema;
 import org.apache.beam.sdk.transforms.SerializableFunction;
 import org.apache.beam.sdk.values.Row;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.collect.Iterables;
+import com.google.common.collect.Iterables;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.joda.time.ReadableDateTime;
 

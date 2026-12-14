@@ -43,7 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.collect.Sets;
+import com.google.common.collect.Sets;
 
 /**
  * This class is responsible for transforming a {@link Struct} to a {@link List} of {@link

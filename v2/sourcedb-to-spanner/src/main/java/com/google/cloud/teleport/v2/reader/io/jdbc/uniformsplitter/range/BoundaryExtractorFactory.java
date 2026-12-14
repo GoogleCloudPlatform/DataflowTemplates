@@ -31,7 +31,7 @@ import java.time.LocalTime;
 import java.time.OffsetTime;
 import java.util.Calendar;
 import java.util.TimeZone;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Preconditions;
+import com.google.common.base.Preconditions;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

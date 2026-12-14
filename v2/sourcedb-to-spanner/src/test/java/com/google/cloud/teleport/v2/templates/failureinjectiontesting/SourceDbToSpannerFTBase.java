@@ -16,7 +16,7 @@
 package com.google.cloud.teleport.v2.templates.failureinjectiontesting;
 
 import static java.util.Arrays.stream;
-import static org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkArgument;
 
 import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.migrations.shard.Shard;
@@ -48,7 +48,7 @@ import org.apache.beam.it.gcp.datastream.conditions.DlqEventsCounter;
 import org.apache.beam.it.gcp.pubsub.PubsubResourceManager;
 import org.apache.beam.it.gcp.spanner.SpannerResourceManager;
 import org.apache.beam.it.gcp.storage.GcsResourceManager;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Strings;
+import com.google.common.base.Strings;
 import org.junit.Rule;
 import org.junit.rules.TestRule;
 import org.slf4j.Logger;
