@@ -88,15 +88,20 @@ final class VertexAIEndpointResourceManager implements ResourceManager {
     modelSettings.deleteModelOperationSettings().setPollingAlgorithm(pollAlgorithm);
     this.modelClient = ModelServiceClient.create(modelSettings.build());
 
-    EndpointServiceSettings.Builder endpointSettings =
-        EndpointServiceSettings.newBuilder()
-            .setEndpoint(regionalEndpoint)
-            .setCredentialsProvider(credentialsProvider);
-    endpointSettings.createEndpointOperationSettings().setPollingAlgorithm(pollAlgorithm);
-    endpointSettings.deployModelOperationSettings().setPollingAlgorithm(pollAlgorithm);
-    endpointSettings.undeployModelOperationSettings().setPollingAlgorithm(pollAlgorithm);
-    endpointSettings.deleteEndpointOperationSettings().setPollingAlgorithm(pollAlgorithm);
-    this.endpointClient = EndpointServiceClient.create(endpointSettings.build());
+    try {
+      EndpointServiceSettings.Builder endpointSettings =
+          EndpointServiceSettings.newBuilder()
+              .setEndpoint(regionalEndpoint)
+              .setCredentialsProvider(credentialsProvider);
+      endpointSettings.createEndpointOperationSettings().setPollingAlgorithm(pollAlgorithm);
+      endpointSettings.deployModelOperationSettings().setPollingAlgorithm(pollAlgorithm);
+      endpointSettings.undeployModelOperationSettings().setPollingAlgorithm(pollAlgorithm);
+      endpointSettings.deleteEndpointOperationSettings().setPollingAlgorithm(pollAlgorithm);
+      this.endpointClient = EndpointServiceClient.create(endpointSettings.build());
+    } catch (IOException | RuntimeException e) {
+      this.modelClient.close();
+      throw e;
+    }
   }
 
   /** Reads the bundled minimal TensorFlow 2 echo {@code saved_model.pbtxt} test resource. */
@@ -178,9 +183,10 @@ final class VertexAIEndpointResourceManager implements ResourceManager {
                     .setMaxReplicaCount(1)
                     .build())
             .build();
+    // Private Services Access endpoints do not support traffic splitting; pass an empty map.
     DeployModelResponse deployResponse =
         endpointClient
-            .deployModelAsync(this.endpointResourceName, deployedModel, Map.of("0", 100))
+            .deployModelAsync(this.endpointResourceName, deployedModel, Map.of())
             .get(30, TimeUnit.MINUTES);
     this.deployedModelId = deployResponse.getDeployedModel().getId();
     LOG.info(
