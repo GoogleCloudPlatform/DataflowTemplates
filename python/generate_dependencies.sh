@@ -28,8 +28,7 @@ fi
 
 set -ex
 
-ENV_PATH="$PWD/__build__/python_requirements_gen"
-
+ENV_PATH="$PWD/__build__/python311_requirements_gen"
 rm -rf "$ENV_PATH" 2>/dev/null || true
 # These python versions need to be kept in sync with our dockerfile python versions (https://github.com/GoogleCloudPlatform/DataflowTemplates/blob/0ac92513838ca525adb3f616c9e1f65237334d1e/plugins/core-plugin/src/main/java/com/google/cloud/teleport/plugin/DockerfileGenerator.java#L46)
 python3.11 -m venv "$ENV_PATH"
@@ -38,8 +37,8 @@ python3.11 -m venv "$ENV_PATH"
 # allow one-off executions of pip to generate requirements locally without alarming automation
 alias pip_automation="pip"
 
-pip_automation install --upgrade pip==25.0.1 setuptools wheel
-pip_automation install pip-tools
+# pip_automation install --upgrade pip==25.0.1 setuptools wheel
+# pip_automation install pip-tools
 
 # Install requirements from base file
 pip_automation install ${PIP_EXTRA_OPTIONS:+"$PIP_EXTRA_OPTIONS"}  --no-cache-dir -r $BASE_REQUIREMENTS_PATH
@@ -53,6 +52,7 @@ pip freeze
 echo "Running pip-compile to generate hashes"
 pip-compile "$BASE_REQUIREMENTS_PATH" -o "$TARGET_REQUIREMENTS_PATH" --upgrade --generate-hashes --allow-unsafe
 
+PY_IMAGE="py3.11"
 cat <<EOT > "$TARGET_REQUIREMENTS_PATH"
 # Copyright 2025 Google Inc. All Rights Reserved.
 
