@@ -699,6 +699,14 @@ public class OracleDMLGenerator implements IDMLGenerator {
     return columnType.replaceAll("\\([^)]*\\)", "").trim().replaceAll("\\s+", " ").toLowerCase();
   }
 
+  private static boolean hasNonUtcTimezoneOffset(String sourceDbTimezoneOffset) {
+    return sourceDbTimezoneOffset != null
+        && !sourceDbTimezoneOffset.isEmpty()
+        && !"+00:00".equals(sourceDbTimezoneOffset)
+        && !"-00:00".equals(sourceDbTimezoneOffset)
+        && !"Z".equalsIgnoreCase(sourceDbTimezoneOffset);
+  }
+
   /**
    * Returns the SQL expression, with a {@code ?} placeholder for the bind value, used to write a
    * value to a column of the given Oracle type.
@@ -742,7 +750,12 @@ public class OracleDMLGenerator implements IDMLGenerator {
         if ("DATE".equalsIgnoreCase(spannerColType) || "PG_DATE".equalsIgnoreCase(spannerColType)) {
           return "TO_DATE(?, 'YYYY-MM-DD')";
         }
-        return "FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC')";
+        if (hasNonUtcTimezoneOffset(sourceDbTimezoneOffset)) {
+          return "CAST(FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AT TIME ZONE '"
+              + sourceDbTimezoneOffset
+              + "' AS DATE)";
+        }
+        return "CAST(FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AS DATE)";
       case "timestamp with time zone":
       case "timestamp with local time zone":
       case "timestamptz":
@@ -750,10 +763,7 @@ public class OracleDMLGenerator implements IDMLGenerator {
         return "FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC')";
       case "timestamp":
       case "timestamp without time zone":
-        if (sourceDbTimezoneOffset != null
-            && !sourceDbTimezoneOffset.isEmpty()
-            && !"+00:00".equals(sourceDbTimezoneOffset)
-            && !"Z".equalsIgnoreCase(sourceDbTimezoneOffset)) {
+        if (hasNonUtcTimezoneOffset(sourceDbTimezoneOffset)) {
           return "CAST(FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AT TIME ZONE '"
               + sourceDbTimezoneOffset
               + "' AS TIMESTAMP)";

@@ -569,9 +569,102 @@ public final class OracleDMLGeneratorTest {
         utcTimestamp,
         OracleDMLGenerator.getColumnValueByType("TIMESTAMP(6)", "+00:00", "TIMESTAMP"));
     assertEquals(
+        utcTimestamp,
+        OracleDMLGenerator.getColumnValueByType("TIMESTAMP(6)", "-00:00", "TIMESTAMP"));
+    assertEquals(
         utcTimestamp, OracleDMLGenerator.getColumnValueByType("TIMESTAMP(6)", "Z", "TIMESTAMP"));
     assertEquals(
         utcTimestamp, OracleDMLGenerator.getColumnValueByType("TIMESTAMP(6)", null, "TIMESTAMP"));
+
+    // Oracle DATE is a zone-less datetime; apply sourceDbTimezoneOffset when mapped from TIMESTAMP
+    // / PG_TIMESTAMPTZ, but keep calendar DATE / PG_DATE unshifted.
+    String shiftedDate =
+        "CAST(FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AT TIME ZONE '+05:30' AS DATE)";
+    String utcDate =
+        "CAST(FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AS DATE)";
+    assertEquals(
+        shiftedDate, OracleDMLGenerator.getColumnValueByType("DATE", "+05:30", "TIMESTAMP"));
+    assertEquals(
+        shiftedDate, OracleDMLGenerator.getColumnValueByType("DATE", "+05:30", "PG_TIMESTAMPTZ"));
+    assertEquals(utcDate, OracleDMLGenerator.getColumnValueByType("DATE", "+00:00", "TIMESTAMP"));
+    assertEquals(utcDate, OracleDMLGenerator.getColumnValueByType("DATE", "-00:00", "TIMESTAMP"));
+    assertEquals(utcDate, OracleDMLGenerator.getColumnValueByType("DATE", "Z", "TIMESTAMP"));
+    assertEquals(utcDate, OracleDMLGenerator.getColumnValueByType("DATE", null, "TIMESTAMP"));
+    assertEquals(
+        "TO_DATE(?, 'YYYY-MM-DD')",
+        OracleDMLGenerator.getColumnValueByType("DATE", "+05:30", "DATE"));
+    assertEquals(
+        "TO_DATE(?, 'YYYY-MM-DD')",
+        OracleDMLGenerator.getColumnValueByType("DATE", "+05:30", "PG_DATE"));
+  }
+
+  @Test
+  public void testDateAndTimestampTimezoneOffsetConsistency() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("EVENTS")
+            .column("ID")
+            .int64()
+            .notNull()
+            .endColumn()
+            .column("D")
+            .timestamp()
+            .endColumn()
+            .column("TS")
+            .timestamp()
+            .endColumn()
+            .column("TSTZ")
+            .timestamp()
+            .endColumn()
+            .column("TSLTZ")
+            .timestamp()
+            .endColumn()
+            .primaryKey()
+            .asc("ID")
+            .end()
+            .endTable()
+            .build();
+    SourceSchema sourceSchema =
+        singleTableSchema(
+            "EVENTS",
+            List.of(
+                oracleCol("ID", "NUMBER", false),
+                oracleCol("D", "DATE", false),
+                oracleCol("TS", "TIMESTAMP(6)", false),
+                oracleCol("TSTZ", "TIMESTAMP(6) WITH TIME ZONE", false),
+                oracleCol("TSLTZ", "TIMESTAMP(6) WITH LOCAL TIME ZONE", false)),
+            List.of("ID"));
+
+    DMLGeneratorResponse resp =
+        generator.getDMLStatement(
+            new DMLGeneratorRequest.Builder(
+                    "INSERT",
+                    "EVENTS",
+                    new JSONObject()
+                        .put("D", "2024-06-15T10:30:00Z")
+                        .put("TS", "2024-06-15T10:30:00.123456Z")
+                        .put("TSTZ", "2024-06-15T10:30:00.123456Z")
+                        .put("TSLTZ", "2024-06-15T10:30:00.123456Z"),
+                    new JSONObject().put("ID", "1"),
+                    "+05:30")
+                .setSchemaMapper(new IdentityMapper(ddl))
+                .setDdl(ddl)
+                .setSourceSchema(sourceSchema)
+                .build());
+
+    String sql = resp.getDmlStatement();
+    assertTrue(
+        sql.contains(
+            "CAST(FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AT TIME ZONE '+05:30' AS DATE) AS \"D\""));
+    assertTrue(
+        sql.contains(
+            "CAST(FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AT TIME ZONE '+05:30' AS TIMESTAMP) AS \"TS\""));
+    assertTrue(
+        sql.contains(
+            ", FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AS \"TSTZ\""));
+    assertTrue(
+        sql.contains(
+            ", FROM_TZ(TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF\"Z\"'), 'UTC') AS \"TSLTZ\""));
   }
 
   @Test
