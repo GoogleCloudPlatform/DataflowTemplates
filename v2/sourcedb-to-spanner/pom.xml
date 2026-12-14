@@ -213,6 +213,11 @@
             <artifactId>astra-sdk-devops</artifactId>
             <version>${astra-sdk.version}</version>
         </dependency>
+        <dependency>
+            <groupId>org.apache.beam</groupId>
+            <artifactId>beam-vendor-guava-32_1_2-jre</artifactId>
+            <version>0.1</version>
+        </dependency>
 
         <!-- test dependencies for localCassandraIO end -->
 
