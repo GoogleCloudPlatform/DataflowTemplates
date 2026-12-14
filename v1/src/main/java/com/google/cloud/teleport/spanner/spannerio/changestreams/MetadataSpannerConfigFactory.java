@@ -22,9 +22,9 @@ import com.google.api.gax.rpc.StatusCode.Code;
 import com.google.auth.Credentials;
 import com.google.cloud.spanner.Options.RpcPriority;
 import com.google.cloud.teleport.spanner.spannerio.SpannerConfig;
+import com.google.common.collect.ImmutableSet;
 import org.apache.beam.sdk.options.ValueProvider;
 import org.apache.beam.sdk.options.ValueProvider.StaticValueProvider;
-import com.google.common.collect.ImmutableSet;
 import org.joda.time.Duration;
 
 /**

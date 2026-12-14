@@ -17,11 +17,11 @@ package com.google.cloud.teleport.templates;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.util.Map;
 import org.apache.beam.sdk.io.gcp.pubsub.PubsubMessage;
-import com.google.common.collect.ImmutableMap;
 import org.junit.Test;
 
 /** Unit tests for {@link PubSubToDatadog}. */

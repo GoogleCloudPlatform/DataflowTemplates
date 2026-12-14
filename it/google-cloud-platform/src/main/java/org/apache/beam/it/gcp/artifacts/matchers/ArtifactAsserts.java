@@ -20,11 +20,11 @@ package org.apache.beam.it.gcp.artifacts.matchers;
 import static com.google.common.truth.Truth.assertAbout;
 import static org.apache.beam.it.truthmatchers.PipelineAsserts.assertThatRecords;
 
+import com.google.common.collect.ImmutableList;
 import java.util.List;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.beam.it.gcp.artifacts.Artifact;
 import org.apache.beam.it.truthmatchers.RecordsSubject;
-import com.google.common.collect.ImmutableList;
 
 public class ArtifactAsserts {
 

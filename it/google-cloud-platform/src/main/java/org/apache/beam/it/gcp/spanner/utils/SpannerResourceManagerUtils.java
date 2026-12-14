@@ -17,14 +17,14 @@
  */
 package org.apache.beam.it.gcp.spanner.utils;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static org.apache.beam.it.common.utils.ResourceManagerUtils.generatePadding;
 import static org.apache.beam.it.common.utils.ResourceManagerUtils.generateResourceId;
-import static com.google.common.base.Preconditions.checkArgument;
 
+import com.google.common.base.CharMatcher;
 import java.time.format.DateTimeFormatter;
 import java.util.regex.Pattern;
 import org.apache.beam.it.gcp.spanner.SpannerResourceManager;
-import com.google.common.base.CharMatcher;
 import org.apache.commons.lang3.RandomStringUtils;
 
 /** Utilities for {@link SpannerResourceManager} implementations. */

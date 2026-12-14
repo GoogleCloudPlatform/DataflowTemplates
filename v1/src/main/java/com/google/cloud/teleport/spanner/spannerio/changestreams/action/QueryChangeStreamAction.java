@@ -31,6 +31,7 @@ import com.google.cloud.teleport.spanner.spannerio.changestreams.model.Heartbeat
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.restriction.RestrictionInterrupter;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.restriction.TimestampRange;
+import com.google.common.annotations.VisibleForTesting;
 import java.util.List;
 import java.util.Optional;
 import org.apache.beam.sdk.transforms.DoFn.BundleFinalizer;
@@ -39,7 +40,6 @@ import org.apache.beam.sdk.transforms.DoFn.ProcessContinuation;
 import org.apache.beam.sdk.transforms.splittabledofn.ManualWatermarkEstimator;
 import org.apache.beam.sdk.transforms.splittabledofn.RestrictionTracker;
 import org.apache.beam.sdk.transforms.splittabledofn.WatermarkEstimator;
-import com.google.common.annotations.VisibleForTesting;
 import org.joda.time.Duration;
 import org.joda.time.Instant;
 import org.slf4j.Logger;

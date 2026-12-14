@@ -21,10 +21,10 @@ import static org.apache.beam.it.common.utils.ResourceManagerUtils.generateResou
 import static org.apache.commons.lang3.RandomStringUtils.randomAlphanumeric;
 
 import com.google.cloud.bigtable.admin.v2.models.StorageType;
+import com.google.common.collect.ImmutableList;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.regex.Pattern;
-import com.google.common.collect.ImmutableList;
 import org.apache.commons.lang3.RandomStringUtils;
 
 /** Utilities for {@link BigtableResourceManager} implementations. */

@@ -17,10 +17,10 @@
  */
 package org.apache.beam.it.gcp.datastore;
 
+import com.google.common.base.CaseFormat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import com.google.common.base.CaseFormat;
 
 /** Utilities to make working with Datastore easier. */
 final class DatastoreUtils {

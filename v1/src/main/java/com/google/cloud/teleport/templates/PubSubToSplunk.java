@@ -34,6 +34,8 @@ import com.google.cloud.teleport.templates.common.SplunkConverters.SplunkOptions
 import com.google.cloud.teleport.util.TokenNestedValueProvider;
 import com.google.cloud.teleport.values.FailsafeElement;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.MoreObjects;
+import com.google.common.collect.ImmutableList;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
@@ -59,8 +61,6 @@ import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PCollectionList;
 import org.apache.beam.sdk.values.PCollectionTuple;
 import org.apache.beam.sdk.values.TupleTag;
-import com.google.common.base.MoreObjects;
-import com.google.common.collect.ImmutableList;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.slf4j.Logger;

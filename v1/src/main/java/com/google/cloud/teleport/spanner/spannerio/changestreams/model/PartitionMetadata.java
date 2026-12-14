@@ -18,6 +18,7 @@ package com.google.cloud.teleport.spanner.spannerio.changestreams.model;
 import com.google.cloud.Timestamp;
 import com.google.cloud.spanner.Value;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.encoder.TimestampEncoding;
+import com.google.common.base.Preconditions;
 import java.io.Serializable;
 import java.util.HashSet;
 import java.util.Objects;
@@ -25,7 +26,6 @@ import javax.annotation.Nullable;
 import org.apache.avro.reflect.AvroEncode;
 import org.apache.beam.sdk.coders.DefaultCoder;
 import org.apache.beam.sdk.extensions.avro.coders.AvroCoder;
-import com.google.common.base.Preconditions;
 
 /** Model for the partition metadata database table used in the Connector. */
 @SuppressWarnings("initialization.fields.uninitialized") // Avro requires the default constructor

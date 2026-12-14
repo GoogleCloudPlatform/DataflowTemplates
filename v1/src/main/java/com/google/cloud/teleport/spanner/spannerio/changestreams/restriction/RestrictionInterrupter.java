@@ -15,8 +15,8 @@
  */
 package com.google.cloud.teleport.spanner.spannerio.changestreams.restriction;
 
-import java.util.function.Supplier;
 import com.google.common.annotations.VisibleForTesting;
+import java.util.function.Supplier;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.joda.time.Duration;

@@ -21,6 +21,7 @@ import static org.apache.beam.it.splunk.SplunkResourceManagerUtils.generateHecTo
 import static org.apache.beam.it.splunk.SplunkResourceManagerUtils.generateSplunkPassword;
 import static org.apache.beam.it.splunk.SplunkResourceManagerUtils.splunkEventToMap;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.splunk.Job;
 import com.splunk.JobEventsArgs;
 import com.splunk.ResultsReader;
@@ -39,7 +40,6 @@ import javax.annotation.Nullable;
 import org.apache.beam.it.common.ResourceManager;
 import org.apache.beam.it.testcontainers.TestContainerResourceManager;
 import org.apache.beam.sdk.io.splunk.SplunkEvent;
-import com.google.common.annotations.VisibleForTesting;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.entity.StringEntity;

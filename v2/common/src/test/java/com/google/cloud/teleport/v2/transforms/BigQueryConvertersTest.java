@@ -28,6 +28,8 @@ import com.google.cloud.teleport.v2.transforms.BigQueryConverters.FailsafeJsonTo
 import com.google.cloud.teleport.v2.transforms.BigQueryConverters.SchemaUtils;
 import com.google.cloud.teleport.v2.transforms.BigQueryConverters.TableRowToGenericRecordFn;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
+import com.google.common.base.Strings;
+import com.google.common.collect.ImmutableMap;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -51,8 +53,6 @@ import org.apache.beam.sdk.transforms.Create;
 import org.apache.beam.sdk.values.PCollectionTuple;
 import org.apache.beam.sdk.values.Row;
 import org.apache.beam.sdk.values.TupleTag;
-import com.google.common.base.Strings;
-import com.google.common.collect.ImmutableMap;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;

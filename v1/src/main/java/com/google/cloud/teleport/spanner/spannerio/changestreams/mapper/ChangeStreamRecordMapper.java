@@ -33,6 +33,7 @@ import com.google.cloud.teleport.spanner.spannerio.changestreams.model.ModType;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.TypeCode;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.ValueCaptureType;
+import com.google.common.collect.Sets;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Value;
 import com.google.protobuf.util.JsonFormat;
@@ -43,7 +44,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import com.google.common.collect.Sets;
 
 /**
  * This class is responsible for transforming a {@link Struct} to a {@link List} of {@link

@@ -17,8 +17,8 @@ package com.google.cloud.teleport.v2.utils;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import org.apache.avro.Schema;
 import com.google.common.base.Supplier;
+import org.apache.avro.Schema;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;

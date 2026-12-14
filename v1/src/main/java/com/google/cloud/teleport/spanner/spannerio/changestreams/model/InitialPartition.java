@@ -15,8 +15,8 @@
  */
 package com.google.cloud.teleport.spanner.spannerio.changestreams.model;
 
-import java.util.HashSet;
 import com.google.common.collect.Sets;
+import java.util.HashSet;
 
 /**
  * Utility class to determine initial partition constants and methods.

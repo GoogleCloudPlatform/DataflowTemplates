@@ -21,6 +21,7 @@ import com.google.auto.service.AutoService;
 import com.google.auto.value.AutoValue;
 import com.google.cloud.spanner.Mutation;
 import com.google.cloud.teleport.spanner.spannerio.SpannerIO.FailureMode;
+import com.google.common.base.Strings;
 import java.io.Serializable;
 import java.util.Arrays;
 import java.util.Collections;
@@ -48,7 +49,6 @@ import org.apache.beam.sdk.values.PCollectionRowTuple;
 import org.apache.beam.sdk.values.Row;
 import org.apache.beam.sdk.values.TypeDescriptor;
 import org.apache.beam.sdk.values.TypeDescriptors;
-import com.google.common.base.Strings;
 import org.checkerframework.checker.nullness.qual.NonNull;
 
 @SuppressWarnings({

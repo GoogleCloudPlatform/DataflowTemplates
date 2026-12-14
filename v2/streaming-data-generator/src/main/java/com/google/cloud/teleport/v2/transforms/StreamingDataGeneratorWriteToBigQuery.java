@@ -20,6 +20,7 @@ import com.google.auto.value.AutoValue;
 import com.google.cloud.teleport.v2.coders.FailsafeElementCoder;
 import com.google.cloud.teleport.v2.templates.StreamingDataGenerator;
 import com.google.cloud.teleport.v2.utils.SchemaUtils;
+import com.google.common.base.MoreObjects;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import org.apache.beam.sdk.coders.Coder;
@@ -37,7 +38,6 @@ import org.apache.beam.sdk.transforms.PTransform;
 import org.apache.beam.sdk.transforms.ParDo;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PDone;
-import com.google.common.base.MoreObjects;
 
 /**
  * A {@link PTransform} converts generatedMessages to BigQuery Table Rows and loads to BQ. Errors

@@ -15,14 +15,15 @@
  */
 package com.google.cloud.teleport.v2.templates.failureinjectiontesting;
 
-import static java.util.Arrays.stream;
 import static com.google.common.base.Preconditions.checkArgument;
+import static java.util.Arrays.stream;
 
 import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.migrations.shard.Shard;
 import com.google.cloud.teleport.v2.spanner.migrations.source.config.JdbcShardConfig;
 import com.google.cloud.teleport.v2.spanner.migrations.transformation.CustomTransformation;
 import com.google.cloud.teleport.v2.spanner.testutils.retry.SkipRerunOfGenuineFailuresRule;
+import com.google.common.base.Strings;
 import com.google.gson.Gson;
 import com.google.pubsub.v1.SubscriptionName;
 import com.google.pubsub.v1.TopicName;
@@ -48,7 +49,6 @@ import org.apache.beam.it.gcp.datastream.conditions.DlqEventsCounter;
 import org.apache.beam.it.gcp.pubsub.PubsubResourceManager;
 import org.apache.beam.it.gcp.spanner.SpannerResourceManager;
 import org.apache.beam.it.gcp.storage.GcsResourceManager;
-import com.google.common.base.Strings;
 import org.junit.Rule;
 import org.junit.rules.TestRule;
 import org.slf4j.Logger;

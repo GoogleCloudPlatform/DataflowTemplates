@@ -18,6 +18,7 @@
 package org.apache.beam.it.gcp.pubsub.conditions;
 
 import com.google.auto.value.AutoValue;
+import com.google.common.base.MoreObjects;
 import com.google.pubsub.v1.PullResponse;
 import com.google.pubsub.v1.ReceivedMessage;
 import com.google.pubsub.v1.SubscriptionName;
@@ -27,7 +28,6 @@ import java.util.List;
 import javax.annotation.Nullable;
 import org.apache.beam.it.conditions.ConditionCheck;
 import org.apache.beam.it.gcp.pubsub.PubsubResourceManager;
-import com.google.common.base.MoreObjects;
 
 /** ConditionCheck to validate if Pub/Sub has received a certain amount of messages. */
 @AutoValue

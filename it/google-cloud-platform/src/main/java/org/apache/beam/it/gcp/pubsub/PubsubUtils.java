@@ -19,6 +19,7 @@ package org.apache.beam.it.gcp.pubsub;
 
 import static com.google.common.base.Preconditions.checkArgument;
 
+import com.google.common.base.CaseFormat;
 import com.google.pubsub.v1.Subscription;
 import com.google.pubsub.v1.SubscriptionName;
 import com.google.pubsub.v1.Topic;
@@ -28,7 +29,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.google.common.base.CaseFormat;
 
 /** Utilities to make working with Pubsub easier. */
 final class PubsubUtils {

@@ -15,8 +15,8 @@
  */
 package com.google.cloud.teleport.v2.utilities;
 
-import org.apache.beam.it.jdbc.AbstractJDBCResourceManager;
 import com.google.common.annotations.VisibleForTesting;
+import org.apache.beam.it.jdbc.AbstractJDBCResourceManager;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.utility.DockerImageName;
 

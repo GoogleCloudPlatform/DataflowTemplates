@@ -18,10 +18,10 @@ package com.google.cloud.teleport.spanner.spannerio.changestreams.restriction;
 import static com.google.common.base.Preconditions.checkArgument;
 
 import com.google.cloud.Timestamp;
+import com.google.common.annotations.VisibleForTesting;
 import java.io.Serializable;
 import java.util.Objects;
 import javax.annotation.Nullable;
-import com.google.common.annotations.VisibleForTesting;
 
 /** A restriction represented by a range of timestamps [from, to). */
 public class TimestampRange implements Serializable {

@@ -16,11 +16,11 @@
 package com.google.cloud.teleport.spanner.spannerio.changestreams.cache;
 
 import com.google.cloud.teleport.spanner.spannerio.changestreams.dao.DaoFactory;
+import com.google.common.annotations.VisibleForTesting;
 import java.io.Serializable;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import com.google.common.annotations.VisibleForTesting;
 import org.joda.time.Duration;
 
 public class CacheFactory implements Serializable {

@@ -15,13 +15,13 @@
  */
 package com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql;
 
+import com.google.common.base.Preconditions;
 import com.google.re2j.Matcher;
 import com.google.re2j.Pattern;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
-import com.google.common.base.Preconditions;
 import org.apache.commons.lang3.StringUtils;
 
 /**

@@ -17,14 +17,14 @@ package com.google.cloud.teleport.spanner.spannerio.changestreams.cache;
 
 import com.google.cloud.Timestamp;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.dao.PartitionMetadataDao;
-import java.util.Optional;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
-import javax.annotation.Nullable;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import javax.annotation.Nullable;
 import org.joda.time.Duration;
 
 /**

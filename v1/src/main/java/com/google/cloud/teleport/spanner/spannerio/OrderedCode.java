@@ -17,13 +17,13 @@ package com.google.cloud.teleport.spanner.spannerio;
 
 import static com.google.common.base.Preconditions.checkArgument;
 
-import java.math.RoundingMode;
-import java.util.ArrayList;
-import java.util.Arrays;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.math.LongMath;
 import com.google.common.primitives.Longs;
 import com.google.common.primitives.UnsignedInteger;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Arrays;
 
 /**
  * This module provides routines for encoding a sequence of typed entities into a byte array. The
