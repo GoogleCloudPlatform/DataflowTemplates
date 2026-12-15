@@ -39,12 +39,12 @@ from typing import Any
 from typing import Optional
 from typing import Tuple
 from typing import Union
-from urllib3.exceptions import LocationParseError
-from urllib3.util import parse_url
 
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
 import requests
+from urllib3.exceptions import LocationParseError
+from urllib3.util import parse_url
 
 import apache_beam as beam
 from apache_beam.coders import coders
