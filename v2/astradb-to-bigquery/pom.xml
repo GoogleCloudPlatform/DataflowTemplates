@@ -47,6 +47,12 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <dependency>
+            <groupId>org.apache.beam</groupId>
+            <artifactId>beam-vendor-guava-32_1_2-jre</artifactId>
+            <version>0.1</version>
+            <scope>runtime</scope>
+        </dependency>
         <!-- Removed beam-vendor-guava-26_0-jre dependency to fix CVE-2023-2976.
              Astra moves past Beam 2.50: https://github.com/DataStax-Examples/beam-sdks-java-io-astra/blob/main/pom.xml#L18
              This workaround is no longer needed as project now uses Beam 2.67.0. -->
