@@ -112,11 +112,15 @@ public final class TrackedSpannerTable implements Serializable {
             pkOrdinalPosition);
     if (pkOrdinalPosition == -1) {
       this.nonPkColumns.add(newSpannerColumnObj);
+      Collections.sort(this.nonPkColumns, new SortByOrdinalPosition());
       this.nonPkColumnsNamesSet.add(columnName);
     } else {
       this.pkColumns.add(newSpannerColumnObj);
+      Collections.sort(this.pkColumns, new SortByPkOrdinalPosition());
     }
-    this.allColumns.add(newSpannerColumnObj);
+    this.allColumns = new ArrayList<>(this.pkColumns.size() + this.nonPkColumns.size());
+    this.allColumns.addAll(this.pkColumns);
+    this.allColumns.addAll(this.nonPkColumns);
   }
 
   @Override

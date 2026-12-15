@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import org.apache.beam.sdk.io.gcp.spanner.changestreams.model.ModType;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -294,12 +295,14 @@ public class SpannerToBigQueryUtils {
   }
 
   public static void addSpannerNonPkColumnsToTableRow(
-      String newValuesJson,
+      @Nullable String newValuesJson,
       List<TrackedSpannerColumn> spannerNonPkColumns,
       TableRow tableRow,
       ModType modType) {
     JSONObject newValuesJsonObject =
-        new JSONObject(modType == ModType.DELETE ? "{}" : newValuesJson);
+        modType == ModType.DELETE || newValuesJson == null || newValuesJson.isEmpty()
+            ? new JSONObject()
+            : new JSONObject(newValuesJson);
     for (TrackedSpannerColumn spannerColumn : spannerNonPkColumns) {
       String columnName = spannerColumn.getName();
       Type columnType = spannerColumn.getType();
