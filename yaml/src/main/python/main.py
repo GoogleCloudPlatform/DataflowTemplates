@@ -105,12 +105,12 @@ def _get_pipeline_yaml(argv):
 def _load_options_map(template_section):
     """Loads parameter group definitions referenced by `options_file`."""
     options_map = {}
-    for name in template_section.get('options_file', []):
+    for name in (template_section.get('options_file') or []):
         try:
             with FileSystems.open(f"options/{name}.yaml") as f:
-                options_data = yaml.safe_load(f)
-                for opt in options_data.get('options', []):
-                    options_map[opt['name']] = opt['parameters']
+                options_data = yaml.safe_load(f) or {}
+                for opt in (options_data.get('options') or []):
+                    options_map[opt['name']] = opt.get('parameters') or []
         except Exception as e:
             logging.warning(f"Could not read options file: options/{name}.yaml. Error: {e}")
     return options_map
@@ -132,7 +132,7 @@ def _get_pipeline_with_options(yaml_pipeline):
         options_map = _load_options_map(template_section)
 
         expanded_params = []
-        for param in template_section.get('parameters', []):
+        for param in (template_section.get('parameters') or []):
             if isinstance(param, str) and param in options_map:
                 expanded_params.extend(options_map[param])
             else:
@@ -148,10 +148,12 @@ def _get_pipeline_with_options(yaml_pipeline):
 def _get_password_param_names(yaml_template):
     """Returns parameter names marked `type: password` in template metadata."""
     try:
-        env = Environment(undefined=_UndefinedMarker)
-        rendered = env.from_string(yaml_template).render(datetime=datetime)
-        data = yaml.safe_load(rendered)
-    except Exception:
+        stripped = re.sub(r'\{\{.*?\}\}', '', yaml_template, flags=re.DOTALL)
+        stripped = re.sub(r'\{%.*?%\}', '', stripped, flags=re.DOTALL)
+        stripped = re.sub(r'\{#.*?#\}', '', stripped, flags=re.DOTALL)
+        data = yaml.safe_load(stripped)
+    except Exception as e:
+        logging.warning("Failed to parse template for password parameters: %s", e)
         return set()
     if not isinstance(data, dict):
         return set()
@@ -165,7 +167,7 @@ def _get_password_param_names(yaml_template):
         else {}
     )
     password_params = set()
-    for param in template_section.get('parameters', []):
+    for param in (template_section.get('parameters') or []):
         if isinstance(param, str) and param in options_map:
             entries = options_map[param]
         else:

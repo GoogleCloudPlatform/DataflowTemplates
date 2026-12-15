@@ -403,5 +403,47 @@ class TestMain(unittest.TestCase):
             ],
         )
 
+    def test_get_password_param_names_handles_complex_jinja_and_null_fields(self):
+        yaml_with_complex_jinja = """
+        template:
+            name: Complex_Template
+            parameters:
+                - name: password
+                  type: password
+        pipeline:
+            type: chain
+            transforms:
+                - type: WriteToPostgres
+                  config:
+                      host: {{ conn.host }}
+                      password: {{ password | tojson }}
+                      {% for item in items %}
+                      - {{ item.name }}
+                      {% endfor %}
+        """
+        self.assertEqual(
+            main._get_password_param_names(yaml_with_complex_jinja),
+            {'password'},
+        )
+
+        yaml_with_null_sections = """
+        template:
+            name: Null_Fields_Template
+            options_file:
+            parameters:
+        pipeline:
+            type: chain
+        """
+        self.assertEqual(
+            main._get_password_param_names(yaml_with_null_sections),
+            set(),
+        )
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertEqual(main._get_password_param_names(':\n  - [invalid'), set())
+        self.assertTrue(
+            any('Failed to parse template for password parameters' in m for m in logs.output)
+        )
+
 if __name__ == '__main__':
     unittest.main()
