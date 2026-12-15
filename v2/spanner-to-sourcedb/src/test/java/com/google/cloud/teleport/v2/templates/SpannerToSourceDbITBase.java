@@ -38,11 +38,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import javax.annotation.Nullable;
 import org.apache.beam.it.cassandra.CassandraResourceManager;
 import org.apache.beam.it.common.PipelineLauncher;
 import org.apache.beam.it.common.utils.IORedirectUtil;
@@ -207,10 +207,34 @@ public abstract class SpannerToSourceDbITBase extends TemplateTestBase {
       GcsResourceManager gcsResourceManager,
       Map<String, JDBCResourceManager> shardNameToJdbcResourceManagerMaps)
       throws IOException {
+    createAndUploadShardConfigToGcs(
+        gcsResourceManager, shardNameToJdbcResourceManagerMaps, /* connectionProperties= */ null);
+  }
 
+  protected void createAndUploadShardConfigToGcs(
+      GcsResourceManager gcsResourceManager, JDBCResourceManager jdbcResourceManagers)
+      throws IOException {
+    createAndUploadShardConfigToGcs(
+        gcsResourceManager, jdbcResourceManagers, /* connectionProperties= */ null);
+  }
+
+  protected void createAndUploadShardConfigToGcs(
+      GcsResourceManager gcsResourceManager,
+      JDBCResourceManager jdbcResourceManager,
+      @Nullable String connectionProperties)
+      throws IOException {
+    createAndUploadShardConfigToGcs(
+        gcsResourceManager, Map.of("Shard1", jdbcResourceManager), connectionProperties);
+  }
+
+  private void createAndUploadShardConfigToGcs(
+      GcsResourceManager gcsResourceManager,
+      Map<String, JDBCResourceManager> shardNameToJdbcResourceManagerMaps,
+      @Nullable String connectionProperties)
+      throws IOException {
     List<Shard> shards =
         shardNameToJdbcResourceManagerMaps.entrySet().stream()
-            .map(e -> createShardConfig(e.getValue(), e.getKey()))
+            .map(e -> createShardConfig(e.getValue(), e.getKey(), connectionProperties))
             .toList();
     JdbcShardConfig jdbcShardConfig = new JdbcShardConfig();
     jdbcShardConfig.setShardConfigs(shards);
@@ -220,24 +244,17 @@ public abstract class SpannerToSourceDbITBase extends TemplateTestBase {
     gcsResourceManager.createArtifact("input/shard.json", shardFileContents);
   }
 
-  protected void createAndUploadShardConfigToGcs(
-      GcsResourceManager gcsResourceManager, JDBCResourceManager jdbcResourceManagers)
-      throws IOException {
-    List<Shard> shards =
-        Collections.singletonList(createShardConfig(jdbcResourceManagers, "Shard1"));
-    JdbcShardConfig jdbcShardConfig = new JdbcShardConfig();
-    jdbcShardConfig.setShardConfigs(shards);
-    JsonObject jsObj = new Gson().toJsonTree(jdbcShardConfig).getAsJsonObject();
-    String shardFileContents = jsObj.toString();
-    LOG.info("Shard file contents: {}", shardFileContents);
-    gcsResourceManager.createArtifact("input/shard.json", shardFileContents);
-  }
-
-  private Shard createShardConfig(JDBCResourceManager jdbcResourceManager, String shardId) {
+  private Shard createShardConfig(
+      JDBCResourceManager jdbcResourceManager,
+      String shardId,
+      @Nullable String connectionProperties) {
     Shard shard = new Shard();
     shard.setLogicalShardId(shardId);
     shard.setUser(jdbcResourceManager.getUsername());
     shard.setPassword(jdbcResourceManager.getPassword());
+    if (connectionProperties != null && !connectionProperties.isEmpty()) {
+      shard.setConnectionProperties(connectionProperties);
+    }
     if (jdbcResourceManager instanceof SpannerOracleResourceManager) {
       // Oracle ITs write to a per-test isolated user (schema) on the shared Oracle container.
       if (shardId.equals("Shard1") && testUsername != null) {
