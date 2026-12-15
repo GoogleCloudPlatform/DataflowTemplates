@@ -573,6 +573,10 @@ CREATE TABLE "bfile_table" ("id" NUMBER PRIMARY KEY, "bfile_col" BFILE);
 INSERT INTO "bfile_table" ("id", "bfile_col") VALUES (1, BFILENAME('DIR', 'file.txt'));
 INSERT INTO "bfile_table" ("id", "bfile_col") VALUES (2, NULL);
 
+CREATE TABLE "bfile_to_bytea_table" ("id" NUMBER PRIMARY KEY, "bfile_col" BFILE);
+INSERT INTO "bfile_to_bytea_table" ("id", "bfile_col") VALUES (1, BFILENAME('DIR', 'file.txt'));
+INSERT INTO "bfile_to_bytea_table" ("id", "bfile_col") VALUES (2, NULL);
+
 CREATE TABLE "bfile_to_varchar_url_table" ("id" NUMBER PRIMARY KEY, "bfile_col" BFILE);
 INSERT INTO "bfile_to_varchar_url_table" ("id", "bfile_col") VALUES (1, BFILENAME('DIR', 'file.txt'));
 INSERT INTO "bfile_to_varchar_url_table" ("id", "bfile_col") VALUES (2, NULL);

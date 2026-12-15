@@ -64,7 +64,10 @@ public class OracleSrcToSpSourceConnector extends AbstractJdbcSrcToSpSourceConne
           .put("BLOB", UnifiedMappingProvider.Type.BYTES)
           .put("ROWID", UnifiedMappingProvider.Type.STRING)
           .put("UROWID", UnifiedMappingProvider.Type.STRING)
-          .put("BFILE", UnifiedMappingProvider.Type.STRING)
+          // BFILE references external OS files not readable via JDBC without opening them, and
+          // Datastream writes NULL for BFILE. Map to UNSUPPORTED (NULL) for Bulk/Live parity and
+          // compatibility with both STRING/VARCHAR and BYTES/BYTEA Spanner targets.
+          .put("BFILE", UnifiedMappingProvider.Type.UNSUPPORTED)
           .put("LONG RAW", UnifiedMappingProvider.Type.BYTES)
           .put("LONG", UnifiedMappingProvider.Type.STRING)
           .put("JSON", UnifiedMappingProvider.Type.JSON)

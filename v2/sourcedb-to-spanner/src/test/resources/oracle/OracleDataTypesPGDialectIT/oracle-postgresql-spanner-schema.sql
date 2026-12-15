@@ -105,6 +105,8 @@ CREATE TABLE "nclob_table" ("id" BIGINT PRIMARY KEY, "nclob_col" VARCHAR);
 
 CREATE TABLE "bfile_table" ("id" BIGINT PRIMARY KEY, "bfile_col" VARCHAR);
 
+CREATE TABLE "bfile_to_bytea_table" ("id" BIGINT PRIMARY KEY, "bfile_col" BYTEA);
+
 CREATE TABLE "bfile_to_varchar_url_table" ("id" BIGINT PRIMARY KEY, "bfile_col" VARCHAR);
 CREATE TABLE "long_table" ("id" BIGINT PRIMARY KEY, "long_col" VARCHAR);
 

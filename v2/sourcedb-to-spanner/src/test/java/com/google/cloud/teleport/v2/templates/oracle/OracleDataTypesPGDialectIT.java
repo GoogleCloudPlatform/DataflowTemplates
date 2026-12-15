@@ -131,7 +131,9 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
       if (tableName.endsWith("_to_bytes_table") && !tableName.equals("raw_to_bytes_table")) {
         continue;
       }
-      if (tableName.endsWith("_to_bytea_table") && !tableName.equals("raw_to_bytea_table")) {
+      if (tableName.endsWith("_to_bytea_table")
+          && !tableName.equals("raw_to_bytea_table")
+          && !tableName.equals("bfile_to_bytea_table")) {
         continue;
       }
       if (entry.getValue().isEmpty()) {
@@ -667,7 +669,8 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("id", "5", "decimal_col", "-9.22337203685476E14")));
     expectedData.put(
         "bfile_table",
-        java.util.Arrays.asList(Map.of("id", "1", "bfile_col", "BFILE://DIR/file.txt")));
+        java.util.Arrays.asList(
+            Map.of("id", "1", "bfile_col", "NULL"), Map.of("id", "2", "bfile_col", "NULL")));
     expectedData.put(
         "national_character_table",
         java.util.Arrays.asList(
@@ -733,7 +736,8 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("smallint_col", "922337203685476.000000000", "id", "5")));
     expectedData.put(
         "bfile_to_varchar_url_table",
-        java.util.Arrays.asList(Map.of("id", "1", "bfile_col", "BFILE://DIR/file.txt")));
+        java.util.Arrays.asList(
+            Map.of("id", "1", "bfile_col", "NULL"), Map.of("id", "2", "bfile_col", "NULL")));
     expectedData.put(
         "national_character_to_varchar_table",
         java.util.Arrays.asList(
@@ -815,7 +819,10 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("national_char_varying_col", "DROP TABLE", "id", "3"),
             Map.of(
                 "national_char_varying_col", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA...", "id", "4")));
-    expectedData.put("bfile_to_bytea_table", java.util.Arrays.asList());
+    expectedData.put(
+        "bfile_to_bytea_table",
+        java.util.Arrays.asList(
+            Map.of("id", "1", "bfile_col", "NULL"), Map.of("id", "2", "bfile_col", "NULL")));
     expectedData.put(
         "varchar2_to_bytea_table",
         java.util.Arrays.asList(

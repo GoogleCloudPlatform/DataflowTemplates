@@ -62,7 +62,7 @@ public class OracleSrcToSpSourceConnectorTest {
     assertThat(connector.getTypeMapping().get("DATE"))
         .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP));
     assertThat(connector.getTypeMapping().get("BFILE"))
-        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.STRING));
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.UNSUPPORTED));
   }
 
   @Test

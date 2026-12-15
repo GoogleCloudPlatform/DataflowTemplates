@@ -16,25 +16,30 @@
 package com.google.cloud.teleport.v2.source.oracle.reader.io.jdbc.rowmapper.provider;
 
 import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.google.cloud.spanner.Dialect;
+import com.google.cloud.spanner.Value;
+import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMapper;
+import com.google.cloud.teleport.v2.reader.io.row.SourceRow;
+import com.google.cloud.teleport.v2.reader.io.schema.SourceSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.schema.SourceTableSchema;
+import com.google.cloud.teleport.v2.reader.io.schema.typemapping.UnifiedTypeMapper;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
+import com.google.cloud.teleport.v2.source.oracle.OracleSrcToSpSourceConnector;
+import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
+import com.google.cloud.teleport.v2.spanner.migrations.avro.GenericRecordTypeConvertor;
+import com.google.cloud.teleport.v2.spanner.migrations.schema.IdentityMapper;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
-import java.sql.CallableStatement;
-import java.sql.Connection;
 import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.sql.Types;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
-import oracle.jdbc.OracleBfile;
+import java.util.Map;
 import org.apache.avro.generic.GenericRecord;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -130,281 +135,99 @@ public class OracleJdbcValueMappingsTest {
         .isNull();
   }
 
-  /** Simulates an OracleBfile object loaded from an isolated driver classloader. */
-  public static class CustomClassLoaderBfile {
-    private final String dirAlias;
-    private final String name;
-
-    public CustomClassLoaderBfile(String dirAlias, String name) {
-      this.dirAlias = dirAlias;
-      this.name = name;
-    }
-
-    public String getDirAlias() {
-      return dirAlias;
-    }
-
-    public String getName() {
-      return name;
-    }
-  }
-
   @Test
-  public void testBfileExtractsLocatorUriWithoutOpeningFile() throws Exception {
+  public void testBfileReturnsNullWithoutReadingResultSet() throws Exception {
     ResultSet rs = mock(ResultSet.class);
-    OracleBfile mockBfile = mock(OracleBfile.class);
-    when(mockBfile.getDirAlias()).thenReturn("DATA_PUMP_DIR");
-    when(mockBfile.getName()).thenReturn("report.pdf");
-    when(rs.getObject("ext_bfile")).thenReturn(mockBfile);
 
     JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    Object mapped = bfileMapper.mapValue(rs, "ext_bfile", null);
+    assertThat(bfileMapper.mapValue(rs, "bfile_col", null)).isNull();
+    verifyNoInteractions(rs);
 
-    assertThat(mapped).isEqualTo("BFILE://DATA_PUMP_DIR/report.pdf");
-    verify(mockBfile, never()).openFile();
-    verify(rs, never()).getBytes("ext_bfile");
-  }
-
-  @Test
-  public void testBfileNullReturnsNull() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    when(rs.getObject("ext_bfile")).thenReturn(null);
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThat(bfileMapper.mapValue(rs, "ext_bfile", null)).isNull();
-  }
-
-  @Test
-  public void testBfileReflectiveFallbackForIsolatedClassLoader() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    when(rs.getObject("ext_bfile"))
-        .thenReturn(new CustomClassLoaderBfile("EXT_DIR", "sub/file.bin"));
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThat(bfileMapper.mapValue(rs, "ext_bfile", null))
-        .isEqualTo("BFILE://EXT_DIR/sub/file.bin");
-  }
-
-  @Test
-  public void testBfileCharSequenceFallback() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    when(rs.getObject("ext_bfile")).thenReturn("BFILE://DIR/file.txt");
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThat(bfileMapper.mapValue(rs, "ext_bfile", null)).isEqualTo("BFILE://DIR/file.txt");
-  }
-
-  @Test
-  public void testBfilePropagatesSqlException() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    OracleBfile mockBfile = mock(OracleBfile.class);
-    when(mockBfile.getDirAlias()).thenThrow(new SQLException("ORA-22285 test"));
-    when(rs.getObject("ext_bfile")).thenReturn(mockBfile);
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThrows(SQLException.class, () -> bfileMapper.mapValue(rs, "ext_bfile", null));
-  }
-
-  @Test
-  public void testBfileUnsupportedObjectTypeThrowsSqlException() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    when(rs.getObject("ext_bfile")).thenReturn(42);
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThrows(SQLException.class, () -> bfileMapper.mapValue(rs, "ext_bfile", null));
-  }
-
-  /** Public interface implemented by a non-public proxy class to test reflective lookup. */
-  public interface PublicBfileLocator {
-    String getDirAlias();
-
-    String getName();
-  }
-
-  private static final class PrivateBfileProxy implements PublicBfileLocator {
-    private final String dirAlias;
-    private final String name;
-
-    PrivateBfileProxy(String dirAlias, String name) {
-      this.dirAlias = dirAlias;
-      this.name = name;
-    }
-
-    @Override
-    public String getDirAlias() {
-      return dirAlias;
-    }
-
-    @Override
-    public String getName() {
-      return name;
-    }
-  }
-
-  /** Simulates an isolated-classloader BFILE whose getters throw exceptions. */
-  public static class ThrowingReflectiveBfile {
-    private final Throwable toThrow;
-
-    public ThrowingReflectiveBfile(Throwable toThrow) {
-      this.toThrow = toThrow;
-    }
-
-    public String getDirAlias() throws Exception {
-      if (toThrow instanceof SQLException) {
-        throw (SQLException) toThrow;
-      }
-      if (toThrow instanceof RuntimeException) {
-        throw (RuntimeException) toThrow;
-      }
-      throw new IllegalStateException(toThrow);
-    }
-
-    public String getName() {
-      return "unused";
-    }
-  }
-
-  @Test
-  public void testBfileUsesSingleRoundtripCallableStatementWhenConnectionAvailable()
-      throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    Statement stmt = mock(Statement.class);
-    Connection conn = mock(Connection.class);
-    CallableStatement cs = mock(CallableStatement.class);
-    OracleBfile mockBfile = mock(OracleBfile.class);
-
-    when(rs.getObject("ext_bfile")).thenReturn(mockBfile);
-    when(rs.getStatement()).thenReturn(stmt);
-    when(stmt.getConnection()).thenReturn(conn);
-    when(conn.prepareCall("begin sys.dbms_lob.fileGetName(?, ?, ?); end;")).thenReturn(cs);
-    when(cs.getString(2)).thenReturn("DATA_PUMP_DIR");
-    when(cs.getString(3)).thenReturn("report.pdf");
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    Object mapped = bfileMapper.mapValue(rs, "ext_bfile", null);
-
-    assertThat(mapped).isEqualTo("BFILE://DATA_PUMP_DIR/report.pdf");
-    verify(cs).setObject(1, mockBfile);
-    verify(cs).registerOutParameter(2, Types.VARCHAR);
-    verify(cs).registerOutParameter(3, Types.VARCHAR);
-    verify(cs).execute();
-    verify(cs).close();
-    verify(mockBfile, never()).getDirAlias();
-    verify(mockBfile, never()).getName();
-    verify(mockBfile, never()).openFile();
-  }
-
-  @Test
-  public void testBfilePartialAndNullLocatorParts() throws Exception {
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-
-    ResultSet rsBothNull = mock(ResultSet.class);
-    OracleBfile bothNull = mock(OracleBfile.class);
-    when(bothNull.getDirAlias()).thenReturn(null);
-    when(bothNull.getName()).thenReturn(null);
-    when(rsBothNull.getObject("ext_bfile")).thenReturn(bothNull);
-    assertThat(bfileMapper.mapValue(rsBothNull, "ext_bfile", null)).isNull();
-
-    ResultSet rsDirNull = mock(ResultSet.class);
-    OracleBfile dirNull = mock(OracleBfile.class);
-    when(dirNull.getDirAlias()).thenReturn(null);
-    when(dirNull.getName()).thenReturn("file.txt");
-    when(rsDirNull.getObject("ext_bfile")).thenReturn(dirNull);
-    assertThat(bfileMapper.mapValue(rsDirNull, "ext_bfile", null)).isEqualTo("BFILE:///file.txt");
-
-    ResultSet rsNameNull = mock(ResultSet.class);
-    OracleBfile nameNull = mock(OracleBfile.class);
-    when(nameNull.getDirAlias()).thenReturn("DIR");
-    when(nameNull.getName()).thenReturn(null);
-    when(rsNameNull.getObject("ext_bfile")).thenReturn(nameNull);
-    assertThat(bfileMapper.mapValue(rsNameNull, "ext_bfile", null)).isEqualTo("BFILE://DIR/");
-  }
-
-  @Test
-  public void testBfileReflectiveFallbackViaPublicInterfaceOnNonPublicClass() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    when(rs.getObject("ext_bfile")).thenReturn(new PrivateBfileProxy("PROXY_DIR", "doc.bin"));
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThat(bfileMapper.mapValue(rs, "ext_bfile", null)).isEqualTo("BFILE://PROXY_DIR/doc.bin");
-  }
-
-  @Test
-  public void testBfileReflectiveFallbackPropagatesInvocationTargetExceptions() throws Exception {
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-
-    SQLException sqlCause = new SQLException("ORA-22285 reflective");
-    ResultSet rsSql = mock(ResultSet.class);
-    when(rsSql.getObject("ext_bfile")).thenReturn(new ThrowingReflectiveBfile(sqlCause));
-    SQLException thrownSql =
-        assertThrows(SQLException.class, () -> bfileMapper.mapValue(rsSql, "ext_bfile", null));
-    assertThat((Throwable) thrownSql).isSameInstanceAs(sqlCause);
-
-    IllegalStateException runtimeCause = new IllegalStateException("locator error");
-    ResultSet rsRuntime = mock(ResultSet.class);
-    when(rsRuntime.getObject("ext_bfile")).thenReturn(new ThrowingReflectiveBfile(runtimeCause));
-    SQLException thrownRuntime =
-        assertThrows(SQLException.class, () -> bfileMapper.mapValue(rsRuntime, "ext_bfile", null));
-    assertThat((Throwable) thrownRuntime).hasCauseThat().isSameInstanceAs(runtimeCause);
-  }
-
-  /** Public base class extended by a non-public subclass to test reflective superclass lookup. */
-  public static class PublicBfileBase {
-    private final String dirAlias;
-    private final String name;
-
-    protected PublicBfileBase(String dirAlias, String name) {
-      this.dirAlias = dirAlias;
-      this.name = name;
-    }
-
-    public String getDirAlias() {
-      return dirAlias;
-    }
-
-    public String getName() {
-      return name;
-    }
-  }
-
-  private static final class PrivateBfileSubclass extends PublicBfileBase {
-    PrivateBfileSubclass(String dirAlias, String name) {
-      super(dirAlias, name);
-    }
-  }
-
-  /** Object with non-String return type on getDirAlias(), must be rejected with SQLException. */
-  public static class NonStringReturnBfile {
-    public Integer getDirAlias() {
-      return 123;
-    }
-
-    public String getName() {
-      return "file.bin";
-    }
-  }
-
-  @Test
-  public void testBfileReflectiveFallbackViaPublicSuperclassOnNonPublicSubclass() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    when(rs.getObject("ext_bfile")).thenReturn(new PrivateBfileSubclass("SUPER_DIR", "item.bin"));
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThat(bfileMapper.mapValue(rs, "ext_bfile", null)).isEqualTo("BFILE://SUPER_DIR/item.bin");
-  }
-
-  @Test
-  public void testBfileReflectiveFallbackRejectsNonStringReturnType() throws Exception {
-    ResultSet rs = mock(ResultSet.class);
-    when(rs.getObject("ext_bfile")).thenReturn(new NonStringReturnBfile());
-
-    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
-    assertThrows(SQLException.class, () -> bfileMapper.mapValue(rs, "ext_bfile", null));
-  }
-
-  @Test
-  public void testBfileColumnSizeEstimate() {
     int size = provider.estimateColumnSize(new SourceColumnType("BFILE", new Long[] {}, null));
-    assertThat(size).isEqualTo(4000);
+    assertThat(size).isEqualTo(0);
+  }
+
+  @Test
+  public void testBfileMapsToNullForGoogleSqlAndPostgresStringAndBytesTargets() throws Exception {
+    OracleSrcToSpSourceConnector connector = new OracleSrcToSpSourceConnector();
+    SourceTableSchema tableSchema =
+        SourceTableSchema.builder(new UnifiedTypeMapper(connector.getTypeMapping()))
+            .setTableName("bfile_table")
+            .addSourceColumnNameToSourceColumnType(
+                "id", new SourceColumnType("NUMBER", new Long[] {10L, 0L}, null))
+            .addSourceColumnNameToSourceColumnType(
+                "bfile_str", new SourceColumnType("BFILE", new Long[] {}, null))
+            .addSourceColumnNameToSourceColumnType(
+                "bfile_bytes", new SourceColumnType("BFILE", new Long[] {}, null))
+            .setEstimatedRowSize(22L)
+            .build();
+
+    ResultSet rs = mock(ResultSet.class);
+    when(rs.getString("id")).thenReturn("1");
+
+    JdbcSourceRowMapper rowMapper =
+        new JdbcSourceRowMapper(
+            provider,
+            SourceSchemaReference.ofJdbc(
+                JdbcSchemaReference.builder().setDbName("ORCLPDB1").build()),
+            tableSchema,
+            "shard1");
+    SourceRow sourceRow = rowMapper.mapRow(rs);
+    GenericRecord payload = sourceRow.getPayload();
+    assertThat(payload.get("bfile_str")).isNull();
+    assertThat(payload.get("bfile_bytes")).isNull();
+
+    Ddl gsqlDdl =
+        Ddl.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .createTable("bfile_table")
+            .column("id")
+            .int64()
+            .notNull()
+            .endColumn()
+            .column("bfile_str")
+            .string()
+            .max()
+            .endColumn()
+            .column("bfile_bytes")
+            .bytes()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    Map<String, Value> gsqlValues =
+        new GenericRecordTypeConvertor(new IdentityMapper(gsqlDdl), "", "shard1", null)
+            .transformChangeEvent(payload, "bfile_table");
+    assertThat(gsqlValues.get("id")).isEqualTo(Value.int64(1L));
+    assertThat(gsqlValues.get("bfile_str")).isEqualTo(Value.string(null));
+    assertThat(gsqlValues.get("bfile_bytes")).isEqualTo(Value.bytes(null));
+
+    Ddl pgDdl =
+        Ddl.builder(Dialect.POSTGRESQL)
+            .createTable("bfile_table")
+            .column("id")
+            .pgInt8()
+            .notNull()
+            .endColumn()
+            .column("bfile_str")
+            .pgVarchar()
+            .max()
+            .endColumn()
+            .column("bfile_bytes")
+            .pgBytea()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    Map<String, Value> pgValues =
+        new GenericRecordTypeConvertor(new IdentityMapper(pgDdl), "", "shard1", null)
+            .transformChangeEvent(payload, "bfile_table");
+    assertThat(pgValues.get("id")).isEqualTo(Value.int64(1L));
+    assertThat(pgValues.get("bfile_str")).isEqualTo(Value.string(null));
+    assertThat(pgValues.get("bfile_bytes")).isEqualTo(Value.bytes(null));
   }
 }
