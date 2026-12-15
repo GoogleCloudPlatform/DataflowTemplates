@@ -108,9 +108,11 @@ def _load_options_map(template_section):
     for name in (template_section.get('options_file') or []):
         try:
             with FileSystems.open(f"options/{name}.yaml") as f:
-                options_data = yaml.safe_load(f) or {}
-                for opt in (options_data.get('options') or []):
-                    options_map[opt['name']] = opt.get('parameters') or []
+                options_data = yaml.safe_load(f)
+                if isinstance(options_data, dict):
+                    for opt in (options_data.get('options') or []):
+                        if isinstance(opt, dict) and 'name' in opt:
+                            options_map[opt['name']] = opt.get('parameters') or []
         except Exception as e:
             logging.warning(f"Could not read options file: options/{name}.yaml. Error: {e}")
     return options_map
@@ -145,16 +147,56 @@ def _get_pipeline_with_options(yaml_pipeline):
         return yaml_pipeline
 
 
+def _extract_template_section_yaml(yaml_template):
+    """Extracts the top-level `template:` YAML block to avoid Jinja in `pipeline:`."""
+    lines = yaml_template.splitlines()
+    top_indent = None
+    for line in lines:
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith('#') or stripped in ('---', '...'):
+            continue
+        indent = len(line) - len(stripped)
+        if top_indent is None or indent < top_indent:
+            top_indent = indent
+    if top_indent is None:
+        return None
+
+    template_lines = []
+    in_template = False
+    for line in lines:
+        stripped = line.lstrip()
+        indent = len(line) - len(stripped)
+        if not in_template:
+            if indent == top_indent and re.match(r'template\s*:(?:\s|$)', stripped):
+                in_template = True
+                template_lines.append(line)
+        else:
+            if not stripped or stripped.startswith('#') or indent > top_indent:
+                template_lines.append(line)
+            else:
+                break
+    return '\n'.join(template_lines) if template_lines else None
+
+
 def _get_password_param_names(yaml_template):
     """Returns parameter names marked `type: password` in template metadata."""
-    try:
-        stripped = re.sub(r'\{\{.*?\}\}', '', yaml_template, flags=re.DOTALL)
-        stripped = re.sub(r'\{%.*?%\}', '', stripped, flags=re.DOTALL)
-        stripped = re.sub(r'\{#.*?#\}', '', stripped, flags=re.DOTALL)
-        data = yaml.safe_load(stripped)
-    except Exception as e:
-        logging.warning("Failed to parse template for password parameters: %s", e)
-        return set()
+    data = None
+    template_block = _extract_template_section_yaml(yaml_template)
+    if template_block is not None:
+        try:
+            data = yaml.safe_load(template_block)
+        except Exception as e:
+            logging.warning("Failed to parse template section for password parameters: %s", e)
+            return set()
+    else:
+        try:
+            stripped = re.sub(r'\{\{.*?\}\}', '', yaml_template, flags=re.DOTALL)
+            stripped = re.sub(r'\{%.*?%\}', '', stripped, flags=re.DOTALL)
+            stripped = re.sub(r'\{#.*?#\}', '', stripped, flags=re.DOTALL)
+            data = yaml.safe_load(stripped)
+        except Exception as e:
+            logging.warning("Failed to parse template for password parameters: %s", e)
+            return set()
     if not isinstance(data, dict):
         return set()
     template_section = data.get('template')

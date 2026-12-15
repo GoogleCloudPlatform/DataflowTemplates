@@ -445,5 +445,36 @@ class TestMain(unittest.TestCase):
             any('Failed to parse template for password parameters' in m for m in logs.output)
         )
 
+    def test_get_password_param_names_ignores_unparseable_jinja_in_pipeline(self):
+        yaml_with_jinja_breaking_pipeline = """
+        pipeline:
+            type: chain
+            transforms:
+                - type: WriteToPostgres
+                  config:
+                      template: "nested-key-should-not-match"
+                      {{ dynamic_key }}: {% if a %}foo: 1{% else %}bar: 2{% endif %}
+        template:
+            name: Broken_Pipeline_Jinja_Template
+            parameters:
+                - name: password
+                  type: password
+        """
+        self.assertEqual(
+            main._get_password_param_names(yaml_with_jinja_breaking_pipeline),
+            {'password'},
+        )
+
+    @patch('main.FileSystems')
+    def test_load_options_map_ignores_non_dict_options_file(self, mock_fs):
+        mock_fs.open.side_effect = [
+            mock_open(read_data='')(),
+            mock_open(read_data='- just_a_list\n')(),
+        ]
+        self.assertEqual(
+            main._load_options_map({'options_file': ['empty', 'list_opts']}),
+            {},
+        )
+
 if __name__ == '__main__':
     unittest.main()
