@@ -40,6 +40,7 @@ except ImportError:
     ml_dependencies = None
 
 UNDEFINED_MARKER = "__UNDEFINED_JINJA_VARIABLE__"
+REDACTED_VALUE = "<REDACTED>"
 PYTHON_LAUNCHER_YAML_INDEX = "yaml-templates-index"
 GOOG_DATAFLOW_PROVIDED_TEMPLATE_NAME = 'goog-dataflow-provided-template-name'
 
@@ -101,6 +102,20 @@ def _get_pipeline_yaml(argv):
     return pipeline_yaml
 
 
+def _load_options_map(template_section):
+    """Loads parameter group definitions referenced by `options_file`."""
+    options_map = {}
+    for name in template_section.get('options_file', []):
+        try:
+            with FileSystems.open(f"options/{name}.yaml") as f:
+                options_data = yaml.safe_load(f)
+                for opt in options_data.get('options', []):
+                    options_map[opt['name']] = opt['parameters']
+        except Exception as e:
+            logging.warning(f"Could not read options file: options/{name}.yaml. Error: {e}")
+    return options_map
+
+
 def _get_pipeline_with_options(yaml_pipeline):
     """Expands the YAML template by merging options from `options_file` directives.
 
@@ -114,15 +129,7 @@ def _get_pipeline_with_options(yaml_pipeline):
     template_section = data.get('template', {})
 
     if 'options_file' in template_section:
-        options_map = {}
-        for name in template_section.get('options_file', []):
-            try:
-                with FileSystems.open(f"options/{name}.yaml") as f:
-                    options_data = yaml.safe_load(f)
-                    for opt in options_data.get('options', []):
-                        options_map[opt['name']] = opt['parameters']
-            except Exception as e:
-                logging.warning(f"Could not read options file: options/{name}.yaml. Error: {e}")
+        options_map = _load_options_map(template_section)
 
         expanded_params = []
         for param in template_section.get('parameters', []):
@@ -136,6 +143,76 @@ def _get_pipeline_with_options(yaml_pipeline):
         return yaml.dump(data)
     else:
         return yaml_pipeline
+
+
+def _get_password_param_names(yaml_template):
+    """Returns parameter names marked `type: password` in template metadata."""
+    try:
+        env = Environment(undefined=_UndefinedMarker)
+        rendered = env.from_string(yaml_template).render(datetime=datetime)
+        data = yaml.safe_load(rendered)
+    except Exception:
+        return set()
+    if not isinstance(data, dict):
+        return set()
+    template_section = data.get('template')
+    if not isinstance(template_section, dict):
+        return set()
+
+    options_map = (
+        _load_options_map(template_section)
+        if 'options_file' in template_section
+        else {}
+    )
+    password_params = set()
+    for param in template_section.get('parameters', []):
+        if isinstance(param, str) and param in options_map:
+            entries = options_map[param]
+        else:
+            entries = [param]
+        for entry in entries:
+            if (
+                isinstance(entry, dict)
+                and entry.get('type') == 'password'
+                and entry.get('name')
+            ):
+                password_params.add(entry['name'])
+    return password_params
+
+
+def _redact_args(args, password_param_names, yaml_pipeline_override=None):
+    """Returns a copy of CLI args with password values and rendered YAML redacted."""
+    redacted = []
+    redact_next = False
+    for arg in args:
+        if redact_next:
+            redacted.append(REDACTED_VALUE)
+            redact_next = False
+            continue
+        if yaml_pipeline_override is not None and arg.startswith('--yaml_pipeline='):
+            redacted.append(f'--yaml_pipeline={yaml_pipeline_override}')
+            continue
+        if arg.startswith('--'):
+            flag_body = arg[2:]
+            if '=' in flag_body:
+                key, _ = flag_body.split('=', 1)
+                if key in password_param_names:
+                    redacted.append(f'--{key}={REDACTED_VALUE}')
+                    continue
+            elif flag_body in password_param_names:
+                redacted.append(arg)
+                redact_next = True
+                continue
+        redacted.append(arg)
+    return redacted
+
+
+def _redact_jinja_vars(provided_jinja_vars, password_param_names):
+    """Returns a copy of Jinja variables with password values redacted."""
+    return {
+        k: (REDACTED_VALUE if k in password_param_names else v)
+        for k, v in provided_jinja_vars.items()
+    }
 
 
 def _get_cleaned_pipeline(yaml_template, provided_jinja_vars):
@@ -193,10 +270,12 @@ def run(argv=None):
     8. Executes the Beam pipeline.
     """
 
-    yaml_pipeline = _get_pipeline_yaml(argv)
-    logging.info("Yaml pipeline: \n%s\n", pprint.pformat(yaml_pipeline, indent=2))
+    raw_yaml_pipeline = _get_pipeline_yaml(argv)
+    logging.info("Yaml pipeline: \n%s\n", pprint.pformat(raw_yaml_pipeline, indent=2))
 
-    yaml_pipeline_jinja_variables = _extract_jinja_variable_names(yaml_pipeline)
+    password_param_names = _get_password_param_names(raw_yaml_pipeline)
+
+    yaml_pipeline_jinja_variables = _extract_jinja_variable_names(raw_yaml_pipeline)
     logging.info("Jinja variables: \n%s\n", pprint.pformat(yaml_pipeline_jinja_variables,indent=2))
 
     parser = argparse.ArgumentParser(allow_abbrev=False)
@@ -209,35 +288,42 @@ def run(argv=None):
 
     _, pipeline_args = parser.parse_known_args(argv)
     logging.info("Original pipeline args: \n%s\n", \
-                 pprint.pformat(pipeline_args,indent=2))
+                 pprint.pformat(_redact_args(pipeline_args, password_param_names),indent=2))
 
     # Filter out for only jinja args
     jinja_pipeline_args = \
         [arg for arg in pipeline_args \
             if arg.split('=',1)[0].strip('--') in yaml_pipeline_jinja_variables]
     logging.info("Jinja pipeline args found: \n%s\n", \
-                    pprint.pformat(jinja_pipeline_args, indent=2))
+                    pprint.pformat(_redact_args(jinja_pipeline_args, password_param_names), indent=2))
 
     # Remove jinja pipeline args from pipeline args
     pipeline_args = \
         [arg for arg in pipeline_args \
             if arg.split('=',1)[0].strip('--') not in yaml_pipeline_jinja_variables]
     logging.info("Pipeline args without jinja args: \n%s\n", \
-                    pprint.pformat(pipeline_args,indent=2))
+                    pprint.pformat(_redact_args(pipeline_args, password_param_names),indent=2))
 
     # Process args as key value pairs for later jinja processing.
     provided_jinja_vars = {}    
     for arg in jinja_pipeline_args:
         arg_key_value = arg.strip('--').split('=', 1)
         provided_jinja_vars[arg_key_value[0]] = arg_key_value[1]
+    redacted_jinja_vars = _redact_jinja_vars(provided_jinja_vars, password_param_names)
     logging.info("Jinja variables provided: \n%s\n", \
-                    pprint.pformat(provided_jinja_vars,indent=2))
+                    pprint.pformat(redacted_jinja_vars,indent=2))
 
     # Get the cleaned YAML removing unused optional fields.
-    cleaned_yaml = _get_cleaned_pipeline(yaml_pipeline, provided_jinja_vars)
+    cleaned_yaml = _get_cleaned_pipeline(raw_yaml_pipeline, provided_jinja_vars)
     # Get final YAML pipeline with options merged.
     yaml_pipeline = _get_pipeline_with_options(cleaned_yaml)
-    logging.info("Final YAML to be executed:\n%s", yaml_pipeline)
+    if any(k in provided_jinja_vars for k in password_param_names):
+        logged_yaml_pipeline = _get_pipeline_with_options(
+            _get_cleaned_pipeline(raw_yaml_pipeline, redacted_jinja_vars)
+        )
+    else:
+        logged_yaml_pipeline = yaml_pipeline
+    logging.info("Final YAML to be executed:\n%s", logged_yaml_pipeline)
 
     # Save the pipeline yaml template to the appropriate pipeline option
     pipeline_args.append(f'--yaml_pipeline={yaml_pipeline}')
@@ -258,7 +344,14 @@ def run(argv=None):
             pipeline_args.append(f'--requirements_file={temp_requirements_path}')
 
     logging.info("Final pipeline args: \n%s\n", \
-                 pprint.pformat(pipeline_args,indent=2))
+                 pprint.pformat(
+                     _redact_args(
+                         pipeline_args,
+                         password_param_names,
+                         yaml_pipeline_override=logged_yaml_pipeline,
+                     ),
+                     indent=2,
+                 ))
 
     # Cache provider artifacts
     cache_provider_artifacts.cache_provider_artifacts()
