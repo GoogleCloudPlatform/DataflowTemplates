@@ -131,12 +131,9 @@ public class MergeStatementBuilder implements Serializable {
   }
 
   private static String joinStringFields(String delimiter, List<String> fields) {
-    List<String> quotedFields = new ArrayList<String>();
-    for (String field : fields) {
-      quotedFields.add(quoteIdentifier(field));
-    }
-
-    return String.join(delimiter, quotedFields);
+    return fields.stream()
+        .map(MergeStatementBuilder::quoteIdentifier)
+        .collect(Collectors.joining(delimiter));
   }
 
   public static final String PARTITION_BY_PK_AND_SORT_TEMPLATE =
