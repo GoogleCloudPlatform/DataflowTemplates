@@ -42,6 +42,8 @@ public class KafkaConfigTest {
   private static final String ADC = KafkaAuthenticationMethod.APPLICATION_DEFAULT_CREDENTIALS;
   private static final String NONE = KafkaAuthenticationMethod.NONE;
   private static final String GMK_SERVER =
+      "bootstrap-nol2mecj8p94jhx2ge2rg54579a.c0aad26f.europe-west1.managedkafka.s.cloud.goog:9092";
+  private static final String GMK_LEGACY_SERVER =
       "bootstrap.c1.us-central1.managedkafka.my-proj.cloud.goog:9092";
   private static final String GMK_SCHEMA_REGISTRY =
       "https://managedkafka.googleapis.com/v1/projects/p/locations/l/schemaRegistries/r";
@@ -64,6 +66,13 @@ public class KafkaConfigTest {
               true
             },
             {ADC, GMK_SERVER + ";orders", true, true},
+            {ADC, GMK_LEGACY_SERVER + ";orders", true, true},
+            {
+              ADC,
+              "bootstrap-abc.c0aad26f.europe-west1.managedkafka.s.cloud.goog.example.com:9092;t",
+              true,
+              false
+            },
             {
               ADC,
               "bootstrap.c1.us-central1.managedkafka.p.cloud.goog.example.com:9092;t",
@@ -72,6 +81,7 @@ public class KafkaConfigTest {
             },
             {ADC, "xbootstrap.c1.us-central1.managedkafka.p.cloud.goog:9092;t", true, false},
             {ADC, "BOOTSTRAP.C1.US-CENTRAL1.MANAGEDKAFKA.MY-PROJ.CLOUD.GOOG;t", true, true},
+            {ADC, "BOOTSTRAP-ABC.C0AAD26F.EUROPE-WEST1.MANAGEDKAFKA.S.CLOUD.GOOG;t", true, true},
             {ADC, GMK_SERVER + " , " + GMK_SERVER + ";t", true, true},
             {ADC, "kafka.example.com:9093;orders", false, true},
             {NONE, "kafka.example.com:9093;orders", true, true},

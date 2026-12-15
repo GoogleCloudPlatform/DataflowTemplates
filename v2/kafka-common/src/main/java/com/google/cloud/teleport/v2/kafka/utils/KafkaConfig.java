@@ -288,7 +288,8 @@ public class KafkaConfig {
         throw new IllegalArgumentException(
             "APPLICATION_DEFAULT_CREDENTIALS authentication is only supported for Google Cloud"
                 + " Managed Service for Apache Kafka bootstrap servers"
-                + " (bootstrap.<cluster>.<region>.managedkafka.<project>.cloud.goog), got: "
+                + " (*.managedkafka.s.cloud.goog or bootstrap.<cluster>.<region>.managedkafka"
+                + ".<project>.cloud.goog), got: "
                 + server
                 + ". Set "
                 + parameterName

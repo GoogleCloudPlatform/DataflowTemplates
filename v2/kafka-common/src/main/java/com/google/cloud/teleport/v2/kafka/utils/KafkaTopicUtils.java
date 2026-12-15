@@ -24,15 +24,20 @@ public class KafkaTopicUtils {
   private static final Pattern GMK_PATTERN =
       Pattern.compile("^projects/([^/]+)/locations/([^/]+)/clusters/([^/]+)/topics/([^/]+)$");
 
-  // Host form built by getBootstrapServerAndTopic; the project part may contain dots.
+  // Current host form: bootstrap-<cluster gen id>.<shard id>.<region>.managedkafka.s.cloud.goog.
+  // Legacy host form, still built by getBootstrapServerAndTopic from a cluster resource path:
+  // bootstrap.<cluster>.<region>.managedkafka.<project>.cloud.goog (the project may contain dots).
   private static final Pattern MANAGED_KAFKA_SERVER_PATTERN =
       Pattern.compile(
-          "^bootstrap\\.[a-z0-9-]+\\.[a-z0-9-]+\\.managedkafka\\.[a-z0-9.-]+\\.cloud\\.goog(:\\d+)?$",
+          "^(bootstrap-[a-z0-9]+\\.[a-z0-9]+\\.[a-z0-9-]+\\.managedkafka\\.s"
+              + "|bootstrap\\.[a-z0-9-]+\\.[a-z0-9-]+\\.managedkafka\\.[a-z0-9.-]+)"
+              + "\\.cloud\\.goog(:\\d+)?$",
           Pattern.CASE_INSENSITIVE);
 
   /**
    * Returns whether {@code server} (host with optional port) is a Google Cloud Managed Service for
    * Apache Kafka bootstrap server, e.g. {@code
+   * bootstrap-abc123.c0aad26f.europe-west1.managedkafka.s.cloud.goog:9092} or the legacy {@code
    * bootstrap.my-cluster.us-central1.managedkafka.my-project.cloud.goog:9092}.
    */
   public static boolean isManagedKafkaBootstrapServer(String server) {
