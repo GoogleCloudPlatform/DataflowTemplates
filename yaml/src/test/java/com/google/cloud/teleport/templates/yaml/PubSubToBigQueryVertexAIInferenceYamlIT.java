@@ -147,13 +147,10 @@ public final class PubSubToBigQueryVertexAIInferenceYamlIT extends TemplateTestB
                 BigQueryRowsCheck.builder(bigQueryResourceManager, outputTable)
                     .setMinRows(validMessages.size())
                     .build(),
-                () -> {
-                  try {
-                    return bigQueryResourceManager.getRowCount(PUBSUB_ERROR_TABLE_NAME) >= 1;
-                  } catch (Exception e) {
-                    return false;
-                  }
-                });
+                BigQueryRowsCheck.builder(
+                        bigQueryResourceManager, TableId.of(datasetId, PUBSUB_ERROR_TABLE_NAME))
+                    .setMinRows(1)
+                    .build());
 
     assertThatResult(result).meetsConditions();
 

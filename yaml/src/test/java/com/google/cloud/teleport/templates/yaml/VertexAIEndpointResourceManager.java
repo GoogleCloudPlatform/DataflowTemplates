@@ -233,8 +233,16 @@ final class VertexAIEndpointResourceManager implements ResourceManager {
         }
       }
     } finally {
-      endpointClient.close();
-      modelClient.close();
+      try {
+        endpointClient.close();
+      } catch (Exception e) {
+        LOG.warn("Failed to close Vertex AI endpoint client", e);
+      }
+      try {
+        modelClient.close();
+      } catch (Exception e) {
+        LOG.warn("Failed to close Vertex AI model client", e);
+      }
     }
   }
 }
