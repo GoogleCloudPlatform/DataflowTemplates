@@ -41,6 +41,7 @@ import java.sql.SQLNonTransientConnectionException;
 import java.sql.SQLSyntaxErrorException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Locale;
 import org.apache.beam.sdk.options.PipelineOptions;
 import org.apache.beam.sdk.values.TupleTag;
 import org.slf4j.Logger;
@@ -82,7 +83,8 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
                 + ";databaseName="
                 + shard.getDbName());
     String connectionProperties = shard.getConnectionProperties();
-    String propsLower = (connectionProperties != null) ? connectionProperties.toLowerCase() : "";
+    String propsLower =
+        (connectionProperties != null) ? connectionProperties.toLowerCase(Locale.ROOT) : "";
     if (!propsLower.contains("trustservercertificate")) {
       url.append(";trustServerCertificate=true");
     }
@@ -114,10 +116,10 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
    */
   String getWriterConnectionUrl(Shard shard) {
     String url = getConnectionUrl(shard);
-    if (url.toLowerCase().contains("sendstringparametersasunicode")) {
+    if (url.toLowerCase(Locale.ROOT).contains("sendstringparametersasunicode")) {
       return url;
     }
-    return url + ";sendStringParametersAsUnicode=false";
+    return url + (url.endsWith(";") ? "" : ";") + "sendStringParametersAsUnicode=false";
   }
 
   @Override

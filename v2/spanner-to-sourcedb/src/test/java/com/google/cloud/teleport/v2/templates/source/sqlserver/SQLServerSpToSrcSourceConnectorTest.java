@@ -190,6 +190,18 @@ public class SQLServerSpToSrcSourceConnectorTest {
   }
 
   @Test
+  public void testGetWriterConnectionUrlAfterTrailingSemicolon() {
+    when(mockShard.getHost()).thenReturn("localhost");
+    when(mockShard.getPort()).thenReturn("1433");
+    when(mockShard.getDbName()).thenReturn("testdb");
+    when(mockShard.getConnectionProperties()).thenReturn("loginTimeout=30;");
+
+    assertEquals(
+        "jdbc:sqlserver://localhost:1433;databaseName=testdb;trustServerCertificate=true;encrypt=false;loginTimeout=30;sendStringParametersAsUnicode=false",
+        connector.getWriterConnectionUrl(mockShard));
+  }
+
+  @Test
   public void testInitConnectionHelperUsesWriterConnectionUrl() {
     when(mockShard.getHost()).thenReturn("localhost");
     when(mockShard.getPort()).thenReturn("1433");

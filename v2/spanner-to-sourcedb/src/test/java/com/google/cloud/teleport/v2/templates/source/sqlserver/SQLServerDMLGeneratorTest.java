@@ -236,7 +236,11 @@ public final class SQLServerDMLGeneratorTest {
     assertEquals(
         binding(PreparedStatementValue.ofNString(null)),
         SQLServerDMLGenerator.getCustomValueBinding(nvarcharCol, JSONObject.NULL));
-    assertEquals(binding(VARCHAR_NULL), SQLServerDMLGenerator.getCustomValueBinding(bitCol, null));
+    assertEquals(
+        binding(PreparedStatementValue.nullValue(Types.BOOLEAN)),
+        SQLServerDMLGenerator.getCustomValueBinding(bitCol, null));
+    assertEquals(
+        binding(VARCHAR_NULL), SQLServerDMLGenerator.getCustomValueBinding(varcharCol, null));
   }
 
   @Test
@@ -270,22 +274,147 @@ public final class SQLServerDMLGeneratorTest {
 
   @Test
   public void testNullColumnBinding() {
-    assertEquals(
-        binding(PreparedStatementValue.nullValue(Types.VARBINARY)),
-        SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", "binary")));
-    assertEquals(
-        binding(PreparedStatementValue.nullValue(Types.VARBINARY)),
-        SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", "IMAGE")));
-    assertEquals(
-        binding(PreparedStatementValue.ofNString(null)),
-        SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", "nchar")));
-    for (String type :
-        List.of("varchar", "int", "datetime2", "date", "float", "uniqueidentifier", "bit")) {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("T")
+            .column("s")
+            .string()
+            .max()
+            .endColumn()
+            .column("ts")
+            .timestamp()
+            .endColumn()
+            .column("pg_ts")
+            .pgTimestamptz()
+            .endColumn()
+            .column("b")
+            .bytes()
+            .max()
+            .endColumn()
+            .endTable()
+            .build();
+    Column s = ddl.table("T").column("s");
+    Column ts = ddl.table("T").column("ts");
+    Column pgTs = ddl.table("T").column("pg_ts");
+    Column b = ddl.table("T").column("b");
+
+    // Same parameter type as the non-null values of the column.
+    Map<String, PreparedStatementValue> expected =
+        Map.ofEntries(
+            Map.entry("binary", PreparedStatementValue.nullValue(Types.VARBINARY)),
+            Map.entry("IMAGE", PreparedStatementValue.nullValue(Types.VARBINARY)),
+            Map.entry("nchar", PreparedStatementValue.ofNString(null)),
+            Map.entry("nvarchar", PreparedStatementValue.ofNString(null)),
+            Map.entry("tinyint", PreparedStatementValue.nullValue(Types.BIGINT)),
+            Map.entry("smallint", PreparedStatementValue.nullValue(Types.BIGINT)),
+            Map.entry("int", PreparedStatementValue.nullValue(Types.BIGINT)),
+            Map.entry("bigint", PreparedStatementValue.nullValue(Types.BIGINT)),
+            Map.entry("bit", PreparedStatementValue.nullValue(Types.BOOLEAN)),
+            Map.entry("float", PreparedStatementValue.nullValue(Types.DOUBLE)),
+            Map.entry("real", PreparedStatementValue.nullValue(Types.DOUBLE)),
+            Map.entry("decimal", PreparedStatementValue.nullValue(Types.DECIMAL)),
+            Map.entry("numeric", PreparedStatementValue.nullValue(Types.DECIMAL)),
+            Map.entry("money", PreparedStatementValue.nullValue(Types.DECIMAL)),
+            Map.entry("smallmoney", PreparedStatementValue.nullValue(Types.DECIMAL)),
+            Map.entry("varchar", VARCHAR_NULL),
+            Map.entry("datetime2", VARCHAR_NULL),
+            Map.entry("date", VARCHAR_NULL),
+            Map.entry("uniqueidentifier", VARCHAR_NULL),
+            Map.entry("geography", VARCHAR_NULL));
+    for (Map.Entry<String, PreparedStatementValue> entry : expected.entrySet()) {
       assertEquals(
-          type,
-          binding(VARCHAR_NULL),
-          SQLServerDMLGenerator.getNullColumnBinding(sourceColumn("c", type)));
+          entry.getKey(),
+          binding(entry.getValue()),
+          SQLServerDMLGenerator.getNullColumnBinding(
+              s, sourceColumn("c", entry.getKey()), "+05:30"));
+      // Custom transformation NULLs are typed by the column only.
+      assertEquals(
+          entry.getKey(),
+          binding(entry.getValue()),
+          SQLServerDMLGenerator.getCustomValueBinding(sourceColumn("c", entry.getKey()), null));
     }
+
+    // Timestamps converted to the source timezone keep the SQL text of non-null values.
+    assertEquals(
+        ColumnBinding.of(
+            "CAST(SWITCHOFFSET(?, ?) AS DATETIME2)",
+            ImmutableList.of(VARCHAR_NULL, PreparedStatementValue.ofString("+05:30"))),
+        SQLServerDMLGenerator.getNullColumnBinding(ts, sourceColumn("c", "datetime2"), "+05:30"));
+    assertEquals(
+        ColumnBinding.of(
+            "CAST(SWITCHOFFSET(?, ?) AS DATETIMEOFFSET)",
+            ImmutableList.of(VARCHAR_NULL, PreparedStatementValue.ofString("-08:00"))),
+        SQLServerDMLGenerator.getNullColumnBinding(
+            pgTs, sourceColumn("c", "datetimeoffset"), "-08:00"));
+    assertEquals(
+        binding(VARCHAR_NULL),
+        SQLServerDMLGenerator.getNullColumnBinding(ts, sourceColumn("c", "datetime2"), ""));
+
+    // Spanner BYTES values cast to text / uniqueidentifier keep the cast.
+    PreparedStatementValue nullBytes = PreparedStatementValue.nullValue(Types.VARBINARY);
+    assertEquals(
+        ColumnBinding.of(SQLServerDMLGenerator.VARCHAR_FROM_BYTES, ImmutableList.of(nullBytes)),
+        SQLServerDMLGenerator.getNullColumnBinding(b, sourceColumn("c", "varchar"), "+05:30"));
+    assertEquals(
+        ColumnBinding.of(SQLServerDMLGenerator.NVARCHAR_FROM_BYTES, ImmutableList.of(nullBytes)),
+        SQLServerDMLGenerator.getNullColumnBinding(b, sourceColumn("c", "nvarchar"), "+05:30"));
+    assertEquals(
+        ColumnBinding.of(
+            SQLServerDMLGenerator.UNIQUEIDENTIFIER_FROM_BYTES, ImmutableList.of(nullBytes)),
+        SQLServerDMLGenerator.getNullColumnBinding(
+            b, sourceColumn("c", "uniqueidentifier"), "+05:30"));
+    assertEquals(
+        binding(PreparedStatementValue.nullValue(Types.BOOLEAN)),
+        SQLServerDMLGenerator.getNullColumnBinding(b, sourceColumn("c", "bit"), "+05:30"));
+    assertEquals(
+        binding(nullBytes),
+        SQLServerDMLGenerator.getNullColumnBinding(b, sourceColumn("c", "int"), "+05:30"));
+  }
+
+  @Test
+  public void testNullTimestampWithOffsetInStatements() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("T")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("ts")
+            .timestamp()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    Table table = ddl.table("T");
+    ColumnBinding nullTs =
+        SQLServerDMLGenerator.getNullColumnBinding(
+            table.column("ts"), sourceColumn("ts", "datetime2"), "+05:30");
+    Map<String, ColumnBinding> bindings = new LinkedHashMap<>();
+    bindings.put("id", binding(PreparedStatementValue.ofLong(1L)));
+    bindings.put("ts", nullTs);
+
+    DMLGeneratorResponse upsert =
+        SQLServerDMLGenerator.getUpsertStatement("T", bindings, Set.of("id"), Set.of("id"));
+    assertEquals(
+        "MERGE INTO [T] WITH (HOLDLOCK, UPDLOCK) AS target USING (SELECT ? AS [id],"
+            + " CAST(SWITCHOFFSET(?, ?) AS DATETIME2) AS [ts]) AS source ON (target.[id] ="
+            + " source.[id]) WHEN MATCHED THEN UPDATE SET target.[ts] = source.[ts] WHEN NOT"
+            + " MATCHED THEN INSERT ([id], [ts]) VALUES (source.[id], source.[ts]);",
+        upsert.getDmlStatement());
+    assertEquals(
+        List.of(
+            PreparedStatementValue.ofLong(1L),
+            VARCHAR_NULL,
+            PreparedStatementValue.ofString("+05:30")),
+        upsert.getPreparedStatementParameters());
+
+    // A NULL key with the cast is still compared with IS NULL, without parameters.
+    DMLGeneratorResponse delete =
+        SQLServerDMLGenerator.getDeleteStatement("T", Map.of("ts", nullTs));
+    assertEquals("DELETE FROM [T] WHERE [ts] IS NULL", delete.getDmlStatement());
+    assertTrue(delete.getPreparedStatementParameters().isEmpty());
   }
 
   @Test
@@ -678,21 +807,39 @@ public final class SQLServerDMLGeneratorTest {
             "{\"f_col\":123.45,\"f32_col\":1.5,\"num_col\":\"52.67\",\"pg_num_col\":\"52.67\","
                 + "\"pg_f8_col\":10.0,\"i_col\":\"9007199254740993\",\"b_col\":true}");
 
+    // float / real columns always receive a float parameter.
     assertEquals(
-        binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("123.45"))),
+        binding(PreparedStatementValue.ofDouble(123.45)),
         SQLServerDMLGenerator.getMappedColumnBinding(
             table.column("f_col"), sourceColumn("f_col", "float"), values, "+00:00"));
     assertEquals(
-        binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("1.5"))),
+        binding(PreparedStatementValue.ofDouble(1.5)),
         SQLServerDMLGenerator.getMappedColumnBinding(
             table.column("f32_col"), sourceColumn("f32_col", "real"), values, "+00:00"));
-    for (String type : List.of("float", "decimal", "numeric", "money", "smallmoney")) {
+    for (String type : List.of("float", "real")) {
+      for (String col : List.of("num_col", "pg_num_col")) {
+        assertEquals(
+            binding(PreparedStatementValue.ofDouble(52.67)),
+            SQLServerDMLGenerator.getMappedColumnBinding(
+                table.column(col), sourceColumn(col, type), values, "+00:00"));
+      }
+      assertEquals(
+          binding(PreparedStatementValue.ofDouble(9007199254740993.0)),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("i_col"), sourceColumn("i_col", type), values, "+00:00"));
+    }
+    // Exact numeric columns always receive a decimal parameter.
+    for (String type : List.of("decimal", "numeric", "money", "smallmoney")) {
       for (String col : List.of("num_col", "pg_num_col")) {
         assertEquals(
             binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("52.67"))),
             SQLServerDMLGenerator.getMappedColumnBinding(
                 table.column(col), sourceColumn(col, type), values, "+00:00"));
       }
+      assertEquals(
+          binding(PreparedStatementValue.ofBigDecimal(new BigDecimal("9007199254740993"))),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("i_col"), sourceColumn("i_col", type), values, "+00:00"));
     }
     for (String type : List.of("tinyint", "smallint", "int", "bigint")) {
       assertEquals(
@@ -710,15 +857,49 @@ public final class SQLServerDMLGeneratorTest {
         binding(PreparedStatementValue.ofLong(1L)),
         SQLServerDMLGenerator.getMappedColumnBinding(
             table.column("b_col"), sourceColumn("b_col", "int"), values, "+00:00"));
-    // NaN / Infinity cannot be stored by SQL Server.
-    assertThrows(
-        InvalidDMLGenerationException.class,
-        () ->
-            SQLServerDMLGenerator.getMappedColumnBinding(
-                table.column("f_col"),
-                sourceColumn("f_col", "float"),
-                new JSONObject().put("f_col", "NaN"),
-                "+00:00"));
+    // NaN / Infinity cannot be stored by SQL Server numeric columns.
+    for (String type : List.of("float", "decimal", "int")) {
+      assertThrows(
+          InvalidDMLGenerationException.class,
+          () ->
+              SQLServerDMLGenerator.getMappedColumnBinding(
+                  table.column("f_col"),
+                  sourceColumn("f_col", type),
+                  new JSONObject().put("f_col", "NaN"),
+                  "+00:00"));
+    }
+    // Character columns receive the text.
+    assertEquals(
+        binding(PreparedStatementValue.ofString("NaN")),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("f_col"),
+            sourceColumn("f_col", "varchar"),
+            new JSONObject().put("f_col", "NaN"),
+            "+00:00"));
+    assertEquals(
+        binding(PreparedStatementValue.ofNString("-Infinity")),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("num_col"),
+            sourceColumn("num_col", "nvarchar"),
+            new JSONObject().put("num_col", "-Infinity"),
+            "+00:00"));
+
+    // More than 38 digits: text for exact numeric columns (parsed by SQL Server at the precision
+    // of the column), a float for float columns and through float for integer columns.
+    String digits39 = "1.23456789012345678901234567890123456789";
+    JSONObject wide = new JSONObject().put("num_col", digits39);
+    assertEquals(
+        binding(PreparedStatementValue.ofString(digits39)),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("num_col"), sourceColumn("num_col", "decimal"), wide, "+00:00"));
+    assertEquals(
+        binding(PreparedStatementValue.ofDouble(Double.parseDouble(digits39))),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("num_col"), sourceColumn("num_col", "float"), wide, "+00:00"));
+    assertEquals(
+        binding(PreparedStatementValue.ofDouble(Double.parseDouble(digits39))),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("num_col"), sourceColumn("num_col", "int"), wide, "+00:00"));
   }
 
   @Test
@@ -740,6 +921,17 @@ public final class SQLServerDMLGeneratorTest {
         SQLServerDMLGenerator.toNumericValue("1.7976931348623157E+308"));
     assertEquals(
         PreparedStatementValue.ofDouble(1.0E-50), SQLServerDMLGenerator.toNumericValue("1E-50"));
+    // Plain numbers with more than 38 digits are bound as text, not truncated to a double.
+    assertEquals(
+        PreparedStatementValue.ofString("1.23456789012345678901234567890123456789"),
+        SQLServerDMLGenerator.toNumericValue("1.23456789012345678901234567890123456789"));
+    assertEquals(
+        PreparedStatementValue.ofString("123456789012345678901234567890123456789"),
+        SQLServerDMLGenerator.toNumericValue("123456789012345678901234567890123456789"));
+    // Trailing zeros do not count.
+    assertEquals(
+        PreparedStatementValue.ofBigDecimal(new BigDecimal("1")),
+        SQLServerDMLGenerator.toNumericValue("1.0000000000000000000000000000000000000000"));
     // Anything else is bound as a string.
     assertEquals(
         PreparedStatementValue.ofString("POINT(1 2)"),

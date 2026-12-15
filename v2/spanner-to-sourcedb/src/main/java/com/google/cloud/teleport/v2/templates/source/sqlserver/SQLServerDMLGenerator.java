@@ -71,10 +71,11 @@ import org.json.JSONObject;
  *   <li>{@code bit} columns receive booleans, binary columns receive bytes, and all other columns
  *       (numeric and unknown types, which received unquoted literals before) receive numbers when
  *       the value is a number, see {@link #toNumericValue(String)}.
- *   <li>{@code NULL} values are bound as typed {@code NULL}s ({@code varbinary} for binary columns,
- *       {@code nvarchar} for national character columns, {@code varchar} otherwise), since SQL
- *       Server does not convert an untyped ({@code varbinary}) {@code NULL} parameter to date/time
- *       or floating point columns, nor a {@code varchar} one to {@code varbinary}.
+ *   <li>{@code NULL} values are bound as typed {@code NULL}s with the SQL text and parameter type
+ *       of the non-null values of the column (see {@link #getNullColumnBinding}), so that SQL
+ *       Server reuses one cached plan, and since SQL Server does not convert an untyped ({@code
+ *       varbinary}) {@code NULL} parameter to date/time or floating point columns, nor a {@code
+ *       varchar} one to {@code varbinary}.
  * </ul>
  *
  * <p>Custom transformation values are written as returned: each value is bound to a plain {@code ?}
@@ -134,6 +135,17 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
 
   private static final String BIT_TYPE = "bit";
 
+  /** Integer types, bound as {@code bigint}. */
+  private static final ImmutableSet<String> INTEGER_TYPES =
+      ImmutableSet.of("tinyint", "smallint", "int", "bigint");
+
+  /** Floating point types, bound as {@code float}. */
+  private static final ImmutableSet<String> FLOAT_TYPES = ImmutableSet.of("float", "real");
+
+  /** Exact numeric types, bound as {@code decimal}. */
+  private static final ImmutableSet<String> DECIMAL_TYPES =
+      ImmutableSet.of("decimal", "numeric", "money", "smallmoney");
+
   private static final Pattern INTEGER_LITERAL = Pattern.compile("[+-]?\\d+");
   private static final Pattern DECIMAL_LITERAL = Pattern.compile("[+-]?(\\d+\\.\\d*|\\.\\d+)");
   private static final Pattern SCIENTIFIC_LITERAL =
@@ -142,24 +154,31 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   /** Maximum precision (and scale) of a SQL Server {@code decimal} value. */
   private static final int MAX_DECIMAL_DIGITS = 38;
 
-  /** Maps column values, including {@code NULL}s, to their bindings. */
-  private static final DMLGeneratorUtils.ColumnBindingMapper COLUMN_BINDING_MAPPER =
-      new DMLGeneratorUtils.ColumnBindingMapper() {
-        @Override
-        public ColumnBinding getColumnBinding(
-            Column spannerColDef,
-            SourceColumn sourceColDef,
-            JSONObject valuesJson,
-            String sourceDbTimezoneOffset) {
-          return getMappedColumnBinding(
-              spannerColDef, sourceColDef, valuesJson, sourceDbTimezoneOffset);
-        }
+  /**
+   * Maps column values, including {@code NULL}s, to their bindings. {@code NULL}s need the source
+   * database timezone offset to keep the SQL text of non-null values (see {@link
+   * #getNullColumnBinding}).
+   */
+  private static DMLGeneratorUtils.ColumnBindingMapper columnBindingMapper(
+      String sourceDbTimezoneOffset) {
+    return new DMLGeneratorUtils.ColumnBindingMapper() {
+      @Override
+      public ColumnBinding getColumnBinding(
+          Column spannerColDef,
+          SourceColumn sourceColDef,
+          JSONObject valuesJson,
+          String sourceDbTimezoneOffset) {
+        return getMappedColumnBinding(
+            spannerColDef, sourceColDef, valuesJson, sourceDbTimezoneOffset);
+      }
 
-        @Override
-        public ColumnBinding getNullColumnBinding(Column spannerColDef, SourceColumn sourceColDef) {
-          return SQLServerDMLGenerator.getNullColumnBinding(sourceColDef);
-        }
-      };
+      @Override
+      public ColumnBinding getNullColumnBinding(Column spannerColDef, SourceColumn sourceColDef) {
+        return SQLServerDMLGenerator.getNullColumnBinding(
+            spannerColDef, sourceColDef, sourceDbTimezoneOffset);
+      }
+    };
+  }
 
   public DMLGeneratorResponse getDMLStatement(DMLGeneratorRequest dmlGeneratorRequest) {
     if (dmlGeneratorRequest == null) {
@@ -219,7 +238,7 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
             dmlGeneratorRequest.getKeyValuesJson(),
             dmlGeneratorRequest.getSourceDbTimezoneOffset(),
             dmlGeneratorRequest.getCustomTransformationResponse(),
-            COLUMN_BINDING_MAPPER,
+            columnBindingMapper(dmlGeneratorRequest.getSourceDbTimezoneOffset()),
             SQLServerDMLGenerator::getCustomValueBinding);
     if (pkColumnBindings == null || pkColumnBindings.isEmpty()) {
       throw new InvalidDMLGenerationException(
@@ -366,11 +385,12 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
     return newResponse(tableName, sql, params);
   }
 
-  /** Returns true for a plain {@code ?} binding of a {@code NULL} value. */
+  /**
+   * Returns true for the binding of a {@code NULL} value. The value is always the first parameter
+   * (see {@link #getNullColumnBinding}); non-null bindings never start with a {@code NULL}.
+   */
   private static boolean isNullBinding(ColumnBinding binding) {
-    return ColumnBinding.PLACEHOLDER.equals(binding.getPlaceholderSql())
-        && binding.getParams().size() == 1
-        && binding.getParams().get(0).isNull();
+    return !binding.getParams().isEmpty() && binding.getParams().get(0).isNull();
   }
 
   private static DMLGeneratorResponse newResponse(
@@ -401,7 +421,7 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
             dmlGeneratorRequest.getKeyValuesJson(),
             dmlGeneratorRequest.getSourceDbTimezoneOffset(),
             dmlGeneratorRequest.getCustomTransformationResponse(),
-            COLUMN_BINDING_MAPPER,
+            columnBindingMapper(dmlGeneratorRequest.getSourceDbTimezoneOffset()),
             SQLServerDMLGenerator::getCustomValueBinding);
     Map<String, ColumnBinding> allColumnBindings = new LinkedHashMap<>();
     allColumnBindings.putAll(pkColumnBindings);
@@ -433,7 +453,7 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
       byte[] bytes = Base64.getDecoder().decode(valuesJson.getString(colName));
       return getBytesBinding(sourceType, bytes);
     }
-    String value = getSpannerValueText(colType, valuesJson, colName);
+    String value = getSpannerValueText(colType, valuesJson, colName, sourceType);
     return getTextBinding(sourceType, value, code, sourceDbTimezoneOffset);
   }
 
@@ -493,22 +513,78 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
       return ColumnBinding.of(
           PreparedStatementValue.ofBoolean("true".equalsIgnoreCase(value) || "1".equals(value)));
     }
-    return ColumnBinding.of(toNumericValue(value));
+    PreparedStatementValue number = toNumericValue(value);
+    if (FLOAT_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(toDoubleValue(value, number));
+    }
+    if (DECIMAL_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(toBigDecimalValue(number));
+    }
+    if (INTEGER_TYPES.contains(sourceType) && number.getValue() instanceof String) {
+      // A decimal with more than 38 digits: converted (truncated) through float, as before.
+      return ColumnBinding.of(toDoubleValue(value, number));
+    }
+    return ColumnBinding.of(number);
+  }
+
+  /**
+   * Binds a number for a {@code float} / {@code real} column as a {@code float} parameter, so that
+   * all values of the column have the same parameter type. Text that is not a finite number is
+   * kept.
+   */
+  private static PreparedStatementValue toDoubleValue(String text, PreparedStatementValue number) {
+    if (number.getValue() instanceof String) {
+      String trimmed = text.trim();
+      if (INTEGER_LITERAL.matcher(trimmed).matches()
+          || DECIMAL_LITERAL.matcher(trimmed).matches()) {
+        double d = Double.parseDouble(trimmed);
+        if (Double.isFinite(d)) {
+          return PreparedStatementValue.ofDouble(d);
+        }
+      }
+      return number;
+    }
+    return PreparedStatementValue.ofDouble(((Number) number.getValue()).doubleValue());
+  }
+
+  /**
+   * Binds an integer for a {@code decimal} / {@code numeric} / {@code money} column as a {@code
+   * decimal} parameter, like the other exact values of the column. Numbers that do not fit a {@code
+   * decimal} (bound as {@code float} or text) are kept.
+   */
+  private static PreparedStatementValue toBigDecimalValue(PreparedStatementValue number) {
+    Object value = number.getValue();
+    if (value instanceof Long) {
+      return PreparedStatementValue.ofBigDecimal(BigDecimal.valueOf((Long) value));
+    }
+    return number;
   }
 
   /**
    * Text of a non-BYTES Spanner change stream value: floating point and {@code PG_NUMERIC} values
    * in decimal notation, booleans as {@code 1} / {@code 0}, arrays as their JSON text and
-   * everything else as the JSON string.
+   * everything else as the JSON string. {@code NaN} / {@code Infinity} are only accepted for
+   * character columns, which receive the text.
    */
-  private static String getSpannerValueText(Type colType, JSONObject valuesJson, String colName) {
+  private static String getSpannerValueText(
+      Type colType, JSONObject valuesJson, String colName, String sourceType) {
     Type.Code code = colType.getCode();
     if (code.equals(Type.Code.FLOAT64)
         || code.equals(Type.Code.FLOAT32)
         || code.equals(Type.Code.PG_FLOAT4)
         || code.equals(Type.Code.PG_FLOAT8)
         || code.equals(Type.Code.PG_NUMERIC)) {
-      checkFinite(valuesJson, colName);
+      String nonFiniteText = DMLGeneratorUtils.getNonFiniteText(valuesJson, colName);
+      if (nonFiniteText != null) {
+        if (NATIONAL_TEXT_TYPES.contains(sourceType) || TEXT_TYPES.contains(sourceType)) {
+          return nonFiniteText;
+        }
+        throw new InvalidDMLGenerationException(
+            String.format(
+                "Cannot write %s to column %s: SQL Server numeric types do not support NaN or"
+                    + " Infinity.",
+                nonFiniteText, colName));
+      }
       return valuesJson.getBigDecimal(colName).toString();
     }
     if (code.equals(Type.Code.BOOL) || code.equals(Type.Code.PG_BOOL)) {
@@ -523,17 +599,64 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   }
 
   /**
-   * Binding of a {@code NULL} value: {@code varbinary} for binary columns, {@code nvarchar} for
-   * national character columns and {@code varchar} for all other columns.
+   * Binding of a {@code NULL} value with the same SQL text and parameter types as the non-null
+   * values of the column, so that SQL Server reuses one cached plan whether the value is {@code
+   * NULL} or not: {@code varbinary} for binary columns, {@code nvarchar} for national character
+   * columns, {@code bigint} / {@code bit} / {@code float} / {@code decimal} for integer / {@code
+   * bit} / floating point / exact numeric columns and {@code varchar} for all other columns.
+   * Spanner {@code BYTES} values cast to text or {@code uniqueidentifier} keep the cast, and
+   * timestamps converted to the source database timezone keep {@code CAST(SWITCHOFFSET(?, ?) AS
+   * ...)} (which is {@code NULL} for a {@code NULL} timestamp). The {@code NULL} is always the
+   * first parameter.
    */
   @VisibleForTesting
-  static ColumnBinding getNullColumnBinding(SourceColumn sourceColDef) {
+  static ColumnBinding getNullColumnBinding(
+      @Nullable Column spannerColDef, SourceColumn sourceColDef, String sourceDbTimezoneOffset) {
     String sourceType = DMLGeneratorUtils.normalizeSourceType(sourceColDef.type());
+    Type.Code code = spannerColDef == null ? null : spannerColDef.type().getCode();
+    if (Type.Code.BYTES.equals(code) || Type.Code.PG_BYTEA.equals(code)) {
+      PreparedStatementValue nullBytes = PreparedStatementValue.nullValue(Types.VARBINARY);
+      if (NATIONAL_TEXT_TYPES.contains(sourceType)) {
+        return ColumnBinding.of(NVARCHAR_FROM_BYTES, ImmutableList.of(nullBytes));
+      }
+      if (TEXT_TYPES.contains(sourceType) || DATETIME_TYPES.containsKey(sourceType)) {
+        return ColumnBinding.of(VARCHAR_FROM_BYTES, ImmutableList.of(nullBytes));
+      }
+      if (UNIQUEIDENTIFIER_TYPE.equals(sourceType)) {
+        return ColumnBinding.of(UNIQUEIDENTIFIER_FROM_BYTES, ImmutableList.of(nullBytes));
+      }
+      if (BIT_TYPE.equals(sourceType)) {
+        return ColumnBinding.of(PreparedStatementValue.nullValue(Types.BOOLEAN));
+      }
+      return ColumnBinding.of(nullBytes);
+    }
     if (BINARY_TYPES.contains(sourceType)) {
       return ColumnBinding.of(PreparedStatementValue.nullValue(Types.VARBINARY));
     }
     if (NATIONAL_TEXT_TYPES.contains(sourceType)) {
       return ColumnBinding.of(PreparedStatementValue.ofNString(null));
+    }
+    if (DATETIME_TYPES.containsKey(sourceType)
+        && sourceDbTimezoneOffset != null
+        && !sourceDbTimezoneOffset.isEmpty()
+        && (Type.Code.TIMESTAMP.equals(code) || Type.Code.PG_TIMESTAMPTZ.equals(code))) {
+      return ColumnBinding.of(
+          "CAST(SWITCHOFFSET(?, ?) AS " + DATETIME_TYPES.get(sourceType) + ")",
+          ImmutableList.of(
+              PreparedStatementValue.nullValue(Types.VARCHAR),
+              PreparedStatementValue.ofString(sourceDbTimezoneOffset)));
+    }
+    if (INTEGER_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.BIGINT));
+    }
+    if (BIT_TYPE.equals(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.BOOLEAN));
+    }
+    if (FLOAT_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.DOUBLE));
+    }
+    if (DECIMAL_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.nullValue(Types.DECIMAL));
     }
     return ColumnBinding.of(PreparedStatementValue.nullValue(Types.VARCHAR));
   }
@@ -553,7 +676,8 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   static ColumnBinding getCustomValueBinding(
       SourceColumn sourceColDef, @Nullable Object customValue) {
     if (customValue == null || JSONObject.NULL.equals(customValue)) {
-      return getNullColumnBinding(sourceColDef);
+      // Custom values are bound to a plain ?, so their NULLs are typed by the column only.
+      return getNullColumnBinding(null, sourceColDef, null);
     }
     String sourceType = DMLGeneratorUtils.normalizeSourceType(sourceColDef.type());
     if (customValue instanceof String && NATIONAL_TEXT_TYPES.contains(sourceType)) {
@@ -574,10 +698,11 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   /**
    * Binds the text written to a numeric (or unknown type) column the way SQL Server evaluated the
    * unquoted literal previously generated for it: integers that fit a {@code bigint} as {@link
-   * Long}, other numbers that fit a {@code decimal} as {@link BigDecimal}, larger / smaller
-   * magnitudes as {@link Double}. Any other text is bound as a string (it is never interpreted as
-   * SQL), which SQL Server converts to the column type. Blank text is rejected: SQL Server would
-   * silently convert it to {@code 0}.
+   * Long}, other numbers that fit a {@code decimal} as {@link BigDecimal}, scientific notation of
+   * larger / smaller magnitudes as {@link Double}. Any other text (including integers and decimals
+   * with more than 38 digits, which SQL Server parses at the precision of the column) is bound as a
+   * string (it is never interpreted as SQL), which SQL Server converts to the column type. Blank
+   * text is rejected: SQL Server would silently convert it to {@code 0}.
    */
   @VisibleForTesting
   static PreparedStatementValue toNumericValue(String value) {
@@ -601,9 +726,11 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
       if (decimal != null) {
         return PreparedStatementValue.ofBigDecimal(decimal);
       }
-      double d = Double.parseDouble(trimmed);
-      if (Double.isFinite(d)) {
-        return PreparedStatementValue.ofDouble(d);
+      if (SCIENTIFIC_LITERAL.matcher(trimmed).matches()) {
+        double d = Double.parseDouble(trimmed);
+        if (Double.isFinite(d)) {
+          return PreparedStatementValue.ofDouble(d);
+        }
       }
     }
     return PreparedStatementValue.ofString(DMLGeneratorUtils.removeNullBytes(value));
@@ -624,7 +751,13 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
     long scale = decimal.scale();
     long digits = Math.max(decimal.precision() - scale, 0L) + Math.max(scale, 0L);
     if (digits > MAX_DECIMAL_DIGITS || scale > MAX_DECIMAL_DIGITS) {
-      return null;
+      // Trailing zeros of the fraction (e.g. 1.000...0) do not change the value.
+      decimal = decimal.stripTrailingZeros();
+      scale = decimal.scale();
+      digits = Math.max(decimal.precision() - scale, 0L) + Math.max(scale, 0L);
+      if (digits > MAX_DECIMAL_DIGITS || scale > MAX_DECIMAL_DIGITS) {
+        return null;
+      }
     }
     return scale < 0 ? decimal.setScale(0) : decimal;
   }
@@ -647,22 +780,6 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
               "Cannot write '%s' to a binary column: it is not hexadecimal text%s",
               StringUtils.abbreviate(value, 64), hint),
           e);
-    }
-  }
-
-  /**
-   * SQL Server floating point and decimal types cannot store {@code NaN} or {@code Infinity}, so
-   * such values are rejected with a (permanent) {@link InvalidDMLGenerationException} instead of
-   * failing while parsing the value.
-   */
-  private static void checkFinite(JSONObject valuesJson, String colName) {
-    String nonFiniteText = DMLGeneratorUtils.getNonFiniteText(valuesJson, colName);
-    if (nonFiniteText != null) {
-      throw new InvalidDMLGenerationException(
-          String.format(
-              "Cannot write %s to column %s: SQL Server numeric types do not support NaN or"
-                  + " Infinity.",
-              nonFiniteText, colName));
     }
   }
 }
