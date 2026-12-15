@@ -17,8 +17,8 @@ options:
         type: text
       - order: 3
         name: "tableId"
-        description: "Bigtable output table"
-        help: "Bigtable table ID to write the output to."
+        description: "Bigtable table ID"
+        help: "Bigtable table ID to read from or write to."
         example: "my-bigtable-table"
         required: true
         type: text
@@ -29,7 +29,7 @@ options:
         name: "flatten"
         description: "Bigtable flatten boolean"
         help: "If set to false, output rows are nested; if true or omitted, output rows are flattened."
-        example: true
+        example: "true"
         default: true
         required: false
         type: boolean

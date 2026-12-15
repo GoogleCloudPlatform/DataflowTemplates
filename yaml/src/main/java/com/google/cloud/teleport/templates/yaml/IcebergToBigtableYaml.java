@@ -193,8 +193,8 @@ public interface IcebergToBigtableYaml {
       order = 15,
       name = "tableId",
       optional = false,
-      description = "Bigtable output table",
-      helpText = "Bigtable table ID to write the output to.",
+      description = "Bigtable table ID",
+      helpText = "Bigtable table ID to read from or write to.",
       example = "my-bigtable-table")
   @Validation.Required
   String getTableId();
