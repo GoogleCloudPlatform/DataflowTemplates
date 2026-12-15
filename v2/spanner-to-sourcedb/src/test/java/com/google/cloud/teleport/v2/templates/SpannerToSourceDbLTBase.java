@@ -49,9 +49,11 @@ import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.TemplateLoadTestBase;
 import org.apache.beam.it.gcp.TestConstants;
 import org.apache.beam.it.gcp.artifacts.utils.ArtifactUtils;
+import org.apache.beam.it.gcp.cloudsql.CloudSqlServerResourceManager;
 import org.apache.beam.it.gcp.pubsub.PubsubResourceManager;
 import org.apache.beam.it.gcp.spanner.SpannerResourceManager;
 import org.apache.beam.it.gcp.storage.GcsResourceManager;
+import org.apache.beam.it.jdbc.AbstractJDBCResourceManager;
 import org.apache.beam.it.jdbc.JDBCResourceManager;
 import org.apache.beam.it.jdbc.MSSQLResourceManager;
 import org.slf4j.Logger;
@@ -79,7 +81,8 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
   private static final int MSSQL_STARTUP_ATTEMPTS = 3;
 
   /** Databases this test created on an external SQL Server (-DsqlServerHost). */
-  private final List<MSSQLResourceManager> externalMSSQLResourceManagers = new ArrayList<>();
+  private final List<CloudSqlServerResourceManager> externalSqlServerResourceManagers =
+      new ArrayList<>();
 
   public void setupResourceManagers(String spannerDdlResource, String sessionFileResource)
       throws IOException {
@@ -125,15 +128,21 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
       if (host == null || host.isEmpty()) {
         jdbcResourceManagers.add(startMSSQLContainer());
       } else {
-        MSSQLResourceManager.Builder builder = MSSQLResourceManager.builder(testName);
-        builder.setHost(host);
-        builder.setPort(Integer.parseInt(System.getProperty("sqlServerPort", "1433")));
-        builder.setUsername(getRequiredSqlServerProperty("sqlServerUsername"));
-        builder.setPassword(getRequiredSqlServerProperty("sqlServerPassword"));
-        builder.setDatabaseName(databasePrefix + suffix + "_" + i);
-        builder.useStaticContainer();
-        MSSQLResourceManager resourceManager = builder.build();
-        externalMSSQLResourceManagers.add(resourceManager);
+        int port = Integer.parseInt(System.getProperty("sqlServerPort", "1433"));
+        String username = getRequiredSqlServerProperty("sqlServerUsername");
+        String password = getRequiredSqlServerProperty("sqlServerPassword");
+        String databaseName = databasePrefix + suffix + "_" + i;
+        runSqlServerUpdate(
+            host, port, username, password, "CREATE DATABASE [" + databaseName + "]");
+        LOG.info("Created SQL Server database {}", databaseName);
+        // A custom (pre-created) database: the resource manager neither creates it nor enables CDC.
+        CloudSqlServerResourceManager resourceManager =
+            (CloudSqlServerResourceManager)
+                CloudSqlServerResourceManager.builder(testName)
+                    .maybeUseStaticInstance(host, port, username, password)
+                    .setDatabaseName(databaseName)
+                    .build();
+        externalSqlServerResourceManagers.add(resourceManager);
         jdbcResourceManagers.add(resourceManager);
       }
     }
@@ -171,18 +180,32 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
         lastFailure);
   }
 
-  private static void dropExternalSqlServerDatabase(MSSQLResourceManager resourceManager) {
+  private static void runSqlServerUpdate(
+      String host, int port, String username, String password, String sql) {
     String url =
         String.format(
-            "jdbc:sqlserver://%s:%d;encrypt=true;trustServerCertificate=true;",
-            resourceManager.getHost(), resourceManager.getPort());
-    try (Connection connection =
-            DriverManager.getConnection(
-                url, resourceManager.getUsername(), resourceManager.getPassword());
+            "jdbc:sqlserver://%s:%d;encrypt=true;trustServerCertificate=true;", host, port);
+    try (Connection connection = DriverManager.getConnection(url, username, password);
         Statement statement = connection.createStatement()) {
-      statement.executeUpdate("DROP DATABASE [" + resourceManager.getDatabaseName() + "]");
-      LOG.info("Dropped SQL Server database {}", resourceManager.getDatabaseName());
+      statement.executeUpdate(sql);
     } catch (SQLException e) {
+      throw new RuntimeException("Error running SQL Server statement: " + sql, e);
+    }
+  }
+
+  private static void dropExternalSqlServerDatabase(CloudSqlServerResourceManager resourceManager) {
+    try {
+      runSqlServerUpdate(
+          resourceManager.getHost(),
+          resourceManager.getPort(),
+          resourceManager.getUsername(),
+          resourceManager.getPassword(),
+          // The template job may still hold connections, so close them first.
+          String.format(
+              "ALTER DATABASE [%1$s] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [%1$s]",
+              resourceManager.getDatabaseName()));
+      LOG.info("Dropped SQL Server database {}", resourceManager.getDatabaseName());
+    } catch (RuntimeException e) {
       LOG.warn("Failed to drop SQL Server database {}", resourceManager.getDatabaseName(), e);
     }
   }
@@ -198,7 +221,7 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
         ResourceManagerUtils.cleanResources(jdbcResourceManager);
       }
     }
-    for (MSSQLResourceManager resourceManager : externalMSSQLResourceManagers) {
+    for (CloudSqlServerResourceManager resourceManager : externalSqlServerResourceManagers) {
       dropExternalSqlServerDatabase(resourceManager);
     }
   }
@@ -319,8 +342,10 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
         shard.setPort(String.valueOf(resourceManager.getPort()));
         shard.setDbName(jdbcResourceManagers.get(i).getDatabaseName());
         shards.add(shard);
-      } else if (jdbcResourceManagers.get(i) instanceof MSSQLResourceManager) {
-        MSSQLResourceManager resourceManager = (MSSQLResourceManager) jdbcResourceManagers.get(i);
+      } else if (jdbcResourceManagers.get(i) instanceof MSSQLResourceManager
+          || jdbcResourceManagers.get(i) instanceof CloudSqlServerResourceManager) {
+        AbstractJDBCResourceManager<?> resourceManager =
+            (AbstractJDBCResourceManager<?>) jdbcResourceManagers.get(i);
         Shard shard = new Shard();
         shard.setLogicalShardId("Shard" + (i + 1));
         shard.setUser(resourceManager.getUsername());
