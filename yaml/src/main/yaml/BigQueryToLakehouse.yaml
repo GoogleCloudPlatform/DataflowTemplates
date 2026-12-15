@@ -39,7 +39,7 @@ pipeline:
         fields: {{ fields }}
         {% endif %}
         {% if rowRestriction %}
-        row_restriction: {{ rowRestriction }}
+        row_restriction: {{ rowRestriction | tojson }}
         {% endif %}
 
     - type: WriteToLakehouse
