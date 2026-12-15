@@ -37,7 +37,7 @@ pipeline:
         project: "{{ projectId }}"
         instance: "{{ instanceId }}"
         table: "{{ tableId }}"
-        {% if flatten %}
+        {% if flatten is defined and flatten != '' %}
         flatten: {{ flatten }}
         {% endif %}
 
@@ -46,7 +46,9 @@ pipeline:
       config:
         table: "{{ lakehouseTable }}"
         catalog_name: "{{ lakehouseCatalogName }}"
+        {% if lakehouseCatalogProperties %}
         catalog_properties: {{ lakehouseCatalogProperties }}
+        {% endif %}
         {% if lakehouseConfigProperties %}
         config_properties: {{ lakehouseConfigProperties }}
         {% endif %}
