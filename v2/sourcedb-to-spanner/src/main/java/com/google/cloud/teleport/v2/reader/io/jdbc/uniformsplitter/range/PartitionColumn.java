@@ -66,6 +66,33 @@ public abstract class PartitionColumn implements Serializable {
   /** Original database column type name (e.g. 'uuid'). Defaults to empty string. */
   public abstract String columnTypeName();
 
+  /**
+   * Column name used by the boundaries of physical chunk ranges. It is not a real column: a chunk
+   * is a range of physical row addresses, read with the dialect adapter's physical chunk query.
+   */
+  static final String PHYSICAL_CHUNK_COLUMN_NAME = "__PHYSICAL_CHUNK__";
+
+  /** Column type name used by the boundaries of physical chunk ranges. */
+  static final String PHYSICAL_CHUNK_COLUMN_TYPE = "physical_chunk";
+
+  /**
+   * The pseudo column of physical chunk ranges. Its values are row addresses as strings, which are
+   * never split or compared in Java, so it has no collation.
+   */
+  static PartitionColumn physicalChunkColumn() {
+    return builder()
+        .setColumnName(PHYSICAL_CHUNK_COLUMN_NAME)
+        .setColumnClass(String.class)
+        .setColumnTypeName(PHYSICAL_CHUNK_COLUMN_TYPE)
+        .build();
+  }
+
+  /** True if this is the pseudo column of physical chunk ranges. */
+  boolean isPhysicalChunkColumn() {
+    return PHYSICAL_CHUNK_COLUMN_TYPE.equals(columnTypeName())
+        && PHYSICAL_CHUNK_COLUMN_NAME.equals(columnName());
+  }
+
   public static Builder builder() {
     return new AutoValue_PartitionColumn.Builder()
         .setStringCollation(null)
@@ -102,11 +129,13 @@ public abstract class PartitionColumn implements Serializable {
       PartitionColumn partitionColumn = this.autoBuild();
 
       boolean isBit = BIT_TYPE.equalsIgnoreCase(partitionColumn.columnTypeName());
+      // Physical chunk addresses are strings that are never split in Java, so need no collation.
+      boolean noCollationNeeded = isBit || partitionColumn.isPhysicalChunkColumn();
 
       Preconditions.checkState(
           (partitionColumn.columnClass() == String.class
-                  && (partitionColumn.stringCollation() != null || isBit)
-                  && (partitionColumn.stringMaxLength() != null || isBit))
+                  && (partitionColumn.stringCollation() != null || noCollationNeeded)
+                  && (partitionColumn.stringMaxLength() != null || noCollationNeeded))
               || (partitionColumn.columnClass() != String.class
                   && partitionColumn.stringCollation() == null
                   && partitionColumn.stringMaxLength() == null),
