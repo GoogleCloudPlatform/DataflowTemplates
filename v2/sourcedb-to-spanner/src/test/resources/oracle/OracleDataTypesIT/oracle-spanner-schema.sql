@@ -459,6 +459,11 @@ CREATE TABLE bfile_table (
   bfile_col STRING(MAX)
 ) PRIMARY KEY(id);
 
+CREATE TABLE bfile_to_bytes_table (
+  id INT64 NOT NULL,
+  bfile_col BYTES(MAX)
+) PRIMARY KEY(id);
+
 CREATE TABLE bfile_to_varchar_url_table (
   id INT64 NOT NULL,
   bfile_col STRING(MAX)

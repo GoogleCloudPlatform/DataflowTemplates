@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.templates.source.oracle;
 
 import static com.google.cloud.teleport.v2.templates.constants.Constants.PERMANENT_ERROR_TAG;
+import static com.google.cloud.teleport.v2.templates.constants.Constants.RETRYABLE_ERROR_TAG;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -29,6 +30,8 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.cloud.spanner.ErrorCode;
+import com.google.cloud.spanner.SpannerExceptionFactory;
 import com.google.cloud.teleport.v2.spanner.migrations.connection.ConnectionHelperRequest;
 import com.google.cloud.teleport.v2.spanner.migrations.connection.IConnectionHelper;
 import com.google.cloud.teleport.v2.spanner.migrations.connection.JdbcConnectionHelper;
@@ -36,6 +39,7 @@ import com.google.cloud.teleport.v2.spanner.migrations.shard.Shard;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceSchema;
 import com.google.cloud.teleport.v2.templates.dbutils.dao.source.IDao;
 import com.google.cloud.teleport.v2.templates.dbutils.dml.IDMLGenerator;
+import com.google.cloud.teleport.v2.templates.utils.SpannerToSourceDbExceptionClassifier;
 import java.io.File;
 import java.nio.file.Files;
 import java.sql.Connection;
@@ -43,7 +47,10 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLDataException;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
+import java.sql.SQLRecoverableException;
 import java.sql.SQLSyntaxErrorException;
+import java.sql.SQLTransientException;
 import java.util.List;
 import java.util.Properties;
 import org.junit.Before;
@@ -183,8 +190,83 @@ public class OracleSpToSrcSourceConnectorTest {
     assertEquals(
         PERMANENT_ERROR_TAG,
         connector.classifyException(new RuntimeException(new SQLDataException("ORA-01858"))));
-    assertNull(connector.classifyException(new SQLException("ORA-00060 deadlock")));
+    assertNull(connector.classifyException(new SQLException("ORA-00060 deadlock", "61000", 60)));
     assertNull(connector.classifyException(null));
+  }
+
+  @Test
+  public void testClassifyExceptionPermanentOracleDataErrors() {
+    // ORA-12899 is thrown by ojdbc as a plain SQLException with SQLState 72000.
+    SQLException ora12899 =
+        new SQLException(
+            "ORA-12899: value too large for column \"REPRO\".\"PEOPLE\".\"NAME\" (actual: 40, maximum: 20)",
+            "72000",
+            12899);
+    assertEquals(PERMANENT_ERROR_TAG, connector.classifyException(ora12899));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        SpannerToSourceDbExceptionClassifier.classify(
+            SpannerExceptionFactory.newSpannerException(
+                ErrorCode.UNKNOWN, "write failed", ora12899),
+            connector));
+
+    // Other Oracle data errors mapped to plain SQLException (SQLState 72000) by ojdbc.
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(new SQLException("ORA-01460", "72000", 1460)));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(new SQLException("ORA-01461", "72000", 1461)));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(new SQLException("ORA-01465", "72000", 1465)));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(new SQLException("ORA-01483", "72000", 1483)));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(new SQLException("ORA-22835", "72000", 22835)));
+
+    // Plain SQLExceptions with ANSI data (22xxx) or syntax/access (42xxx) SQLStates.
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(new SQLException("data exception", "22001", 17868)));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(new SQLException("syntax error", "42000", 17850)));
+
+    // Chained via SQLException.getNextException() (e.g. BatchUpdateException).
+    SQLException outer = new SQLException("batch failed", "72000", 0);
+    outer.setNextException(ora12899);
+    assertEquals(PERMANENT_ERROR_TAG, connector.classifyException(outer));
+  }
+
+  @Test
+  public void testClassifyExceptionKeepsRetryableAndIntegrityErrorsRetryable() {
+    // Integrity constraints (SQLState 23xxx) remain retryable for out-of-order parent/child rows.
+    SQLException fkViolation =
+        new SQLIntegrityConstraintViolationException(
+            "ORA-02291: integrity constraint violated - parent key not found", "23000", 2291);
+    assertNull(connector.classifyException(fkViolation));
+    assertEquals(
+        RETRYABLE_ERROR_TAG,
+        SpannerToSourceDbExceptionClassifier.classify(
+            SpannerExceptionFactory.newSpannerException(
+                ErrorCode.UNKNOWN, "write failed", fkViolation),
+            connector));
+
+    assertNull(
+        connector.classifyException(
+            new SQLIntegrityConstraintViolationException("ORA-00001 unique", "23000", 1)));
+    assertNull(
+        connector.classifyException(
+            new SQLIntegrityConstraintViolationException("ORA-02290 check", "23000", 2290)));
+
+    // Transient / recoverable exceptions must stay retryable even if carrying SQLState 22xxx.
+    assertNull(
+        connector.classifyException(
+            new SQLRecoverableException("ORA-17824 recoverable", "22000", 17824)));
+    assertNull(connector.classifyException(new SQLTransientException("transient", "22000", 12899)));
   }
 
   @Test

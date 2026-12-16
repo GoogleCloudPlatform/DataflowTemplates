@@ -17,22 +17,42 @@ package com.google.cloud.teleport.v2.source.oracle.reader.io.jdbc.rowmapper.prov
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.google.cloud.spanner.Dialect;
+import com.google.cloud.spanner.Value;
+import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper;
+import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMapper;
+import com.google.cloud.teleport.v2.reader.io.row.SourceRow;
+import com.google.cloud.teleport.v2.reader.io.schema.SourceSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.schema.SourceTableSchema;
+import com.google.cloud.teleport.v2.reader.io.schema.typemapping.UnifiedTypeMapper;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
+import com.google.cloud.teleport.v2.source.oracle.OracleSrcToSpSourceConnector;
+import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
+import com.google.cloud.teleport.v2.spanner.migrations.avro.GenericRecordTypeConvertor;
+import com.google.cloud.teleport.v2.spanner.migrations.schema.IdentityMapper;
+import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import java.sql.ResultSet;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.Map;
 import org.apache.avro.generic.GenericRecord;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
 
 /** Unit tests for {@link OracleJdbcValueMappings}. */
+@RunWith(JUnit4.class)
 public class OracleJdbcValueMappingsTest {
+
+  private final OracleJdbcValueMappings provider = new OracleJdbcValueMappings();
 
   @Test
   public void testTimestampPreservesNanosecondsAndFullRange() throws Exception {
-    OracleJdbcValueMappings provider = new OracleJdbcValueMappings();
     ResultSet rs = mock(ResultSet.class);
 
     LocalDateTime mid = LocalDateTime.of(2020, 6, 15, 12, 30, 45, 123456789);
@@ -72,7 +92,6 @@ public class OracleJdbcValueMappingsTest {
 
   @Test
   public void testTimestampWithTimeZonePreservesNanosecondsAndUtcInstant() throws Exception {
-    OracleJdbcValueMappings provider = new OracleJdbcValueMappings();
     ResultSet rs = mock(ResultSet.class);
 
     ZonedDateTime zdt =
@@ -114,5 +133,101 @@ public class OracleJdbcValueMappingsTest {
                 .get("TIMESTAMP WITH LOCAL TIME ZONE")
                 .mapValue(rs, "tstz_null", null))
         .isNull();
+  }
+
+  @Test
+  public void testBfileReturnsNullWithoutReadingResultSet() throws Exception {
+    ResultSet rs = mock(ResultSet.class);
+
+    JdbcValueMapper<?> bfileMapper = provider.getMappings().get("BFILE");
+    assertThat(bfileMapper.mapValue(rs, "bfile_col", null)).isNull();
+    verifyNoInteractions(rs);
+
+    int size = provider.estimateColumnSize(new SourceColumnType("BFILE", new Long[] {}, null));
+    assertThat(size).isEqualTo(0);
+  }
+
+  @Test
+  public void testBfileMapsToNullForGoogleSqlAndPostgresStringAndBytesTargets() throws Exception {
+    OracleSrcToSpSourceConnector connector = new OracleSrcToSpSourceConnector();
+    SourceTableSchema tableSchema =
+        SourceTableSchema.builder(new UnifiedTypeMapper(connector.getTypeMapping()))
+            .setTableName("bfile_table")
+            .addSourceColumnNameToSourceColumnType(
+                "id", new SourceColumnType("NUMBER", new Long[] {10L, 0L}, null))
+            .addSourceColumnNameToSourceColumnType(
+                "bfile_str", new SourceColumnType("BFILE", new Long[] {}, null))
+            .addSourceColumnNameToSourceColumnType(
+                "bfile_bytes", new SourceColumnType("BFILE", new Long[] {}, null))
+            .setEstimatedRowSize(22L)
+            .build();
+
+    ResultSet rs = mock(ResultSet.class);
+    when(rs.getString("id")).thenReturn("1");
+
+    JdbcSourceRowMapper rowMapper =
+        new JdbcSourceRowMapper(
+            provider,
+            SourceSchemaReference.ofJdbc(
+                JdbcSchemaReference.builder().setDbName("ORCLPDB1").build()),
+            tableSchema,
+            "shard1");
+    SourceRow sourceRow = rowMapper.mapRow(rs);
+    GenericRecord payload = sourceRow.getPayload();
+    assertThat(payload.get("bfile_str")).isNull();
+    assertThat(payload.get("bfile_bytes")).isNull();
+
+    Ddl gsqlDdl =
+        Ddl.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .createTable("bfile_table")
+            .column("id")
+            .int64()
+            .notNull()
+            .endColumn()
+            .column("bfile_str")
+            .string()
+            .max()
+            .endColumn()
+            .column("bfile_bytes")
+            .bytes()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    Map<String, Value> gsqlValues =
+        new GenericRecordTypeConvertor(new IdentityMapper(gsqlDdl), "", "shard1", null)
+            .transformChangeEvent(payload, "bfile_table");
+    assertThat(gsqlValues.get("id")).isEqualTo(Value.int64(1L));
+    assertThat(gsqlValues.get("bfile_str")).isEqualTo(Value.string(null));
+    assertThat(gsqlValues.get("bfile_bytes")).isEqualTo(Value.bytes(null));
+
+    Ddl pgDdl =
+        Ddl.builder(Dialect.POSTGRESQL)
+            .createTable("bfile_table")
+            .column("id")
+            .pgInt8()
+            .notNull()
+            .endColumn()
+            .column("bfile_str")
+            .pgVarchar()
+            .max()
+            .endColumn()
+            .column("bfile_bytes")
+            .pgBytea()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    Map<String, Value> pgValues =
+        new GenericRecordTypeConvertor(new IdentityMapper(pgDdl), "", "shard1", null)
+            .transformChangeEvent(payload, "bfile_table");
+    assertThat(pgValues.get("id")).isEqualTo(Value.int64(1L));
+    assertThat(pgValues.get("bfile_str")).isEqualTo(Value.string(null));
+    assertThat(pgValues.get("bfile_bytes")).isEqualTo(Value.bytes(null));
   }
 }

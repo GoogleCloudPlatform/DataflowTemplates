@@ -310,9 +310,12 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
           .put("UROWID", ResultSet::getString, valuePassThrough, 4000)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-D4EC7A0D-C119-4CB6-B6A2-EB0BCEDDBD35
-           * Size of BFILE can go upto 2gb, so setting to Interger.MAX_VALUE
+           * BFILE references external OS files not readable via JDBC without opening them
+           * (avoiding ORA-22289), and Datastream writes NULL for BFILE. Map to NULL (matching
+           * JdbcValueMapper.UNSUPPORTED) with 0 estimated bytes so Bulk and Live stay consistent
+           * across STRING/VARCHAR and BYTES/BYTEA Spanner targets.
            */
-          .put("BFILE", ResultSet::getBytes, byteArrayToByteBuffer, Integer.MAX_VALUE)
+          .put("BFILE", (rs, fieldName) -> null, valuePassThrough, 0)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-D4EC7A0D-C119-4CB6-B6A2-EB0BCEDDBD35
            * Size of LONG RAW/LONG can go upto 2gb, so setting to Interger.MAX_VALUE
