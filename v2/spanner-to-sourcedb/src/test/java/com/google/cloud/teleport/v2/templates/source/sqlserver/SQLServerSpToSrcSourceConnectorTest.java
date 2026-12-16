@@ -337,6 +337,36 @@ public class SQLServerSpToSrcSourceConnectorTest {
     // Integrity constraint violations are retryable (null -> default classifier), as they are
     // commonly caused by out-of-order delivery across shards and succeed on retry.
     assertNull(connector.classifyException(new SQLException("Constraint conflict", "23000", 547)));
+    assertNull(connector.classifyException(new SQLException(null, "23000", 547)));
+    assertNull(
+        connector.classifyException(
+            new SQLException(
+                "The INSERT statement conflicted with the FOREIGN KEY constraint \"fk_child\".",
+                "23000",
+                547)));
+    // A CHECK constraint rejects the value itself, so retrying cannot succeed.
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(
+            new SQLException(
+                "The MERGE statement conflicted with the CHECK constraint \"items_v_ck\".",
+                "23000",
+                547)));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(
+            new SQLException(
+                "Arithmetic overflow error converting numeric to data type numeric.",
+                "S0001",
+                8115)));
+    assertEquals(
+        PERMANENT_ERROR_TAG,
+        connector.classifyException(
+            new SQLException(
+                "Cannot insert explicit value for identity column in table 't' when"
+                    + " IDENTITY_INSERT is set to OFF.",
+                "S0001",
+                544)));
     assertNull(connector.classifyException(new SQLException("Duplicate key", "23000", 2601)));
     assertNull(connector.classifyException(new SQLException("PK violation", "23000", 2627)));
     assertNull(connector.classifyException(new SQLException("Integrity error", "23505", 0)));
@@ -344,6 +374,49 @@ public class SQLServerSpToSrcSourceConnectorTest {
     // Transient / other SQL Server error codes (e.g. deadlock 1205)
     assertNull(
         connector.classifyException(new SQLException("Transaction deadlock", "40001", 1205)));
+  }
+
+  @Test
+  public void testClassifyExceptionValueErrorsArePermanent() {
+    // Error code, SQLState and message as raised by SQL Server 2022 through mssql-jdbc for the
+    // generator's MERGE with bound parameters.
+    Object[][] errors = {
+      {220, "S0002", "Arithmetic overflow error for data type tinyint, value = 300."},
+      {241, "S0001", "Conversion failed when converting date and/or time from character string."},
+      {
+        242,
+        "S0003",
+        "The conversion of a varchar data type to a datetime data type resulted in an out-of-range"
+            + " value."
+      },
+      {
+        515,
+        "23000",
+        "Cannot insert the value NULL into column 'v', table 'db.dbo.t'; column does not allow"
+            + " nulls. UPDATE fails."
+      },
+      {
+        2628,
+        "S0001",
+        "String or binary data would be truncated in table 'db.dbo.t', column 'v'. Truncated"
+            + " value: 'abcde'."
+      },
+      {
+        9813,
+        "S0000",
+        "The timezone provided to builtin function switchoffset would cause the datetimeoffset to"
+            + " overflow the range of valid date range in either UTC or local time."
+      },
+      {245, "S0001", "Conversion failed when converting the varchar value 'abc' to data type int."},
+      {8114, "S0005", "Error converting data type varchar to numeric."},
+    };
+    for (Object[] error : errors) {
+      assertEquals(
+          "error " + error[0],
+          PERMANENT_ERROR_TAG,
+          connector.classifyException(
+              new SQLException((String) error[2], (String) error[1], (Integer) error[0])));
+    }
   }
 
   @Test
