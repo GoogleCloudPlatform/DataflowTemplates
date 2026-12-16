@@ -29,6 +29,7 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -62,7 +63,8 @@ public class SQLServerInformationSchemaScannerTest {
     when(mockMetaData.getColumns(any(), eq("dbo"), eq("Users"), eq("%"))).thenReturn(mockColsRs);
     when(mockColsRs.next()).thenReturn(true, true, true, false);
     when(mockColsRs.getString("COLUMN_NAME")).thenReturn("UserId", "Name", "FullName");
-    when(mockColsRs.getString("TYPE_NAME")).thenReturn("bigint", "nvarchar", "nvarchar");
+    // mssql-jdbc reports an identity column's type with an " identity" suffix.
+    when(mockColsRs.getString("TYPE_NAME")).thenReturn("bigint identity", "nvarchar", "nvarchar");
     when(mockColsRs.getString("IS_NULLABLE")).thenReturn("NO", "YES", "YES");
     when(mockColsRs.getString("IS_AUTOINCREMENT")).thenReturn("YES", "NO", "NO");
     when(mockColsRs.getString("IS_GENERATEDCOLUMN")).thenReturn("NO", "NO", "YES");
@@ -94,6 +96,7 @@ public class SQLServerInformationSchemaScannerTest {
     assertEquals("bigint", col1.type());
     assertFalse(col1.isNullable());
     assertFalse(col1.isGenerated());
+    assertTrue(col1.isIdentity());
     assertTrue(col1.isPrimaryKey());
 
     SourceColumn col2 = table.columns().get(1);
@@ -101,6 +104,7 @@ public class SQLServerInformationSchemaScannerTest {
     assertEquals("nvarchar", col2.type());
     assertTrue(col2.isNullable());
     assertFalse(col2.isGenerated());
+    assertFalse(col2.isIdentity());
     assertFalse(col2.isPrimaryKey());
 
     SourceColumn col3 = table.columns().get(2);
@@ -146,6 +150,43 @@ public class SQLServerInformationSchemaScannerTest {
 
     for (SourceColumn col : table.columns()) {
       assertTrue(col.isPrimaryKey());
+    }
+  }
+
+  @Test
+  public void testScanStripsIdentityTypeSuffix() throws SQLException {
+    when(mockMetaData.getTables(any(), eq("dbo"), eq("%"), eq(new String[] {"TABLE"})))
+        .thenReturn(mockTablesRs);
+    when(mockTablesRs.next()).thenReturn(true, false);
+    when(mockTablesRs.getString("TABLE_NAME")).thenReturn("T");
+
+    // TYPE_NAME values as returned by mssql-jdbc for IDENTITY columns of each allowed type.
+    when(mockMetaData.getColumns(any(), eq("dbo"), eq("T"), eq("%"))).thenReturn(mockColsRs);
+    when(mockColsRs.next()).thenReturn(true, true, true, true, true, true, false);
+    when(mockColsRs.getString("COLUMN_NAME")).thenReturn("a", "b", "c", "d", "e", "f");
+    when(mockColsRs.getString("TYPE_NAME"))
+        .thenReturn(
+            "tinyint identity",
+            "smallint identity",
+            "int identity",
+            "BIGINT IDENTITY",
+            "decimal() identity",
+            "numeric() identity");
+    when(mockColsRs.getString("IS_NULLABLE")).thenReturn("NO");
+    when(mockColsRs.getString("IS_AUTOINCREMENT")).thenReturn("YES");
+    when(mockColsRs.getString("IS_GENERATEDCOLUMN")).thenReturn("NO");
+
+    when(mockMetaData.getPrimaryKeys(any(), eq("dbo"), eq("T"))).thenReturn(mockPkRs);
+    when(mockPkRs.next()).thenReturn(false);
+
+    SourceTable table =
+        new SQLServerInformationSchemaScanner(mockConnection, "testdb").scan().table("T");
+
+    assertEquals(
+        List.of("tinyint", "smallint", "int", "BIGINT", "decimal", "numeric"),
+        table.columns().stream().map(SourceColumn::type).collect(Collectors.toList()));
+    for (SourceColumn col : table.columns()) {
+      assertTrue(col.isIdentity());
     }
   }
 

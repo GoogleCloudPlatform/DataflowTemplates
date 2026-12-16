@@ -269,9 +269,28 @@ public class SpannerToSQLServerSourceDbIT extends SpannerToSourceDbITBase {
         pipelineOperator()
             .waitForCondition(
                 createConfig(jobInfo, TEST_TIMEOUT),
-                () -> jdbcResourceManager.getRowCount(TABLE_WITH_IDENTITY_COL) == 2);
+                () -> jdbcResourceManager.getRowCount(TABLE_WITH_IDENTITY_COL) == 3);
     assertThatResult(result).meetsConditions();
     assertIdentityColRowsInSQLServerAfterInsert();
+
+    // An UPDATE also writes the identity key, so it needs IDENTITY_INSERT as well.
+    updateAndDeleteIdentityColRowsInSpanner();
+    result =
+        pipelineOperator()
+            .waitForCondition(
+                createConfig(jobInfo, TEST_TIMEOUT),
+                () -> {
+                  List<Map<String, Object>> rows =
+                      jdbcResourceManager.readTable(TABLE_WITH_IDENTITY_COL);
+                  return rows.size() == 2
+                      && rows.stream()
+                          .anyMatch(
+                              r ->
+                                  Long.valueOf(10L).equals(r.get("id"))
+                                      && "id10-updated".equals(r.get("column1")));
+                });
+    assertThatResult(result).meetsConditions();
+    assertIdentityColRowsInSQLServerAfterUpdateAndDelete();
   }
 
   // TODO: Fix UPDATE events on tables with generated PK columns. Currently,
@@ -475,16 +494,47 @@ public class SpannerToSQLServerSourceDbIT extends SpannerToSourceDbITBase {
             .set("column1")
             .to("id2")
             .build());
+    // A key that is not the next identity value must be kept as is.
+    mutations.add(
+        Mutation.newInsertBuilder(TABLE_WITH_IDENTITY_COL)
+            .set("id")
+            .to(10)
+            .set("column1")
+            .to("id10")
+            .build());
 
     spannerResourceManager.write(mutations);
   }
 
+  private void updateAndDeleteIdentityColRowsInSpanner() {
+    spannerResourceManager.write(
+        List.of(
+            Mutation.newUpdateBuilder(TABLE_WITH_IDENTITY_COL)
+                .set("id")
+                .to(10)
+                .set("column1")
+                .to("id10-updated")
+                .build(),
+            Mutation.delete(TABLE_WITH_IDENTITY_COL, Key.of(2))));
+  }
+
   private void assertIdentityColRowsInSQLServerAfterInsert() {
     List<Map<String, Object>> rows = jdbcResourceManager.readTable(TABLE_WITH_IDENTITY_COL);
-    assertThat(rows).hasSize(2);
+    assertThat(rows).hasSize(3);
     assertThat(rows.get(0).get("id")).isEqualTo(1L);
     assertThat(rows.get(0).get("column1")).isEqualTo("id1");
     assertThat(rows.get(1).get("id")).isEqualTo(2L);
     assertThat(rows.get(1).get("column1")).isEqualTo("id2");
+    assertThat(rows.get(2).get("id")).isEqualTo(10L);
+    assertThat(rows.get(2).get("column1")).isEqualTo("id10");
+  }
+
+  private void assertIdentityColRowsInSQLServerAfterUpdateAndDelete() {
+    List<Map<String, Object>> rows = jdbcResourceManager.readTable(TABLE_WITH_IDENTITY_COL);
+    assertThat(rows).hasSize(2);
+    assertThat(rows.get(0).get("id")).isEqualTo(1L);
+    assertThat(rows.get(0).get("column1")).isEqualTo("id1");
+    assertThat(rows.get(1).get("id")).isEqualTo(10L);
+    assertThat(rows.get(1).get("column1")).isEqualTo("id10-updated");
   }
 }
