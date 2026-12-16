@@ -184,6 +184,13 @@ public final class SchemaUpdateUtilsTest {
   }
 
   @Test
+  public void testDetectDiffColumnInModWithMissingTable() {
+    Mod mod = createDeleteModWithNullNewValues(ValueCaptureType.NEW_ROW);
+    Map<String, TrackedSpannerTable> spannerTableByName = createSpannerTableByName();
+    assertThat(SchemaUpdateUtils.detectDiffColumnInMod(mod, spannerTableByName)).isTrue();
+  }
+
+  @Test
   public void testUpdateStoredSchemaNewRow() {
     ObjectNode pkColJsonNode = new ObjectNode(JsonNodeFactory.instance);
     pkColJsonNode.put("SingerId", 1);

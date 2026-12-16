@@ -47,6 +47,9 @@ public class SchemaUpdateUtils {
   public static boolean detectDiffColumnInMod(
       Mod mod, Map<String, TrackedSpannerTable> spannerTableByName) {
     TrackedSpannerTable spannerTable = spannerTableByName.get(mod.getTableName());
+    if (spannerTable == null) {
+      return true;
+    }
     Set<String> keySetOfNewValuesJsonObject = parseNewValuesJson(mod.getNewValuesJson()).keySet();
     Set<String> nonPkColumnsNamesSet = spannerTable.getNonPkColumnsNamesSet();
     // Returns true if the stored schema doesn't contain a column in the mod
