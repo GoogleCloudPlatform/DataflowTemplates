@@ -51,7 +51,9 @@ public interface KafkaWriteOptions extends PipelineOptions {
           "The mode of authentication to use with the Kafka cluster. "
               + "Use NONE for no authentication, SASL_PLAIN for SASL/PLAIN username and password, "
               + " SASL_SCRAM_512 for SASL_SCRAM_512 based authentication and"
-              + " TLS for certificate-based authentication.")
+              + " TLS for certificate-based authentication. "
+              + "Use APPLICATION_DEFAULT_CREDENTIALS only with Google Cloud Managed Service for"
+              + " Apache Kafka clusters.")
   @Default.String(KafkaAuthenticationMethod.APPLICATION_DEFAULT_CREDENTIALS)
   String getKafkaWriteAuthenticationMethod();
 
@@ -221,4 +223,18 @@ public interface KafkaWriteOptions extends PipelineOptions {
 
   void setKafkaReadSaslScramTruststorePasswordSecretId(
       String sourceSaslScramTruststorePasswordSecretId);
+
+  @TemplateParameter.Boolean(
+      order = 17,
+      optional = true,
+      groupName = "Destination",
+      description = "Validate Managed Kafka endpoints",
+      helpText =
+          "Limits APPLICATION_DEFAULT_CREDENTIALS to Google Cloud Managed Service for Apache"
+              + " Kafka endpoints. Set to false only when the cluster is reached through a private"
+              + " DNS or Private Service Connect alias.")
+  @Default.Boolean(true)
+  Boolean getKafkaWriteValidateManagedKafkaEndpoints();
+
+  void setKafkaWriteValidateManagedKafkaEndpoints(Boolean value);
 }
