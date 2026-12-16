@@ -19,12 +19,12 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
-import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter;
-import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter.MySqlVersion;
+import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.common.collect.ImmutableList;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+import org.mockito.Mockito;
 
 /** Tests for {@link PhysicalChunkTarget}. */
 @RunWith(JUnit4.class)
@@ -97,6 +97,17 @@ public class PhysicalChunkTargetTest {
   }
 
   @Test
+  public void testChunkBytes_largeTotalBytesDoesNotOverflow() {
+    PhysicalChunkTarget target = PhysicalChunkTarget.withNumPartitions(null);
+
+    long chunkBytes = target.chunkBytes(Long.MAX_VALUE);
+    long expected = Long.MAX_VALUE / 500_000L + (Long.MAX_VALUE % 500_000L == 0 ? 0 : 1);
+    assertThat(chunkBytes).isEqualTo(expected);
+    assertThat(PhysicalChunkTarget.withNumPartitions(2L).chunkBytes(Long.MAX_VALUE))
+        .isEqualTo(expected);
+  }
+
+  @Test
   public void testWithPipelineLimits_keepsSourceSizesAndAppliesPipelineCapAndHint() {
     PhysicalChunkTarget sourceDefaults =
         PhysicalChunkTarget.builder()
@@ -116,11 +127,15 @@ public class PhysicalChunkTargetTest {
     PhysicalChunkTarget withoutHint = sourceDefaults.withPipelineLimits(0L);
     assertThat(withoutHint.maxChunks()).isEqualTo(PhysicalChunkTarget.DEFAULT_MAX_CHUNKS);
     assertThat(withoutHint.numPartitions()).isNull();
+
+    PhysicalChunkTarget withNullHint = sourceDefaults.withPipelineLimits(null);
+    assertThat(withNullHint.maxChunks()).isEqualTo(PhysicalChunkTarget.DEFAULT_MAX_CHUNKS);
+    assertThat(withNullHint.numPartitions()).isNull();
   }
 
   @Test
   public void testAdapterDefaults() throws Exception {
-    MysqlDialectAdapter adapter = new MysqlDialectAdapter(MySqlVersion.DEFAULT);
+    DialectAdapter adapter = Mockito.mock(DialectAdapter.class, Mockito.CALLS_REAL_METHODS);
     PhysicalChunkTable table = PhysicalChunkTable.builder().setOwner("O").setTableName("T").build();
     PhysicalChunkTarget target = PhysicalChunkTarget.withNumPartitions(null);
 
@@ -135,6 +150,19 @@ public class PhysicalChunkTargetTest {
     assertThrows(
         UnsupportedOperationException.class,
         () -> adapter.getPhysicalChunkReadQuery("\"T\"", true, true));
+  }
+
+  @Test
+  public void testBoundaryQueryCreate() {
+    PhysicalChunkBoundaryQuery query =
+        PhysicalChunkBoundaryQuery.create(
+            "SELECT split_pt, total_bytes FROM layout WHERE owner = ?",
+            ImmutableList.of("HR"),
+            "SELECT 1 FROM \"T\" WHERE ROWNUM = 1");
+
+    assertThat(query.sql()).isEqualTo("SELECT split_pt, total_bytes FROM layout WHERE owner = ?");
+    assertThat(query.bindValues()).containsExactly("HR");
+    assertThat(query.nonEmptyProbeSql()).isEqualTo("SELECT 1 FROM \"T\" WHERE ROWNUM = 1");
   }
 
   @Test

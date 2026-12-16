@@ -74,7 +74,7 @@ public abstract class PhysicalChunkTarget implements Serializable {
   }
 
   private static long ceilDiv(long a, long b) {
-    return (a + b - 1) / b;
+    return a / b + (a % b == 0 ? 0 : 1);
   }
 
   /** Default sizing, with an optional numPartitions hint ({@code null} or not positive: unset). */

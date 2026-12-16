@@ -182,7 +182,7 @@ public abstract class TableSplitSpecification implements Serializable {
     @Nullable
     abstract PhysicalChunkTarget physicalChunkTarget();
 
-    abstract ImmutableList<PartitionColumn> partitionColumns();
+    abstract Optional<ImmutableList<PartitionColumn>> partitionColumns();
 
     abstract Long approxRowCount();
 
@@ -198,10 +198,17 @@ public abstract class TableSplitSpecification implements Serializable {
             initialRange() == null,
             "Table %s is read by physical chunks and can't have an initial range",
             tableIdentifier());
+        if (!partitionColumns().isPresent()) {
+          setPartitionColumns(ImmutableList.of());
+        }
         if (physicalChunkTarget() == null) {
           setPhysicalChunkTarget(PhysicalChunkTarget.withNumPartitions(null));
         }
       } else {
+        Preconditions.checkState(
+            partitionColumns().isPresent(),
+            "Table %s is read by column ranges but has no partition columns",
+            tableIdentifier());
         Preconditions.checkState(
             physicalChunkTable() == null && physicalChunkTarget() == null,
             "Table %s is read by column ranges and can't have physical chunk details",
@@ -223,7 +230,7 @@ public abstract class TableSplitSpecification implements Serializable {
       if (!splitStagesCount().isPresent()) {
         setSplitStagesCount(
             logToBaseTwo(maxPartitionsHint)
-                + partitionColumns().size()
+                + partitionColumns().get().size()
                 + 1 /* For initial counts */);
       }
 
@@ -236,12 +243,12 @@ public abstract class TableSplitSpecification implements Serializable {
             "Initial range table identifier %s does not match table split specification identifier %s",
             curRange.tableIdentifier(),
             tableIdentifier());
-        for (PartitionColumn col : partitionColumns()) {
+        for (PartitionColumn col : partitionColumns().get()) {
           Preconditions.checkState(
               curRange.colName().equals(col.columnName()),
               "Initial range column path %s does not match partition columns %s",
               initialRange(),
-              partitionColumns());
+              partitionColumns().get());
           if (curRange.hasChildRange()) {
             curRange = curRange.childRange();
           } else {

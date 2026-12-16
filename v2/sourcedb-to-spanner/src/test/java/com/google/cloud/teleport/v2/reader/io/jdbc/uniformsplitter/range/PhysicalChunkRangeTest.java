@@ -137,15 +137,24 @@ public class PhysicalChunkRangeTest {
     PhysicalChunkTable table =
         PhysicalChunkTable.builder().setOwner("HR").setTableName("T").setApproxBytes(42L).build();
 
+    // Physical chunk tables do not need partition columns.
     TableSplitSpecification spec =
-        columnRangeSpecBuilder()
+        TableSplitSpecification.builder()
+            .setTableIdentifier(TABLE)
+            .setApproxRowCount(100L)
             .setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK)
             .setPhysicalChunkTable(table)
             .build();
 
     assertThat(spec.isPhysicalChunk()).isTrue();
+    assertThat(spec.partitionColumns()).isEmpty();
     assertThat(spec.physicalChunkTable()).isEqualTo(table);
     assertThat(spec.physicalChunkTarget()).isEqualTo(PhysicalChunkTarget.withNumPartitions(null));
+
+    PhysicalChunkTarget customTarget = PhysicalChunkTarget.withNumPartitions(16L);
+    TableSplitSpecification specWithTarget =
+        spec.toBuilder().setPhysicalChunkTarget(customTarget).build();
+    assertThat(specWithTarget.physicalChunkTarget()).isEqualTo(customTarget);
   }
 
   @Test
@@ -160,11 +169,44 @@ public class PhysicalChunkRangeTest {
 
   @Test
   public void testTableSplitSpecification_validation() {
-    // Physical chunk tables need what discovery found.
+    PhysicalChunkTable table =
+        PhysicalChunkTable.builder().setOwner("HR").setTableName("T").build();
+    Range initialRange =
+        Range.<Long>builder()
+            .setTableIdentifier(TABLE)
+            .setColName("ID")
+            .setColClass(Long.class)
+            .setColumnTypeName("NUMBER")
+            .setStart(1L)
+            .setEnd(10L)
+            .setBoundarySplitter(BoundarySplitterFactory.create(Long.class))
+            .build();
+
+    // Physical chunk tables need what discovery found and can't have an initial range.
     assertThrows(
         IllegalStateException.class,
         () -> columnRangeSpecBuilder().setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK).build());
-    // Column range tables can't have physical chunk details.
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            TableSplitSpecification.builder()
+                .setTableIdentifier(TABLE)
+                .setApproxRowCount(100L)
+                .setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK)
+                .setPhysicalChunkTable(table)
+                .setInitialRange(initialRange)
+                .build());
+    // Column range tables need partition columns and can't have physical chunk details.
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            TableSplitSpecification.builder()
+                .setTableIdentifier(TABLE)
+                .setApproxRowCount(100L)
+                .build());
+    assertThrows(
+        IllegalStateException.class,
+        () -> columnRangeSpecBuilder().setPhysicalChunkTable(table).build());
     assertThrows(
         IllegalStateException.class,
         () ->
