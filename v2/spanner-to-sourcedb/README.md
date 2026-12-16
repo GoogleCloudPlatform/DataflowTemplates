@@ -72,6 +72,8 @@ A few prerequisites must be considered before starting with reverse replication.
         - Check that the PostgreSQL credentials are correctly specified in the [source shards file](#sample-source-shards-file-for-mysql-and-postgresql).
         - Check that the PostgreSQL server is up.
         - The PostgreSQL user configured in the [source shards file](#sample-source-shards-file-for-mysql-and-postgresql) should have INSERT, UPDATE and DELETE privileges on the database.
+    - **For SQL Server:**
+        - The SQL Server user configured in the [source shards file](#sample-source-shards-file-for-mysql-and-postgresql) should have INSERT, UPDATE and DELETE permissions on the database, and ALTER permission on tables that have an IDENTITY column: writing a replicated value to an IDENTITY column requires `SET IDENTITY_INSERT`, which needs ALTER on the table.
     - **For Cassandra:**
         - Ensure network connectivity between the Cassandra database and your GCP project, where your Dataflow jobs will run.
         - Allowlist Dataflow worker IPs on the Cassandra instance so that they can access the Cassandra nodes.

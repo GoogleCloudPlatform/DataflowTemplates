@@ -28,9 +28,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 
 public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
+  /**
+   * mssql-jdbc reports the type of an identity column with a suffix, e.g. {@code "int identity"} or
+   * {@code "decimal() identity"}; the suffix is removed so the type matches the plain type name.
+   */
+  private static final Pattern IDENTITY_TYPE_SUFFIX =
+      Pattern.compile("(\\(\\))?\\s+identity$", Pattern.CASE_INSENSITIVE);
+
   /**
    * Collation and code page of the character columns of the tables of a schema (of all schemas when
    * the schema is {@code NULL}, like {@link DatabaseMetaData#getTables}).
@@ -143,6 +151,9 @@ public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
       while (colsRs.next()) {
         String columnName = colsRs.getString("COLUMN_NAME");
         String dataType = colsRs.getString("TYPE_NAME");
+        if (dataType != null) {
+          dataType = IDENTITY_TYPE_SUFFIX.matcher(dataType.trim()).replaceFirst("");
+        }
 
         SourceColumn.Builder colBuilder =
             SourceColumn.builder(SourceDatabaseType.SQLSERVER)
@@ -157,6 +168,7 @@ public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
         if (collation != null) {
           colBuilder.collation(collation.collation()).codePage(collation.codePage());
         }
+        colBuilder.isIdentity("YES".equalsIgnoreCase(colsRs.getString("IS_AUTOINCREMENT")));
         columnsBuilder.add(colBuilder.build());
       }
     }
