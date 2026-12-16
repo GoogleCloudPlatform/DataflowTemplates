@@ -165,8 +165,6 @@ def generate_java_interface(yaml_path, java_path):
             if java_type == 'String':
                 escaped_default = str(param["default"]).replace('"', '\\"')
                 param_code += f'  @Default.String("{escaped_default}")\n'
-            elif java_type == 'Boolean':
-                param_code += f"  @Default.Boolean({str(param['default']).lower()})\n"
             else:        
                 param_code += f"  @Default.{java_type}({param['default']})\n"
 

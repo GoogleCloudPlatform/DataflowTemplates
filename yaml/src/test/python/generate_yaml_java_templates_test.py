@@ -192,34 +192,6 @@ template:
       os.remove(yaml_path)
       os.remove(java_path)
 
-  def test_generate_java_interface_boolean_default(self):
-    yaml_content = """
-template:
-  name: "Test_Yaml"
-  parameters:
-    - name: "flatten"
-      description: "Flatten output"
-      help: "Whether to flatten."
-      example: "true"
-      default: true
-      required: false
-      type: boolean
-"""
-    with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.yaml') as yaml_file, \
-         tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.java') as java_file:
-      yaml_file.write(yaml_content)
-      yaml_path = Path(yaml_file.name)
-      java_path = Path(java_file.name)
-
-    try:
-      generate_yaml_java_templates.generate_java_interface(yaml_path, java_path)
-      generated_code = java_path.read_text()
-      self.assertIn("@Default.Boolean(true)", generated_code)
-      self.assertNotIn("@Default.Boolean(True)", generated_code)
-    finally:
-      os.remove(yaml_path)
-      os.remove(java_path)
-
 
 if __name__ == '__main__':
   unittest.main()

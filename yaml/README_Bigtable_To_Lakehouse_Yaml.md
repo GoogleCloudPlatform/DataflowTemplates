@@ -22,7 +22,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 
 ### Optional parameters
 
-* **flatten**: If set to false, output rows are nested; if true or omitted, output rows are flattened. For example, `true`. Defaults to: true.
+* **flatten**: If set to false, output rows are nested; if true or omitted, output rows are flattened. For example, `true`.
 * **lakehouseCatalogProperties**: A map of properties for setting up the Lakehouse catalog. For example, `{"type": "hadoop", "warehouse": "gs://your-bucket/warehouse"}`.
 * **lakehouseConfigProperties**: A map of properties to pass to the Hadoop Configuration. For example, `{"fs.gs.impl": "com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem"}`.
 * **lakehousePartitionFields**: A list of fields and transforms for partitioning, e.g., ['day(ts)', 'category']. For example, `["day(ts)", "bucket(id, 4)"]`.
@@ -131,7 +131,7 @@ export LAKEHOUSE_TABLE=<lakehouseTable>
 export LAKEHOUSE_CATALOG_NAME=<lakehouseCatalogName>
 
 ### Optional
-export FLATTEN=true
+export FLATTEN=<flatten>
 export LAKEHOUSE_CATALOG_PROPERTIES=<lakehouseCatalogProperties>
 export LAKEHOUSE_CONFIG_PROPERTIES=<lakehouseConfigProperties>
 export LAKEHOUSE_PARTITION_FIELDS=<lakehousePartitionFields>
@@ -186,7 +186,7 @@ export LAKEHOUSE_TABLE=<lakehouseTable>
 export LAKEHOUSE_CATALOG_NAME=<lakehouseCatalogName>
 
 ### Optional
-export FLATTEN=true
+export FLATTEN=<flatten>
 export LAKEHOUSE_CATALOG_PROPERTIES=<lakehouseCatalogProperties>
 export LAKEHOUSE_CONFIG_PROPERTIES=<lakehouseConfigProperties>
 export LAKEHOUSE_PARTITION_FIELDS=<lakehousePartitionFields>
@@ -254,7 +254,7 @@ resource "google_dataflow_flex_template_job" "bigtable_to_lakehouse_yaml" {
     tableId = "<tableId>"
     lakehouseTable = "<lakehouseTable>"
     lakehouseCatalogName = "<lakehouseCatalogName>"
-    # flatten = "true"
+    # flatten = "<flatten>"
     # lakehouseCatalogProperties = "<lakehouseCatalogProperties>"
     # lakehouseConfigProperties = "<lakehouseConfigProperties>"
     # lakehousePartitionFields = "<lakehousePartitionFields>"

@@ -30,7 +30,6 @@ options:
         description: "Bigtable flatten boolean"
         help: "If set to false, output rows are nested; if true or omitted, output rows are flattened."
         example: "true"
-        default: true
         required: false
         type: boolean
 
