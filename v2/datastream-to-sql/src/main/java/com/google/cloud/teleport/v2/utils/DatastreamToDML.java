@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.values.KV;
@@ -65,8 +66,8 @@ public abstract class DatastreamToDML
   private static final ConcurrentHashMap<
           List<Object>, MappedObjectCache<List<String>, List<String>>>
       PRIMARY_KEY_CACHES = new ConcurrentHashMap<>();
-  private transient MappedObjectCache<List<String>, Map<String, String>> tableCache;
-  private transient MappedObjectCache<List<String>, List<String>> primaryKeyCache;
+  private transient volatile MappedObjectCache<List<String>, Map<String, String>> tableCache;
+  private transient volatile MappedObjectCache<List<String>, List<String>> primaryKeyCache;
   private CdcJdbcIO.DataSourceConfiguration dataSourceConfiguration;
   private DataSource dataSource;
   public String quoteCharacter;
@@ -224,9 +225,9 @@ public abstract class DatastreamToDML
   private synchronized void setUpTableCache() {
     if (tableCache == null) {
       tableCache =
-          TABLE_CACHES.computeIfAbsent(
-              cacheKey(),
-              k ->
+          cacheFor(
+              TABLE_CACHES,
+              () ->
                   new JdbcTableCache(this.getDataSource())
                       .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes));
     }
@@ -235,16 +236,22 @@ public abstract class DatastreamToDML
   private synchronized void setUpPrimaryKeyCache() {
     if (primaryKeyCache == null) {
       primaryKeyCache =
-          PRIMARY_KEY_CACHES.computeIfAbsent(
-              cacheKey(),
-              k ->
+          cacheFor(
+              PRIMARY_KEY_CACHES,
+              () ->
                   new JdbcPrimaryKeyCache(this.getDataSource())
                       .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes));
     }
   }
 
-  private List<Object> cacheKey() {
-    return List.of(this.dataSourceConfiguration, this.schemaCacheRefreshMinutes);
+  private <V> V cacheFor(ConcurrentHashMap<List<Object>, V> sharedCaches, Supplier<V> create) {
+    // Without a configuration (e.g. a subclass overriding getDataSource()) the cache is not shared.
+    if (this.dataSourceConfiguration == null) {
+      return create.get();
+    }
+    return sharedCaches.computeIfAbsent(
+        Arrays.asList(this.dataSourceConfiguration, this.schemaCacheRefreshMinutes),
+        k -> create.get());
   }
 
   public Map<String, String> getTableSchema(

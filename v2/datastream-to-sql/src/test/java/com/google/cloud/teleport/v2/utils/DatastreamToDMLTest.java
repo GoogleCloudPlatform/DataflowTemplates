@@ -22,7 +22,9 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1576,6 +1578,19 @@ public class DatastreamToDMLTest {
         .containsExactly("alpha_id");
     assertThat(beta.getPrimaryKeys("db", "sch", "tbl", getRowObj("{\"beta_id\": \"b\"}")))
         .containsExactly("beta_id");
+  }
+
+  /** Test that a converter without a configuration uses the DataSource from getDataSource(). */
+  @Test
+  public void testSchemaCaches_withoutConfigurationUseOverriddenDataSource() throws SQLException {
+    DataSource dataSource =
+        configFor(mockSingleColumnMetaData("local_id", "INT8")).buildDatasource();
+    DatastreamToPostgresDML dml = spy(DatastreamToPostgresDML.of(null));
+    doReturn(dataSource).when(dml).getDataSource();
+
+    assertThat(dml.getTableSchema("db", "sch", "tbl")).containsExactly("local_id", "INT8");
+    assertThat(dml.getPrimaryKeys("db", "sch", "tbl", getRowObj("{\"local_id\": 1}")))
+        .containsExactly("local_id");
   }
 
   /** Regression guard: converters with the same configuration share one cache. */
