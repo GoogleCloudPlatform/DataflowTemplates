@@ -183,6 +183,32 @@ public final class MergeInfoTest {
     assertThat(sql).contains("INSERT(`a\\`b`,`c\\\\d`)");
   }
 
+  @Test
+  public void buildMergeStatement_columnNameWithPlaceholderText_isKeptLiteral() {
+    String sql =
+        buildMergeStatement(
+            ImmutableList.of("id"),
+            ImmutableList.of("timestamp"),
+            ImmutableList.of("id", "timestamp", "{replicaAlias}", "a${b}", "{c:-d}"));
+
+    assertThat(sql).contains("INSERT(`id`,`timestamp`,`{replicaAlias}`,`a${b}`,`{c:-d}`)");
+    assertThat(sql).contains("`{replicaAlias}` = staging.`{replicaAlias}`");
+  }
+
+  @Test
+  public void buildMergeStatement_columnNameWithLineBreaks_isEscaped() {
+    String sql =
+        buildMergeStatement(
+            ImmutableList.of("a\nb"),
+            ImmutableList.of("timestamp"),
+            ImmutableList.of("a\nb", "c\rd"));
+
+    assertThat(sql).contains(" ON replica.`a\\nb` = staging.`a\\nb` ");
+    assertThat(sql).contains("INSERT(`a\\nb`,`c\\rd`)");
+    assertThat(sql).doesNotContain("\n");
+    assertThat(sql).doesNotContain("\r");
+  }
+
   private static String buildMergeStatement(
       List<String> pkFields, List<String> orderByFields, List<String> mergeFields) {
     return MergeInfo.create(

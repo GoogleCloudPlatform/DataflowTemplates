@@ -67,9 +67,10 @@ public class MergeStatementBuilder implements Serializable {
     mergeQueryValues.put("mergeUpdateSql", buildUpdateStatement(allFields));
     mergeQueryValues.put("mergeInsertSql", buildInsertStatement(allFields));
 
-    String mergeStatement =
-        StringSubstitutor.replace(configuration.mergeQueryTemplate(), mergeQueryValues, "{", "}");
-    return mergeStatement;
+    // Values are complete SQL fragments; do not expand placeholders inside them (e.g. from names).
+    return new StringSubstitutor(mergeQueryValues, "{", "}")
+        .setDisableSubstitutionInValues(true)
+        .replace(configuration.mergeQueryTemplate());
   }
 
   public static String getPrimarySortField(List<String> orderByFields) {
@@ -78,8 +79,10 @@ public class MergeStatementBuilder implements Serializable {
 
   /** Returns {@code name} as a backtick-quoted BigQuery identifier. */
   static String quoteIdentifier(String name) {
-    // BigQuery quoted-identifier rules: double each backslash first, then prefix each backtick.
-    return "`" + name.replace("\\", "\\\\").replace("`", "\\`") + "`";
+    // BigQuery quoted identifiers use string-literal escaping; backslashes are escaped first.
+    return "`"
+        + name.replace("\\", "\\\\").replace("`", "\\`").replace("\r", "\\r").replace("\n", "\\n")
+        + "`";
   }
 
   /*
