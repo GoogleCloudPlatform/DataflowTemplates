@@ -456,17 +456,19 @@ public class DataStreamMongoDBToFirestore {
       if (!connectionString.startsWith("mongodb://")
           && !connectionString.startsWith("mongodb+srv://")) {
         LOG.error(
-            "Invalid URL: {}, Must be in pattern of"
+            "Invalid connectionUri, must be in pattern of"
                 + " 'mongodb://<host1>:<port1>,<host2>:<port2>/database?options', or"
-                + " 'mongodb+srv://<host>/database?options'",
-            connectionString);
-        throw new IllegalArgumentException("Invalid connectionUri: " + connectionString);
+                + " 'mongodb+srv://<host>/database?options'");
+        throw new IllegalArgumentException(
+            "Invalid connectionUri, must start with 'mongodb://' or 'mongodb+srv://'");
       }
       if (connectionString.contains("MONGODB-OIDC")
           && !connectionString.contains("TOKEN_RESOURCE")) {
         connectionString += ",TOKEN_RESOURCE:FIRESTORE";
       }
-      LOG.info("Creating MongoDB client with connection string: {}", connectionString);
+      LOG.info(
+          "Creating MongoDB client with connection string: {}",
+          Utils.redactConnectionUri(connectionString));
       MongoClientSettings settings =
           MongoClientSettings.builder()
               .applyConnectionString(new com.mongodb.ConnectionString(connectionString))
@@ -546,7 +548,9 @@ public class DataStreamMongoDBToFirestore {
     PCollectionTuple changeEventContexts =
         jsonRecords.apply(
             "Create MongoDbChangeEventContext objects",
-            ParDo.of(new CreateMongoDbChangeEventContextFn(options.getShadowCollectionPrefix()))
+            ParDo.of(
+                    new CreateMongoDbChangeEventContextFn(
+                        options.getShadowCollectionPrefix(), options.getDatabaseCollection()))
                 .withOutputTags(
                     CreateMongoDbChangeEventContextFn.successfulCreationTag,
                     TupleTagList.of(CreateMongoDbChangeEventContextFn.failedCreationTag)));
@@ -756,7 +760,9 @@ public class DataStreamMongoDBToFirestore {
     PCollectionTuple changeEventContexts =
         jsonRecords.apply(
             "Create MongoDbChangeEventContext objects",
-            ParDo.of(new CreateMongoDbChangeEventContextFn(options.getShadowCollectionPrefix()))
+            ParDo.of(
+                    new CreateMongoDbChangeEventContextFn(
+                        options.getShadowCollectionPrefix(), options.getDatabaseCollection()))
                 .withOutputTags(
                     CreateMongoDbChangeEventContextFn.successfulCreationTag,
                     TupleTagList.of(CreateMongoDbChangeEventContextFn.failedCreationTag)));

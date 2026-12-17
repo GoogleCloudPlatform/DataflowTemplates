@@ -16,7 +16,9 @@
 package com.google.cloud.teleport.v2.transforms;
 
 import static org.junit.Assert.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,7 +55,7 @@ public class CreateMongoDbChangeEventContextFnTest {
 
   @Before
   public void setUp() throws Exception {
-    createFn = new CreateMongoDbChangeEventContextFn(SHADOW_PREFIX);
+    createFn = new CreateMongoDbChangeEventContextFn(SHADOW_PREFIX, null);
     mockContext = mock(DoFn.ProcessContext.class);
     mockReceiver = mock(MultiOutputReceiver.class);
     mockSuccessReceiver = mock(OutputReceiver.class);
@@ -101,6 +103,25 @@ public class CreateMongoDbChangeEventContextFnTest {
     assertEquals("test_collection", actualContext.getDataCollection());
     assertEquals(SHADOW_PREFIX + "test_collection", actualContext.getShadowCollection());
     assertEquals("645c9a7e7b8b1a0e9c0f8b3a", actualContext.getDocumentId().toString());
+  }
+
+  @Test
+  public void testProcessElementSkipsOtherCollectionWhenFilterSet() {
+    createFn = new CreateMongoDbChangeEventContextFn(SHADOW_PREFIX, "other_collection");
+
+    createFn.processElement(mockContext, mockReceiver);
+
+    verify(mockSuccessReceiver, never()).output(any());
+    verify(mockFailureReceiver, never()).output(any());
+  }
+
+  @Test
+  public void testProcessElementOutputsMatchingCollectionWhenFilterSet() {
+    createFn = new CreateMongoDbChangeEventContextFn(SHADOW_PREFIX, "test_collection");
+
+    createFn.processElement(mockContext, mockReceiver);
+
+    verify(mockSuccessReceiver, times(1)).output(any(MongoDbChangeEventContext.class));
   }
 
   @Test

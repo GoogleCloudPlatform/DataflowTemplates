@@ -1,0 +1,76 @@
+template:
+
+  name: "Iceberg_To_Iceberg_Cdc_Yaml"
+  category: "BATCH"
+  type: "YAML"
+  display_name: "Iceberg to Iceberg CDC (YAML)"
+  description: >
+    The Iceberg to Iceberg CDC template is a batch pipeline that reads rows from an Iceberg table
+    and writes them to another Iceberg table as INSERT change records using merge-on-read writes.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "IcebergToIcebergCdc.yaml"
+  filesToCopy: >
+    {"main.py", "requirements.txt", "options/iceberg_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+     "The source Iceberg table must exist and be accessible through the provided catalog.",
+     "The sink Iceberg table need not exist, but the storage must exist and passed through catalog_properties.",
+     "The sink table must be format version 2 or higher, with identifier fields or equalityColumns set."
+   }
+  streaming: false
+  hidden: false
+
+  options_file:
+    - "iceberg_options"
+
+  parameters:
+    - iceberg_source_options
+    - iceberg_common_options
+    - iceberg_read_options
+    - iceberg_write_options
+
+pipeline:
+  type: chain
+  transforms:
+    - type: ReadFromIceberg
+      name: ReadFromIceberg
+      config:
+        table: {{ sourceTable }}
+        catalog_name: {{ catalogName }}
+        catalog_properties: {{ catalogProperties }}
+        config_properties: {{ configProperties }}
+        filter: {{ filter }}
+
+    - type: MapToFields
+      name: AddInsertChangeType
+      config:
+        language: python
+        fields:
+          _change_type:
+            expression: "'INSERT'"
+            output_type: string
+          _commit_snapshot_sequence_number:
+            expression: "0"
+            output_type: integer
+        append: true
+
+    - type: WriteToIceberg
+      name: WriteToIceberg
+      config:
+        table: {{ table }}
+        catalog_name: {{ catalogName }}
+        catalog_properties: {{ catalogProperties }}
+        config_properties: {{ configProperties }}
+        drop: {{ drop }}
+        keep: {{ keep }}
+        only: {{ only }}
+        partition_fields: {{ partitionFields }}
+        table_properties: {{ tableProperties }}
+        mode: merge-on-read
+        {% if equalityColumns %}
+        equality_columns: {{ equalityColumns }}
+        {% endif %}
+        change_type_column: _change_type
+
+options:
+  streaming: false

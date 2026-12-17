@@ -270,15 +270,15 @@ INSERT INTO [time_pk_table] ([id], [time_pk_col]) VALUES ('00:00:00.0000000', '0
 
 CREATE TABLE [datetime2_table] (
     [id] INT PRIMARY KEY,
-    [datetime2_col] DATETIME2 DEFAULT NULL
+    [datetime2_col] DATETIME2(7) DEFAULT NULL
 );
-INSERT INTO [datetime2_table] ([id], [datetime2_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL);
+INSERT INTO [datetime2_table] ([id], [datetime2_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '2020-06-15 12:30:45.1234567');
 
 CREATE TABLE [datetime2_to_string_table] (
     [id] INT PRIMARY KEY,
-    [datetime2_to_string_col] DATETIME2 DEFAULT NULL
+    [datetime2_to_string_col] DATETIME2(7) DEFAULT NULL
 );
-INSERT INTO [datetime2_to_string_table] ([id], [datetime2_to_string_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL);
+INSERT INTO [datetime2_to_string_table] ([id], [datetime2_to_string_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '2020-06-15 12:30:45.1234567');
 
 CREATE TABLE [datetime2_pk_table] (
     [id] DATETIME2 PRIMARY KEY,
@@ -288,15 +288,15 @@ INSERT INTO [datetime2_pk_table] ([id], [datetime2_pk_col]) VALUES ('1970-01-01 
 
 CREATE TABLE [datetimeoffset_table] (
     [id] INT PRIMARY KEY,
-    [datetimeoffset_col] DATETIMEOFFSET DEFAULT NULL
+    [datetimeoffset_col] DATETIMEOFFSET(7) DEFAULT NULL
 );
-INSERT INTO [datetimeoffset_table] ([id], [datetimeoffset_col]) VALUES (1, '1970-01-01 00:00:00 +00:00'), (2, '2023-05-15 12:30:00 +00:00'), (3, '9999-12-31 23:59:59 +00:00'), (4, NULL);
+INSERT INTO [datetimeoffset_table] ([id], [datetimeoffset_col]) VALUES (1, '1970-01-01 00:00:00 +00:00'), (2, '2023-05-15 12:30:00 +00:00'), (3, '9999-12-31 23:59:59 +00:00'), (4, NULL), (5, '2020-06-15 18:00:45.1234567 +05:30');
 
 CREATE TABLE [datetimeoffset_to_string_table] (
     [id] INT PRIMARY KEY,
-    [datetimeoffset_to_string_col] DATETIMEOFFSET DEFAULT NULL
+    [datetimeoffset_to_string_col] DATETIMEOFFSET(7) DEFAULT NULL
 );
-INSERT INTO [datetimeoffset_to_string_table] ([id], [datetimeoffset_to_string_col]) VALUES (1, '1970-01-01 00:00:00 +00:00'), (2, '2023-05-15 12:30:00 +00:00'), (3, '9999-12-31 23:59:59 +00:00'), (4, NULL);
+INSERT INTO [datetimeoffset_to_string_table] ([id], [datetimeoffset_to_string_col]) VALUES (1, '1970-01-01 00:00:00 +00:00'), (2, '2023-05-15 12:30:00 +00:00'), (3, '9999-12-31 23:59:59 +00:00'), (4, NULL), (5, '2020-06-15 18:00:45.1234567 +05:30');
 
 CREATE TABLE [datetimeoffset_pk_table] (
     [id] DATETIMEOFFSET PRIMARY KEY,

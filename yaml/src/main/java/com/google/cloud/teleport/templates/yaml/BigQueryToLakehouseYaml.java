@@ -68,6 +68,16 @@ public interface BigQueryToLakehouseYaml {
 
   @TemplateParameter.Text(
       order = 3,
+      name = "rowRestriction",
+      optional = true,
+      description = "Optional SQL text filtering statement for reading from BigQuery.",
+      helpText =
+          "Optional SQL text filtering statement, similar to a WHERE clause in a query. Aggregates are not supported. Restricted to a maximum length of 1 MB.",
+      example = "age > 18")
+  String getRowRestriction();
+
+  @TemplateParameter.Text(
+      order = 4,
       name = "lakehouseTable",
       optional = false,
       description = "A fully-qualified table identifier.",
@@ -77,7 +87,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseTable();
 
   @TemplateParameter.Text(
-      order = 4,
+      order = 5,
       name = "lakehouseCatalogProperties",
       optional = true,
       description = "Properties used to set up the Lakehouse catalog.",
@@ -86,7 +96,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseCatalogProperties();
 
   @TemplateParameter.Text(
-      order = 5,
+      order = 6,
       name = "lakehouseConfigProperties",
       optional = true,
       description = "Properties passed to the Hadoop Configuration.",
@@ -95,7 +105,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseConfigProperties();
 
   @TemplateParameter.Text(
-      order = 6,
+      order = 7,
       name = "lakehousePartitionFields",
       optional = true,
       description = "Fields used to create a partition spec for new tables.",
@@ -104,7 +114,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehousePartitionFields();
 
   @TemplateParameter.Text(
-      order = 7,
+      order = 8,
       name = "lakehouseTableProperties",
       optional = true,
       description = "Lakehouse table properties to be set on table creation.",
@@ -113,7 +123,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseTableProperties();
 
   @TemplateParameter.Text(
-      order = 8,
+      order = 9,
       name = "lakehouseCatalogName",
       optional = false,
       description = "Name of the catalog containing the table.",
@@ -123,7 +133,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseCatalogName();
 
   @TemplateParameter.Text(
-      order = 9,
+      order = 10,
       name = "lakehouseDrop",
       optional = true,
       description = "A list of field names to drop from the input record before writing.",
@@ -132,7 +142,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseDrop();
 
   @TemplateParameter.Text(
-      order = 10,
+      order = 11,
       name = "lakehouseKeep",
       optional = true,
       description = "A list of field names to keep in the input record.",
@@ -141,7 +151,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseKeep();
 
   @TemplateParameter.Text(
-      order = 11,
+      order = 12,
       name = "lakehouseOnly",
       optional = true,
       description = "The name of a single record field that should be written.",
@@ -150,7 +160,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseOnly();
 
   @TemplateParameter.Text(
-      order = 12,
+      order = 13,
       name = "lakehouseDistributionMode",
       optional = true,
       description = "Defines distribution of write data.",
@@ -160,7 +170,7 @@ public interface BigQueryToLakehouseYaml {
   String getLakehouseDistributionMode();
 
   @TemplateParameter.Boolean(
-      order = 13,
+      order = 14,
       name = "lakehouseAutosharding",
       optional = true,
       description =

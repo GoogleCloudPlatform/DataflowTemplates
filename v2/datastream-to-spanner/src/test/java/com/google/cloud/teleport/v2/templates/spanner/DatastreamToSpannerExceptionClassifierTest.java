@@ -164,7 +164,7 @@ public class DatastreamToSpannerExceptionClassifierTest {
           put(
               SpannerExceptionFactory.newSpannerException(
                   ErrorCode.UNAUTHENTICATED, "Unauthenticated"),
-              PERMANENT_ERROR);
+              RETRYABLE_ERROR);
           // UNAVAILABLE
           put(
               SpannerExceptionFactory.newSpannerException(

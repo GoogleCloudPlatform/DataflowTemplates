@@ -38,6 +38,9 @@ pipeline:
         {% if fields %}
         fields: {{ fields }}
         {% endif %}
+        {% if rowRestriction %}
+        row_restriction: {{ rowRestriction }}
+        {% endif %}
 
     - type: WriteToLakehouse
       name: WriteToLakehouse

@@ -381,7 +381,8 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "2020-06-15T12:30:45.123456700Z"));
     expectedData.put(
         "datetime2_to_string",
         createRows(
@@ -389,7 +390,8 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "2020-06-15T12:30:45.1234567Z"));
     expectedData.put(
         "datetime2_pk",
         createRows(
@@ -405,7 +407,8 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "2020-06-15T12:30:45.123456700Z"));
     expectedData.put(
         "datetimeoffset_to_string",
         createRows(
@@ -413,7 +416,8 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "2020-06-15T12:30:45.1234567Z"));
     expectedData.put(
         "datetimeoffset_pk",
         createRows(

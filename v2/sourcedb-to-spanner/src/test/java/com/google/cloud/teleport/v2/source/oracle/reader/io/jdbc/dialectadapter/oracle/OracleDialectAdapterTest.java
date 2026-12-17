@@ -17,11 +17,14 @@ package com.google.cloud.teleport.v2.source.oracle.reader.io.jdbc.dialectadapter
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
+import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.sql.Connection;
@@ -204,5 +207,172 @@ public class OracleDialectAdapterTest {
     assertThat(tsInfo.indexType()).isEqualTo(IndexType.TIME_STAMP);
     assertThat(tsInfo.columnTypeName()).isEqualTo("TIMESTAMP");
     assertThat(tsInfo.numericScale()).isNull();
+  }
+
+  @Test
+  public void testDiscoverTablesFallsBackToUserNameWhenNamespaceIsNullOrBlank() throws Exception {
+    when(mockMetaData.getUserName()).thenReturn("APP_SCHEMA");
+    ResultSet rs = mock(ResultSet.class);
+    when(mockMetaData.getTables(null, "APP_SCHEMA", null, new String[] {"TABLE"})).thenReturn(rs);
+    when(rs.next()).thenReturn(true, true, false);
+    when(rs.getString("TABLE_NAME")).thenReturn("CUSTOMERS", "BIN$RECYCLE_TABLE");
+
+    // Empty string namespace (Shard.java default when omitted in shardConfigs JSON)
+    JdbcSchemaReference emptyNsRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("").build();
+    ImmutableList<String> tablesEmpty = adapter.discoverTables(mockDataSource, emptyNsRef);
+    assertThat(tablesEmpty).containsExactly("CUSTOMERS");
+
+    // Whitespace-only namespace
+    when(rs.next()).thenReturn(true, false);
+    when(rs.getString("TABLE_NAME")).thenReturn("ORDERS");
+    JdbcSchemaReference blankNsRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("   ").build();
+    ImmutableList<String> tablesBlank = adapter.discoverTables(mockDataSource, blankNsRef);
+    assertThat(tablesBlank).containsExactly("ORDERS");
+
+    // Null namespace
+    when(rs.next()).thenReturn(true, false);
+    when(rs.getString("TABLE_NAME")).thenReturn("ITEMS");
+    JdbcSchemaReference nullNsRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace(null).build();
+    ImmutableList<String> tablesNull = adapter.discoverTables(mockDataSource, nullNsRef);
+    assertThat(tablesNull).containsExactly("ITEMS");
+  }
+
+  @Test
+  public void testDiscoverTablesUsesExplicitNamespaceWithoutUppercasing() throws Exception {
+    ResultSet rs = mock(ResultSet.class);
+    when(mockMetaData.getTables(null, "AppSchema", null, new String[] {"TABLE"})).thenReturn(rs);
+    when(rs.next()).thenReturn(true, false);
+    when(rs.getString("TABLE_NAME")).thenReturn("CUSTOMERS");
+
+    JdbcSchemaReference mixedCaseRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("AppSchema").build();
+    ImmutableList<String> tables = adapter.discoverTables(mockDataSource, mixedCaseRef);
+    assertThat(tables).containsExactly("CUSTOMERS");
+    verify(mockMetaData).getTables(null, "AppSchema", null, new String[] {"TABLE"});
+  }
+
+  @Test
+  public void testDiscoverTableSchemaFallsBackToUserNameWhenNamespaceIsBlank() throws Exception {
+    when(mockMetaData.getUserName()).thenReturn("APP_SCHEMA");
+    ResultSet colRs = mock(ResultSet.class);
+    when(mockMetaData.getColumns(null, "APP_SCHEMA", "CUSTOMERS", null)).thenReturn(colRs);
+    when(colRs.next()).thenReturn(true, false);
+    when(colRs.getString("COLUMN_NAME")).thenReturn("ID");
+    when(colRs.getString("TYPE_NAME")).thenReturn("NUMBER");
+    when(colRs.getLong("COLUMN_SIZE")).thenReturn(18L);
+    when(colRs.getLong("DECIMAL_DIGITS")).thenReturn(0L);
+    when(colRs.wasNull()).thenReturn(false, false);
+
+    JdbcSchemaReference emptyNsRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("").build();
+    ImmutableMap<String, ImmutableMap<String, SourceColumnType>> schema =
+        adapter.discoverTableSchema(mockDataSource, emptyNsRef, ImmutableList.of("CUSTOMERS"));
+
+    assertThat(schema.get("CUSTOMERS")).containsKey("ID");
+    verify(mockMetaData).getColumns(null, "APP_SCHEMA", "CUSTOMERS", null);
+  }
+
+  @Test
+  public void testDiscoverTableIndexesFallsBackToUserNameWhenNamespaceIsBlank() throws Exception {
+    when(mockMetaData.getUserName()).thenReturn("TESTUSER");
+    stubSinglePkColumn("ITEMS_BLANK_NS", "ID", "NUMBER", 18, 0, false);
+
+    JdbcSchemaReference emptyNsRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("").build();
+    ImmutableMap<String, ImmutableList<SourceColumnIndexInfo>> indexes =
+        adapter.discoverTableIndexes(
+            mockDataSource, emptyNsRef, ImmutableList.of("ITEMS_BLANK_NS"));
+
+    assertThat(indexes.get("ITEMS_BLANK_NS")).hasSize(1);
+    verify(mockMetaData).getPrimaryKeys(null, "TESTUSER", "ITEMS_BLANK_NS");
+  }
+
+  @Test
+  public void testDiscoverTablesEscapesLikeWildcardsInSchemaName() throws Exception {
+    when(mockMetaData.getSearchStringEscape()).thenReturn("/");
+    ResultSet rs = mock(ResultSet.class);
+    when(mockMetaData.getTables(null, "APP/_1", null, new String[] {"TABLE"})).thenReturn(rs);
+    when(rs.next()).thenReturn(true, false);
+    when(rs.getString("TABLE_NAME")).thenReturn("CUSTOMERS");
+
+    JdbcSchemaReference underscoreRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("APP_1").build();
+    assertThat(adapter.discoverTables(mockDataSource, underscoreRef)).containsExactly("CUSTOMERS");
+    verify(mockMetaData).getTables(null, "APP/_1", null, new String[] {"TABLE"});
+
+    ResultSet rsSpecial = mock(ResultSet.class);
+    when(mockMetaData.getTables(null, "100/%/_A//B", null, new String[] {"TABLE"}))
+        .thenReturn(rsSpecial);
+    when(rsSpecial.next()).thenReturn(true, false);
+    when(rsSpecial.getString("TABLE_NAME")).thenReturn("ORDERS");
+
+    JdbcSchemaReference specialRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("100%_A/B").build();
+    assertThat(adapter.discoverTables(mockDataSource, specialRef)).containsExactly("ORDERS");
+    verify(mockMetaData).getTables(null, "100/%/_A//B", null, new String[] {"TABLE"});
+  }
+
+  @Test
+  public void testDiscoverTableSchemaEscapesLikeWildcards() throws Exception {
+    when(mockMetaData.getSearchStringEscape()).thenReturn("/");
+    ResultSet colRs = mock(ResultSet.class);
+    when(mockMetaData.getColumns(null, "APP/_1", "T/_1", null)).thenReturn(colRs);
+    when(colRs.next()).thenReturn(true, false);
+    when(colRs.getString("COLUMN_NAME")).thenReturn("ID_1");
+    when(colRs.getString("TYPE_NAME")).thenReturn("NUMBER");
+    when(colRs.getLong("COLUMN_SIZE")).thenReturn(18L);
+    when(colRs.getLong("DECIMAL_DIGITS")).thenReturn(0L);
+    when(colRs.wasNull()).thenReturn(false, false);
+
+    JdbcSchemaReference ref =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("APP_1").build();
+    ImmutableMap<String, ImmutableMap<String, SourceColumnType>> schema =
+        adapter.discoverTableSchema(mockDataSource, ref, ImmutableList.of("T_1"));
+
+    assertThat(schema.get("T_1")).containsKey("ID_1");
+    verify(mockMetaData).getColumns(null, "APP/_1", "T/_1", null);
+  }
+
+  @Test
+  public void testDiscoverTableIndexesEscapesLikeWildcards() throws Exception {
+    when(mockMetaData.getSearchStringEscape()).thenReturn("/");
+    when(mockMetaData.getPrimaryKeys(null, "APP/_1", "T_1")).thenReturn(mockPkResultSet);
+    when(mockPkResultSet.next()).thenReturn(true, false);
+    when(mockPkResultSet.getString("COLUMN_NAME")).thenReturn("ID_1");
+    when(mockPkResultSet.getString("PK_NAME")).thenReturn("PK_T_1");
+    when(mockPkResultSet.getShort("KEY_SEQ")).thenReturn((short) 1);
+
+    when(mockMetaData.getColumns(null, "APP/_1", "T/_1", "ID/_1")).thenReturn(mockColResultSet);
+    when(mockColResultSet.next()).thenReturn(true);
+    when(mockColResultSet.getString("TYPE_NAME")).thenReturn("NUMBER");
+    when(mockColResultSet.getInt("DECIMAL_DIGITS")).thenReturn(0);
+    when(mockColResultSet.wasNull()).thenReturn(false);
+
+    JdbcSchemaReference ref =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("APP_1").build();
+    ImmutableMap<String, ImmutableList<SourceColumnIndexInfo>> indexes =
+        adapter.discoverTableIndexes(mockDataSource, ref, ImmutableList.of("T_1"));
+
+    assertThat(indexes.get("T_1")).hasSize(1);
+    verify(mockMetaData).getPrimaryKeys(null, "APP/_1", "T_1");
+    verify(mockMetaData).getColumns(null, "APP/_1", "T/_1", "ID/_1");
+  }
+
+  @Test
+  public void testDiscoverTablesPrefersConnectionGetSchemaOverLowercaseUserName() throws Exception {
+    when(mockConnection.getSchema()).thenReturn("APP_SCHEMA");
+    lenient().when(mockMetaData.getUserName()).thenReturn("app_schema");
+    ResultSet rs = mock(ResultSet.class);
+    when(mockMetaData.getTables(null, "APP_SCHEMA", null, new String[] {"TABLE"})).thenReturn(rs);
+    when(rs.next()).thenReturn(true, false);
+    when(rs.getString("TABLE_NAME")).thenReturn("CUSTOMERS");
+
+    JdbcSchemaReference emptyNsRef =
+        JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("").build();
+    assertThat(adapter.discoverTables(mockDataSource, emptyNsRef)).containsExactly("CUSTOMERS");
+    verify(mockMetaData).getTables(null, "APP_SCHEMA", null, new String[] {"TABLE"});
   }
 }

@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.source.sqlserver.reader.io.jdbc.rowmapper.provider;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -23,12 +24,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMapper;
+import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.apache.avro.generic.GenericRecord;
 import org.junit.Test;
 
 public class SqlServerJdbcValueMappingsTest {
@@ -61,7 +67,24 @@ public class SqlServerJdbcValueMappingsTest {
     when(rs.getTimestamp(eq("dt_col"), any())).thenReturn(ts);
     assertEquals(
         Long.valueOf(1000L * 1000 + 500),
-        provider.getMappings().get("DATETIME2").mapValue(rs, "dt_col", null));
+        provider.getMappings().get("DATETIME").mapValue(rs, "dt_col", null));
+
+    LocalDateTime dt2 = LocalDateTime.of(2020, 6, 15, 12, 30, 45, 123456700);
+    when(rs.getObject("dt2_col", LocalDateTime.class)).thenReturn(dt2);
+    GenericRecord dt2Record =
+        (GenericRecord) provider.getMappings().get("DATETIME2").mapValue(rs, "dt2_col", null);
+    assertEquals(
+        dt2.toInstant(ZoneOffset.UTC).getEpochSecond(),
+        dt2Record.get(TimestampNano.SECONDS_FIELD_NAME));
+    assertEquals(123456700, dt2Record.get(TimestampNano.NANOS_FIELD_NAME));
+
+    OffsetDateTime dto =
+        OffsetDateTime.of(2020, 6, 15, 18, 0, 45, 999999900, ZoneOffset.of("+05:30"));
+    when(rs.getObject("dto_col", OffsetDateTime.class)).thenReturn(dto);
+    GenericRecord dtoRecord =
+        (GenericRecord) provider.getMappings().get("DATETIMEOFFSET").mapValue(rs, "dto_col", null);
+    assertEquals(dto.toInstant().getEpochSecond(), dtoRecord.get(TimestampNano.SECONDS_FIELD_NAME));
+    assertEquals(999999900, dtoRecord.get(TimestampNano.NANOS_FIELD_NAME));
 
     Date sqlDate = Date.valueOf("2023-01-02");
     when(rs.getDate(eq("date_col"), any())).thenReturn(sqlDate);
@@ -106,5 +129,58 @@ public class SqlServerJdbcValueMappingsTest {
     assertEquals(
         65535,
         provider.estimateColumnSize(new SourceColumnType("UNKNOWN_TYPE", new Long[] {}, null)));
+  }
+
+  @Test
+  public void testDatetime2AndDatetimeoffsetBoundariesAndNulls() throws Exception {
+    SqlServerJdbcValueMappings provider = new SqlServerJdbcValueMappings();
+    ResultSet rs = mock(ResultSet.class);
+
+    LocalDateTime dt2Min = LocalDateTime.of(1, 1, 1, 0, 0, 0, 100);
+    when(rs.getObject("dt2_min", LocalDateTime.class)).thenReturn(dt2Min);
+    GenericRecord dt2MinRec =
+        (GenericRecord) provider.getMappings().get("DATETIME2").mapValue(rs, "dt2_min", null);
+    assertEquals(
+        dt2Min.toInstant(ZoneOffset.UTC).getEpochSecond(),
+        dt2MinRec.get(TimestampNano.SECONDS_FIELD_NAME));
+    assertEquals(100, dt2MinRec.get(TimestampNano.NANOS_FIELD_NAME));
+
+    LocalDateTime dt2Max = LocalDateTime.of(9999, 12, 31, 23, 59, 59, 999999900);
+    when(rs.getObject("dt2_max", LocalDateTime.class)).thenReturn(dt2Max);
+    GenericRecord dt2MaxRec =
+        (GenericRecord) provider.getMappings().get("DATETIME2").mapValue(rs, "dt2_max", null);
+    assertEquals(
+        dt2Max.toInstant(ZoneOffset.UTC).getEpochSecond(),
+        dt2MaxRec.get(TimestampNano.SECONDS_FIELD_NAME));
+    assertEquals(999999900, dt2MaxRec.get(TimestampNano.NANOS_FIELD_NAME));
+
+    LocalDateTime dt2PreEpoch = LocalDateTime.of(1969, 12, 31, 23, 59, 59, 123456700);
+    when(rs.getObject("dt2_pre", LocalDateTime.class)).thenReturn(dt2PreEpoch);
+    GenericRecord dt2PreRec =
+        (GenericRecord) provider.getMappings().get("DATETIME2").mapValue(rs, "dt2_pre", null);
+    assertEquals(-1L, dt2PreRec.get(TimestampNano.SECONDS_FIELD_NAME));
+    assertEquals(123456700, dt2PreRec.get(TimestampNano.NANOS_FIELD_NAME));
+
+    OffsetDateTime dtoNegOffset =
+        OffsetDateTime.of(1969, 12, 31, 18, 59, 59, 123456700, ZoneOffset.of("-05:00"));
+    when(rs.getObject("dto_neg", OffsetDateTime.class)).thenReturn(dtoNegOffset);
+    GenericRecord dtoNegRec =
+        (GenericRecord) provider.getMappings().get("DATETIMEOFFSET").mapValue(rs, "dto_neg", null);
+    assertEquals(-1L, dtoNegRec.get(TimestampNano.SECONDS_FIELD_NAME));
+    assertEquals(123456700, dtoNegRec.get(TimestampNano.NANOS_FIELD_NAME));
+
+    OffsetDateTime dtoMin = OffsetDateTime.of(1, 1, 1, 0, 0, 0, 100, ZoneOffset.UTC);
+    when(rs.getObject("dto_min", OffsetDateTime.class)).thenReturn(dtoMin);
+    GenericRecord dtoMinRec =
+        (GenericRecord) provider.getMappings().get("DATETIMEOFFSET").mapValue(rs, "dto_min", null);
+    assertEquals(
+        dtoMin.toInstant().getEpochSecond(), dtoMinRec.get(TimestampNano.SECONDS_FIELD_NAME));
+    assertEquals(100, dtoMinRec.get(TimestampNano.NANOS_FIELD_NAME));
+
+    when(rs.getObject("dt2_null", LocalDateTime.class)).thenReturn(null);
+    assertNull(provider.getMappings().get("DATETIME2").mapValue(rs, "dt2_null", null));
+
+    when(rs.getObject("dto_null", OffsetDateTime.class)).thenReturn(null);
+    assertNull(provider.getMappings().get("DATETIMEOFFSET").mapValue(rs, "dto_null", null));
   }
 }

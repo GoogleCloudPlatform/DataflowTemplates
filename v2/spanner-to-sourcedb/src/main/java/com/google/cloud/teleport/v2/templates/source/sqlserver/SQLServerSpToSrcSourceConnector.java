@@ -41,6 +41,7 @@ import java.sql.SQLNonTransientConnectionException;
 import java.sql.SQLSyntaxErrorException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Locale;
 import org.apache.beam.sdk.options.PipelineOptions;
 import org.apache.beam.sdk.values.TupleTag;
 import org.slf4j.Logger;
@@ -82,7 +83,8 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
                 + ";databaseName="
                 + shard.getDbName());
     String connectionProperties = shard.getConnectionProperties();
-    String propsLower = (connectionProperties != null) ? connectionProperties.toLowerCase() : "";
+    String propsLower =
+        (connectionProperties != null) ? connectionProperties.toLowerCase(Locale.ROOT) : "";
     if (!propsLower.contains("trustservercertificate")) {
       url.append(";trustServerCertificate=true");
     }
@@ -101,14 +103,30 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
 
   @Override
   public IDao getDao(Shard shard) {
-    return new JdbcDao(getConnectionUrl(shard), shard.getUserName(), getConnectionHelper());
+    return new JdbcDao(getWriterConnectionUrl(shard), shard.getUserName(), getConnectionHelper());
+  }
+
+  /**
+   * URL of the connections that write the replicated records: {@link #getConnectionUrl(Shard)} with
+   * {@code sendStringParametersAsUnicode=false} unless the URL already sets it, so that {@link
+   * SQLServerDMLGenerator} sends non-national string parameters as {@code varchar} (matching {@code
+   * varchar} columns without an implicit conversion of the column) and national ones as {@code
+   * nvarchar} via {@code setNString}. Other connections (schema scan, validation) keep the driver
+   * default.
+   */
+  String getWriterConnectionUrl(Shard shard) {
+    String url = getConnectionUrl(shard);
+    if (url.toLowerCase(Locale.ROOT).contains("sendstringparametersasunicode")) {
+      return url;
+    }
+    return url + (url.endsWith(";") ? "" : ";") + "sendStringParametersAsUnicode=false";
   }
 
   @Override
   public void initConnectionHelper(List<Shard> shards, int maxConnections) {
     if (!connectionHelper.isConnectionPoolInitialized()) {
       for (Shard shard : shards) {
-        shard.setConnectionUrl(getConnectionUrl(shard));
+        shard.setConnectionUrl(getWriterConnectionUrl(shard));
       }
       ConnectionHelperRequest request =
           new ConnectionHelperRequest(

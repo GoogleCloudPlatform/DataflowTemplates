@@ -52,14 +52,11 @@ public class OracleNamespaceIT extends SourceDbToSpannerITBase {
   @Before
   public void setUp() {
     oracleResourceManager = SharedOracleBulkITContainer.getInstance();
-    spannerResourceManager =
-        SpannerResourceManager.builder("test-span-" + testName, PROJECT, REGION).build();
+    spannerResourceManager = setUpSpannerResourceManager();
     testUsername = setupOracleIsolatedUser(oracleResourceManager);
   }
 
-  @Test
-  public void testOracleNamespace() throws java.io.IOException, InterruptedException {
-    String namespace = testUsername;
+  private void seedOracleTables() {
     try (Connection connection =
             DriverManager.getConnection(
                 oracleResourceManager.getUri(),
@@ -94,18 +91,18 @@ public class OracleNamespaceIT extends SourceDbToSpannerITBase {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+  }
 
+  private void runAndAssertMigration(Map<String, String> jobParams) throws java.io.IOException {
     createSpannerDDL(
         spannerResourceManager,
         "oracle/OracleNamespaceIT/oracle-GOOGLE_STANDARD_SQL-spanner-schema.sql");
     try {
-      Map<String, String> jobParams = new HashMap<>();
-      jobParams.put("namespace", namespace);
       PipelineLauncher.LaunchInfo jobInfo =
           launchDataflowJob(
               getClass().getSimpleName(),
               null,
-              null,
+              testName,
               oracleResourceManager,
               spannerResourceManager,
               jobParams,
@@ -126,9 +123,68 @@ public class OracleNamespaceIT extends SourceDbToSpannerITBase {
       SpannerAsserts.assertThatStructs(
               spannerResourceManager.readTableRecords("singers", "singer_id", "first_name"))
           .hasRecordsUnorderedCaseInsensitiveColumns(singersData);
+
+      List<Map<String, Object>> albumsData = new ArrayList<>();
+      albumsData.add(Map.of("singer_id", 1, "album_id", 1, "album_serial_number", 10));
+      albumsData.add(Map.of("singer_id", 1, "album_id", 2, "album_serial_number", 11));
+      albumsData.add(Map.of("singer_id", 2, "album_id", 2, "album_serial_number", 20));
+      SpannerAsserts.assertThatStructs(
+              spannerResourceManager.readTableRecords(
+                  "albums", "singer_id", "album_id", "album_serial_number"))
+          .hasRecordsUnorderedCaseInsensitiveColumns(albumsData);
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+  }
+
+  @Test
+  public void testOracleNamespace() throws java.io.IOException, InterruptedException {
+    seedOracleTables();
+    Map<String, String> jobParams = new HashMap<>();
+    jobParams.put("namespace", testUsername);
+    runAndAssertMigration(jobParams);
+  }
+
+  @Test
+  public void testOracleNamespaceWithNonOwnerUser()
+      throws java.io.IOException, InterruptedException {
+    seedOracleTables();
+    String readerUser =
+        "READER_"
+            + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+    try {
+      oracleResourceManager.runSQLUpdate(
+          "CREATE USER " + readerUser + " IDENTIFIED BY \"password\"");
+      oracleResourceManager.runSQLUpdate("GRANT CREATE SESSION TO " + readerUser);
+      oracleResourceManager.runSQLUpdate(
+          "GRANT SELECT ON " + testUsername + ".\"singers\" TO " + readerUser);
+      oracleResourceManager.runSQLUpdate(
+          "GRANT SELECT ON " + testUsername + ".\"albums\" TO " + readerUser);
+
+      Map<String, String> jobParams = new HashMap<>();
+      jobParams.put("namespace", testUsername);
+      jobParams.put("dbUser", readerUser);
+      jobParams.put("dbPassword", "password");
+      runAndAssertMigration(jobParams);
+    } finally {
+      try {
+        oracleResourceManager.runSQLUpdate("DROP USER " + readerUser + " CASCADE");
+      } catch (Exception e) {
+        LOG.warn("Failed to drop temporary Oracle reader user {}: {}", readerUser, e.getMessage());
+      }
+    }
+  }
+
+  @Test
+  public void testOracleBlankNamespaceFallsBackToConnectedUser()
+      throws java.io.IOException, InterruptedException {
+    seedOracleTables();
+    Map<String, String> jobParams = new HashMap<>();
+    // Simulates omitted "namespace" in shardConfigs JSON (Shard.namespace defaults to "") with a
+    // lowercase unquoted Oracle username.
+    jobParams.put("namespace", "");
+    jobParams.put("dbUser", testUsername.toLowerCase());
+    runAndAssertMigration(jobParams);
   }
 
   @After

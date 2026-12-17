@@ -25,6 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.ByteArray;
+import com.google.cloud.Date;
 import com.google.cloud.Timestamp;
 import com.google.cloud.spanner.Dialect;
 import com.google.cloud.spanner.Value;
@@ -43,6 +44,7 @@ import com.google.common.io.Resources;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.file.Paths;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -1779,5 +1781,300 @@ public class GenericRecordTypeConvertorTest {
     assertThat(result).containsEntry("id", Value.int64(100L));
     assertThat(result).containsEntry("val_col", Value.string("test"));
     assertThat(result).doesNotContainKey("gen_col");
+  }
+
+  private static GenericRecord buildTimestampNanoPayload(boolean includeArray) {
+    Schema nullableTsNano =
+        SchemaBuilder.unionOf()
+            .nullType()
+            .and()
+            .type(AvroTestingHelper.TIMESTAMP_NANO_SCHEMA)
+            .endUnion();
+    SchemaBuilder.FieldAssembler<Schema> fields =
+        SchemaBuilder.record("payload")
+            .fields()
+            .name("ts_mid")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_min")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_max")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_pre_epoch")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_zero_nanos")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_null")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_to_date")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_to_str_nanos")
+            .type(nullableTsNano)
+            .noDefault()
+            .name("ts_to_str_zero")
+            .type(nullableTsNano)
+            .noDefault();
+    if (includeArray) {
+      Schema nullableTsNanoArray =
+          SchemaBuilder.unionOf()
+              .nullType()
+              .and()
+              .array()
+              .items(AvroTestingHelper.TIMESTAMP_NANO_SCHEMA)
+              .endUnion();
+      fields = fields.name("ts_array").type(nullableTsNanoArray).noDefault();
+    }
+    Schema payloadSchema = fields.endRecord();
+
+    GenericRecord tsMid =
+        AvroTestingHelper.createTimestampNanoRecord(
+            Instant.parse("2020-06-15T12:30:45Z").getEpochSecond(), 123456789);
+    GenericRecord tsSevenDigits =
+        AvroTestingHelper.createTimestampNanoRecord(
+            Instant.parse("2020-06-15T12:30:45Z").getEpochSecond(), 123456700);
+    GenericRecord tsMin =
+        AvroTestingHelper.createTimestampNanoRecord(
+            Instant.parse("0001-01-01T00:00:00Z").getEpochSecond(), 1);
+    GenericRecord tsMax =
+        AvroTestingHelper.createTimestampNanoRecord(
+            Instant.parse("9999-12-31T23:59:59Z").getEpochSecond(), 999999999);
+    GenericRecord tsPreEpoch = AvroTestingHelper.createTimestampNanoRecord(-1L, 123456789);
+    GenericRecord tsZeroNanos =
+        AvroTestingHelper.createTimestampNanoRecord(
+            Instant.parse("2020-06-15T12:30:45Z").getEpochSecond(), 0);
+
+    GenericRecordBuilder builder =
+        new GenericRecordBuilder(payloadSchema)
+            .set("ts_mid", tsMid)
+            .set("ts_min", tsMin)
+            .set("ts_max", tsMax)
+            .set("ts_pre_epoch", tsPreEpoch)
+            .set("ts_zero_nanos", tsZeroNanos)
+            .set("ts_null", null)
+            .set("ts_to_date", tsMid)
+            .set("ts_to_str_nanos", tsSevenDigits)
+            .set("ts_to_str_zero", tsZeroNanos);
+    if (includeArray) {
+      builder.set("ts_array", java.util.Arrays.asList(tsMin, tsMax));
+    }
+    return builder.build();
+  }
+
+  @Test
+  public void testTimestampNanoGoogleSqlConversion() throws Exception {
+    GenericRecord payload = buildTimestampNanoPayload(/* includeArray= */ true);
+    Ddl gsqlDdl =
+        Ddl.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .createTable("events")
+            .column("ts_mid")
+            .timestamp()
+            .endColumn()
+            .column("ts_min")
+            .timestamp()
+            .endColumn()
+            .column("ts_max")
+            .timestamp()
+            .endColumn()
+            .column("ts_pre_epoch")
+            .timestamp()
+            .endColumn()
+            .column("ts_zero_nanos")
+            .timestamp()
+            .endColumn()
+            .column("ts_null")
+            .timestamp()
+            .endColumn()
+            .column("ts_to_date")
+            .date()
+            .endColumn()
+            .column("ts_to_str_nanos")
+            .string()
+            .max()
+            .endColumn()
+            .column("ts_to_str_zero")
+            .string()
+            .max()
+            .endColumn()
+            .column("ts_array")
+            .type(Type.array(Type.timestamp()))
+            .endColumn()
+            .endTable()
+            .build();
+
+    GenericRecordTypeConvertor convertor =
+        new GenericRecordTypeConvertor(new IdentityMapper(gsqlDdl), "", null, null);
+    Map<String, Value> result = convertor.transformChangeEvent(payload, "events");
+
+    assertThat(result.get("ts_mid"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("2020-06-15T12:30:45.123456789Z")));
+    assertThat(result.get("ts_min"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("0001-01-01T00:00:00.000000001Z")));
+    assertThat(result.get("ts_max"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("9999-12-31T23:59:59.999999999Z")));
+    assertThat(result.get("ts_pre_epoch"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("1969-12-31T23:59:59.123456789Z")));
+    assertThat(result.get("ts_zero_nanos"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("2020-06-15T12:30:45Z")));
+    assertThat(result.get("ts_null")).isEqualTo(Value.timestamp(null));
+    assertThat(result.get("ts_to_date")).isEqualTo(Value.date(Date.parseDate("2020-06-15")));
+    assertThat(result.get("ts_to_str_nanos"))
+        .isEqualTo(Value.string("2020-06-15T12:30:45.1234567Z"));
+    assertThat(result.get("ts_to_str_zero")).isEqualTo(Value.string("2020-06-15T12:30:45Z"));
+    assertThat(result.get("ts_array"))
+        .isEqualTo(
+            Value.timestampArray(
+                java.util.Arrays.asList(
+                    Timestamp.parseTimestamp("0001-01-01T00:00:00.000000001Z"),
+                    Timestamp.parseTimestamp("9999-12-31T23:59:59.999999999Z"))));
+  }
+
+  @Test
+  public void testTimestampNanoPostgresConversion() throws Exception {
+    GenericRecord payload = buildTimestampNanoPayload(/* includeArray= */ false);
+    Ddl pgDdl =
+        Ddl.builder(Dialect.POSTGRESQL)
+            .createTable("events")
+            .column("ts_mid")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_min")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_max")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_pre_epoch")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_zero_nanos")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_null")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_to_date")
+            .type(Type.pgDate())
+            .endColumn()
+            .column("ts_to_str_nanos")
+            .type(Type.pgVarchar())
+            .max()
+            .endColumn()
+            .column("ts_to_str_zero")
+            .type(Type.pgVarchar())
+            .max()
+            .endColumn()
+            .endTable()
+            .build();
+
+    GenericRecordTypeConvertor convertor =
+        new GenericRecordTypeConvertor(new IdentityMapper(pgDdl), "", null, null);
+    Map<String, Value> result = convertor.transformChangeEvent(payload, "events");
+
+    assertThat(result.get("ts_mid"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("2020-06-15T12:30:45.123456789Z")));
+    assertThat(result.get("ts_min"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("0001-01-01T00:00:00.000000001Z")));
+    assertThat(result.get("ts_max"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("9999-12-31T23:59:59.999999999Z")));
+    assertThat(result.get("ts_pre_epoch"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("1969-12-31T23:59:59.123456789Z")));
+    assertThat(result.get("ts_null")).isEqualTo(Value.timestamp(null));
+    assertThat(result.get("ts_to_date")).isEqualTo(Value.date(Date.parseDate("2020-06-15")));
+    assertThat(result.get("ts_to_str_nanos"))
+        .isEqualTo(Value.string("2020-06-15T12:30:45.1234567Z"));
+    assertThat(result.get("ts_to_str_zero")).isEqualTo(Value.string("2020-06-15T12:30:45Z"));
+  }
+
+  @Test
+  public void testTimestampNanoDlqAndCustomTransformation() throws Exception {
+    GenericRecord payload = buildTimestampNanoPayload(/* includeArray= */ false);
+    Ddl ddl =
+        Ddl.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .createTable("events")
+            .column("ts_mid")
+            .timestamp()
+            .endColumn()
+            .column("ts_min")
+            .timestamp()
+            .endColumn()
+            .column("ts_max")
+            .timestamp()
+            .endColumn()
+            .column("ts_pre_epoch")
+            .timestamp()
+            .endColumn()
+            .column("ts_zero_nanos")
+            .timestamp()
+            .endColumn()
+            .column("ts_null")
+            .timestamp()
+            .endColumn()
+            .column("ts_to_date")
+            .date()
+            .endColumn()
+            .column("ts_to_str_nanos")
+            .string()
+            .max()
+            .endColumn()
+            .column("ts_to_str_zero")
+            .string()
+            .max()
+            .endColumn()
+            .endTable()
+            .build();
+    ISchemaMapper mapper = new IdentityMapper(ddl);
+
+    // DLQ JSON serialization path
+    assertThat(
+            GenericRecordTypeConvertor.getJsonNodeObjectFromGenericRecord(
+                payload, payload.getSchema().getField("ts_mid"), "events", mapper))
+        .isEqualTo("2020-06-15T12:30:45.123456789Z");
+    assertThat(
+            GenericRecordTypeConvertor.getJsonNodeObjectFromGenericRecord(
+                payload, payload.getSchema().getField("ts_pre_epoch"), "events", mapper))
+        .isEqualTo("1969-12-31T23:59:59.123456789Z");
+    assertThat(
+            GenericRecordTypeConvertor.getJsonNodeObjectFromGenericRecord(
+                payload, payload.getSchema().getField("ts_null"), "events", mapper))
+        .isNull();
+
+    // Custom transformation input (genericRecordToMap)
+    Map<String, Object> capturedRequestRow = new HashMap<>();
+    ISpannerMigrationTransformer capturingTransformer =
+        new ISpannerMigrationTransformer() {
+          @Override
+          public void init(String customParameters) {}
+
+          @Override
+          public MigrationTransformationResponse toSpannerRow(
+              MigrationTransformationRequest request) {
+            capturedRequestRow.putAll(request.getRequestRow());
+            return new MigrationTransformationResponse(new HashMap<>(), false);
+          }
+
+          @Override
+          public MigrationTransformationResponse toSourceRow(
+              MigrationTransformationRequest request) {
+            return new MigrationTransformationResponse(new HashMap<>(), false);
+          }
+
+          @Override
+          public MigrationTransformationResponse transformFailedSpannerMutation(
+              MigrationTransformationRequest request) {
+            return new MigrationTransformationResponse(new HashMap<>(), false);
+          }
+        };
+    GenericRecordTypeConvertor convertor =
+        new GenericRecordTypeConvertor(mapper, "", null, capturingTransformer);
+    convertor.transformChangeEvent(payload, "events");
+    assertThat(capturedRequestRow.get("ts_mid")).isEqualTo("2020-06-15T12:30:45.123456789Z");
+    assertThat(capturedRequestRow.get("ts_pre_epoch")).isEqualTo("1969-12-31T23:59:59.123456789Z");
+    assertThat(capturedRequestRow.get("ts_null")).isNull();
   }
 }

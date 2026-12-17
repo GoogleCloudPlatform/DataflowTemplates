@@ -43,7 +43,6 @@ import org.apache.beam.it.jdbc.MSSQLResourceManager;
 import org.apache.beam.it.jdbc.conditions.JDBCRowsCheck;
 import org.junit.AfterClass;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
@@ -55,10 +54,6 @@ import org.slf4j.LoggerFactory;
 @Category({TemplateIntegrationTest.class, SkipDirectRunnerTest.class})
 @TemplateIntegrationTest(SpannerToSourceDb.class)
 @RunWith(JUnit4.class)
-// TODO: Enable once SQL Server reverse replication uses prepared statements.
-// CustomTransformationForDLQIT returns plain custom transformation values (bound as is by MySQL and
-// Oracle), while SQL Server still writes them into the SQL text.
-@Ignore("Disabled until SQL Server reverse replication binds custom transformation values")
 public class SpannerToSourceDBSQLServerRetryAllDLQIT extends SpannerToSourceDbITBase {
 
   private static final Logger LOG =

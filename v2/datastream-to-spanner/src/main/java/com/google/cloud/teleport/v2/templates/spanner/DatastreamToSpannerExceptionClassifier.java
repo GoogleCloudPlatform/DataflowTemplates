@@ -53,7 +53,6 @@ public class DatastreamToSpannerExceptionClassifier {
           ErrorCode.SPANNER_CHECK_CONSTRAINT_VIOLATION,
           ErrorCode.SPANNER_OUT_OF_RANGE,
           ErrorCode.SPANNER_PERMISSION_DENIED,
-          ErrorCode.SPANNER_UNAUTHENTICATED,
           ErrorCode.SPANNER_UNIMPLEMENTED,
           ErrorCode.SPANNER_DUPLICATE_COLUMN);
 

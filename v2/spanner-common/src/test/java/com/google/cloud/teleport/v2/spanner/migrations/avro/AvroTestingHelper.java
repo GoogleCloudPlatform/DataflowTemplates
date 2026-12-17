@@ -36,6 +36,17 @@ public class AvroTestingHelper {
           .noDefault()
           .endRecord();
 
+  public static final Schema TIMESTAMP_NANO_SCHEMA =
+      SchemaBuilder.record("timestampNano")
+          .fields()
+          .name("seconds")
+          .type(Schema.create(Schema.Type.LONG))
+          .noDefault()
+          .name("nanos")
+          .type(Schema.create(Schema.Type.INT))
+          .noDefault()
+          .endRecord();
+
   public static final Schema DATETIME_SCHEMA =
       SchemaBuilder.record("datetime")
           .fields()
@@ -115,6 +126,13 @@ public class AvroTestingHelper {
     GenericRecord genericRecord = new GenericData.Record(TIMESTAMPTZ_SCHEMA);
     genericRecord.put("timestamp", timestamp);
     genericRecord.put("offset", offset);
+    return genericRecord;
+  }
+
+  public static GenericRecord createTimestampNanoRecord(Long seconds, Integer nanos) {
+    GenericRecord genericRecord = new GenericData.Record(TIMESTAMP_NANO_SCHEMA);
+    genericRecord.put("seconds", seconds);
+    genericRecord.put("nanos", nanos);
     return genericRecord;
   }
 

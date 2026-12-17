@@ -21,6 +21,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 ### Optional parameters
 
 * **fields**: A list of field (column) names to read from the BigQuery table. If not specified, all fields are read. For example, `["field1", "field2"]`.
+* **rowRestriction**: Optional SQL text filtering statement, similar to a WHERE clause in a query. Aggregates are not supported. Restricted to a maximum length of 1 MB. For example, `age > 18`.
 * **lakehouseCatalogProperties**: A map of properties for setting up the Lakehouse catalog. For example, `{"type": "hadoop", "warehouse": "gs://your-bucket/warehouse"}`.
 * **lakehouseConfigProperties**: A map of properties to pass to the Hadoop Configuration. For example, `{"fs.gs.impl": "com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem"}`.
 * **lakehousePartitionFields**: A list of fields and transforms for partitioning, e.g., ['day(ts)', 'category']. For example, `["day(ts)", "bucket(id, 4)"]`.
@@ -128,6 +129,7 @@ export LAKEHOUSE_CATALOG_NAME=<lakehouseCatalogName>
 
 ### Optional
 export FIELDS=<fields>
+export ROW_RESTRICTION=<rowRestriction>
 export LAKEHOUSE_CATALOG_PROPERTIES=<lakehouseCatalogProperties>
 export LAKEHOUSE_CONFIG_PROPERTIES=<lakehouseConfigProperties>
 export LAKEHOUSE_PARTITION_FIELDS=<lakehousePartitionFields>
@@ -144,6 +146,7 @@ gcloud dataflow flex-template run "bigquery-to-lakehouse-yaml-job" \
   --template-file-gcs-location "$TEMPLATE_SPEC_GCSPATH" \
   --parameters "table=$TABLE" \
   --parameters "fields=$FIELDS" \
+  --parameters "rowRestriction=$ROW_RESTRICTION" \
   --parameters "lakehouseTable=$LAKEHOUSE_TABLE" \
   --parameters "lakehouseCatalogProperties=$LAKEHOUSE_CATALOG_PROPERTIES" \
   --parameters "lakehouseConfigProperties=$LAKEHOUSE_CONFIG_PROPERTIES" \
@@ -179,6 +182,7 @@ export LAKEHOUSE_CATALOG_NAME=<lakehouseCatalogName>
 
 ### Optional
 export FIELDS=<fields>
+export ROW_RESTRICTION=<rowRestriction>
 export LAKEHOUSE_CATALOG_PROPERTIES=<lakehouseCatalogProperties>
 export LAKEHOUSE_CONFIG_PROPERTIES=<lakehouseConfigProperties>
 export LAKEHOUSE_PARTITION_FIELDS=<lakehousePartitionFields>
@@ -196,7 +200,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="bigquery-to-lakehouse-yaml-job" \
 -DtemplateName="BigQuery_To_Lakehouse_Yaml" \
--Dparameters="table=$TABLE,fields=$FIELDS,lakehouseTable=$LAKEHOUSE_TABLE,lakehouseCatalogProperties=$LAKEHOUSE_CATALOG_PROPERTIES,lakehouseConfigProperties=$LAKEHOUSE_CONFIG_PROPERTIES,lakehousePartitionFields=$LAKEHOUSE_PARTITION_FIELDS,lakehouseTableProperties=$LAKEHOUSE_TABLE_PROPERTIES,lakehouseCatalogName=$LAKEHOUSE_CATALOG_NAME,lakehouseDrop=$LAKEHOUSE_DROP,lakehouseKeep=$LAKEHOUSE_KEEP,lakehouseOnly=$LAKEHOUSE_ONLY,lakehouseDistributionMode=$LAKEHOUSE_DISTRIBUTION_MODE,lakehouseAutosharding=$LAKEHOUSE_AUTOSHARDING" \
+-Dparameters="table=$TABLE,fields=$FIELDS,rowRestriction=$ROW_RESTRICTION,lakehouseTable=$LAKEHOUSE_TABLE,lakehouseCatalogProperties=$LAKEHOUSE_CATALOG_PROPERTIES,lakehouseConfigProperties=$LAKEHOUSE_CONFIG_PROPERTIES,lakehousePartitionFields=$LAKEHOUSE_PARTITION_FIELDS,lakehouseTableProperties=$LAKEHOUSE_TABLE_PROPERTIES,lakehouseCatalogName=$LAKEHOUSE_CATALOG_NAME,lakehouseDrop=$LAKEHOUSE_DROP,lakehouseKeep=$LAKEHOUSE_KEEP,lakehouseOnly=$LAKEHOUSE_ONLY,lakehouseDistributionMode=$LAKEHOUSE_DISTRIBUTION_MODE,lakehouseAutosharding=$LAKEHOUSE_AUTOSHARDING" \
 -f yaml
 ```
 
@@ -245,6 +249,7 @@ resource "google_dataflow_flex_template_job" "bigquery_to_lakehouse_yaml" {
     lakehouseTable = "<lakehouseTable>"
     lakehouseCatalogName = "<lakehouseCatalogName>"
     # fields = "<fields>"
+    # rowRestriction = "<rowRestriction>"
     # lakehouseCatalogProperties = "<lakehouseCatalogProperties>"
     # lakehouseConfigProperties = "<lakehouseConfigProperties>"
     # lakehousePartitionFields = "<lakehousePartitionFields>"
