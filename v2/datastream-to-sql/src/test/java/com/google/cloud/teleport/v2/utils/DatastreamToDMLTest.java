@@ -561,6 +561,32 @@ public class DatastreamToDMLTest {
     }
   }
 
+  /** Test that scalar elements of a json[]/jsonb[] column are written as quoted JSON text. */
+  @Test
+  public void testJsonArrayScalarElements() {
+    String arrayJson =
+        "{\"array_col\": {\"nestedArray\": ["
+            + "  {\"nestedArray\": null, \"elementValue\": {\"a\": 1}},"
+            + "  {\"nestedArray\": null, \"elementValue\": 2},"
+            + "  {\"nestedArray\": null, \"elementValue\": true},"
+            + "  {\"nestedArray\": null, \"elementValue\": \"it's\"},"
+            + "  {\"nestedArray\": null, \"elementValue\": null}"
+            + "], \"elementValue\": null}}";
+    JsonNode rowObj = getRowObj(arrayJson);
+    String[][] cases = {
+      // {column type, expected SQL}
+      {"_JSON", "ARRAY['{\"a\":1}','2','true','\"it''s\"',NULL]::json[]"},
+      {"_JSONB", "ARRAY['{\"a\":1}','2','true','\"it''s\"',NULL]::jsonb[]"},
+    };
+    for (String[] c : cases) {
+      Map<String, String> tableSchema = new HashMap<>();
+      tableSchema.put("array_col", c[0]);
+      Truth.assertWithMessage("type: %s", c[0])
+          .that(DatastreamToPostgresDML.of(null).getValueSql(rowObj, "array_col", tableSchema))
+          .isEqualTo(c[1]);
+    }
+  }
+
   /** Test that an object value for a text column is a quoted string literal of its JSON text. */
   @Test
   public void testObjectValueForTextColumn() {
