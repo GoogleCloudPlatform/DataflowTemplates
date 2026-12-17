@@ -197,7 +197,9 @@ public class DataStreamToSQL {
         optional = true,
         enumOptions = {@TemplateEnumOption("postgres"), @TemplateEnumOption("mysql")},
         description = "SQL Database Type (postgres or mysql).",
-        helpText = "The database type to write to (for example, Postgres).")
+        helpText =
+            "The database type to write to (for example, Postgres). MySQL targets are expected"
+                + " to use a sql_mode without NO_BACKSLASH_ESCAPES.")
     @Default.String("postgres")
     String getDatabaseType();
 
