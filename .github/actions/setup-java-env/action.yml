@@ -44,6 +44,44 @@ runs:
       with:
         distribution: 'temurin'
         java-version: ${{ inputs.java-version }}
+    - name: Ensure Maven 3.9.9+
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Keep aligned with pom.xml, plugins/templates-maven-plugin/pom.xml,
+        # and .github/scripts/startup-script.sh.
+        MAVEN_VERSION="3.9.9"
+        MAVEN_SHA512="a555254d6b53d267965a3404ecb14e53c3827c09c3b94b5678835887ab404556bfaf78dcfe03ba76fa2508649dca8531c74bca4d5846513522404d48e8c4ac8b"
+        CURRENT_VERSION=""
+        if command -v mvn >/dev/null 2>&1; then
+          CURRENT_VERSION="$(mvn -v 2>/dev/null | awk '/^Apache Maven / {print $3}' || true)"
+        fi
+        if [[ "$CURRENT_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] && \
+           printf '%s\n%s\n' "$MAVEN_VERSION" "$CURRENT_VERSION" | sort -V -C; then
+          echo "Using existing Maven $CURRENT_VERSION"
+          exit 0
+        fi
+        echo "Maven (${CURRENT_VERSION:-not found}) does not meet >= $MAVEN_VERSION; installing $MAVEN_VERSION"
+        CACHE_ROOT="${RUNNER_TOOL_CACHE:-${RUNNER_TEMP:-/tmp}}"
+        INSTALL_DIR="$CACHE_ROOT/apache-maven/$MAVEN_VERSION"
+        if [[ ! -x "$INSTALL_DIR/bin/mvn" ]]; then
+          mkdir -p "$CACHE_ROOT/apache-maven"
+          TMP_DIR="$(mktemp -d "$CACHE_ROOT/apache-maven/.tmp.XXXXXX")"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          TARBALL="$TMP_DIR/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o "$TARBALL" \
+            "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
+          printf '%s  %s\n' "$MAVEN_SHA512" "$TARBALL" | sha512sum -c -
+          tar -xzf "$TARBALL" -C "$TMP_DIR"
+          if ! mv -T "$TMP_DIR/apache-maven-${MAVEN_VERSION}" "$INSTALL_DIR"; then
+            if [[ ! -x "$INSTALL_DIR/bin/mvn" ]]; then
+              echo "ERROR: Failed to move Maven to $INSTALL_DIR" >&2
+              exit 1
+            fi
+          fi
+        fi
+        echo "$INSTALL_DIR/bin" >> "$GITHUB_PATH"
     - name: Remove Cached Beam RC Artifacts
       shell: bash
       run: |
