@@ -22,6 +22,7 @@ import com.google.cloud.teleport.v2.datastream.sources.DataStreamIO;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import org.apache.beam.sdk.Pipeline;
 import org.apache.beam.sdk.PipelineResult;
@@ -286,11 +287,13 @@ public class DataStreamToMongoDB {
     @ProcessElement
     public void processElement(
         @Element FailsafeElement<String, String> element, OutputReceiver<Document> out) {
-      String payload = element.getOriginalPayload();
+      // Always set by DataStreamIO; a null payload is a bug and should fail loudly.
+      String payload = Objects.requireNonNull(element.getOriginalPayload(), "payload");
       Document doc;
       try {
         doc = Document.parse(payload);
-      } catch (JsonParseException | BSONException e) {
+      } catch (JsonParseException | BSONException | IllegalArgumentException e) {
+        // IllegalArgumentException covers invalid Extended JSON values, e.g. a malformed $oid.
         parseFailures.inc();
         // Log only the error type and size; the payload may hold row data.
         LOG.warn(

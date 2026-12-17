@@ -38,6 +38,7 @@ public class DataStreamToMongoDBTest {
   private static final String VALID_JSON =
       "{\"id\": 1, \"name\": \"A\", \"_metadata_table\": \"users\", \"_metadata_deleted\": false}";
   private static final String TRUNCATED_JSON = "{\"id\": 2, \"name\": \"B\"";
+  private static final String INVALID_OBJECT_ID_JSON = "{\"id\": {\"$oid\": \"not-an-objectid\"}}";
 
   @Rule public final transient TestPipeline pipeline = TestPipeline.create();
 
@@ -53,7 +54,7 @@ public class DataStreamToMongoDBTest {
 
   @Test
   public void testUnparseableRecordIsSkippedAndValidRecordsAreOutput() {
-    PAssert.that(toDocuments(TRUNCATED_JSON, VALID_JSON))
+    PAssert.that(toDocuments(TRUNCATED_JSON, INVALID_OBJECT_ID_JSON, VALID_JSON))
         .containsInAnyOrder(new Document("id", 1).append("name", "A"));
     pipeline.run();
   }
