@@ -735,8 +735,8 @@
                   <version>[1.7,)</version>
                 </requireJavaVersion>
                 <requireMavenVersion>
-                  <!-- Keep aligned with prerequisite section below. -->
-                  <version>[3.2,)</version>
+                  <!-- Keep aligned with plugins/templates-maven-plugin/pom.xml, .github/actions/setup-java-env/action.yml, and .github/scripts/startup-script.sh. -->
+                  <version>[3.9.9,)</version>
                 </requireMavenVersion>
               </rules>
             </configuration>
