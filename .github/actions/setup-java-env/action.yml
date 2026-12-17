@@ -75,7 +75,10 @@ runs:
           printf '%s  %s\n' "$MAVEN_SHA512" "$TARBALL" | sha512sum -c -
           tar -xzf "$TARBALL" -C "$TMP_DIR"
           if ! mv -T "$TMP_DIR/apache-maven-${MAVEN_VERSION}" "$INSTALL_DIR"; then
-            [[ -x "$INSTALL_DIR/bin/mvn" ]]
+            if [[ ! -x "$INSTALL_DIR/bin/mvn" ]]; then
+              echo "ERROR: Failed to move Maven to $INSTALL_DIR" >&2
+              exit 1
+            fi
           fi
         fi
         echo "$INSTALL_DIR/bin" >> "$GITHUB_PATH"

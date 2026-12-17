@@ -36,7 +36,7 @@ sudo apt install jq -y
 # install maven (keep aligned with pom.xml and .github/actions/setup-java-env/action.yml)
 MAVEN_VER=3.9.9
 MAVEN_SHA512=a555254d6b53d267965a3404ecb14e53c3827c09c3b94b5678835887ab404556bfaf78dcfe03ba76fa2508649dca8531c74bca4d5846513522404d48e8c4ac8b
-MAVEN_TAR="$(mktemp "/tmp/apache-maven-${MAVEN_VER}-XXXXXX.tar.gz")"
+MAVEN_TAR="$(mktemp "/tmp/apache-maven-${MAVEN_VER}-XXXXXX")"
 if wget -q -O "${MAVEN_TAR}" "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VER}/apache-maven-${MAVEN_VER}-bin.tar.gz" \
   && printf '%s  %s\n' "${MAVEN_SHA512}" "${MAVEN_TAR}" | sha512sum -c - \
   && sudo tar -xzf "${MAVEN_TAR}" -C /opt "apache-maven-${MAVEN_VER}"; then
