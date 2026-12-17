@@ -63,6 +63,18 @@ public class OracleSrcToSpSourceConnectorTest {
         .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP));
     assertThat(connector.getTypeMapping().get("BFILE"))
         .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.UNSUPPORTED));
+    assertThat(connector.getTypeMapping().get("FLOAT"))
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.DOUBLE));
+    assertThat(connector.getTypeMapping().get("DOUBLE PRECISION"))
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.DOUBLE));
+    assertThat(connector.getTypeMapping().get("BINARY_FLOAT"))
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.FLOAT));
+    assertThat(connector.getTypeMapping().get("BINARY_DOUBLE"))
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.DOUBLE));
+    assertThat(connector.getTypeMapping().get("INTERVAL YEAR TO MONTH"))
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.STRING));
+    assertThat(connector.getTypeMapping().get("INTERVAL DAY TO SECOND"))
+        .isEqualTo(UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.STRING));
   }
 
   @Test
