@@ -17,6 +17,9 @@ package com.google.cloud.teleport.v2.datastream.transforms;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import java.io.IOException;
@@ -79,6 +82,7 @@ public class FormatDatastreamRecordToJson
   private Map<String, String> renameColumns = new HashMap<String, String>();
   private boolean hashRowId = false;
   private String datastreamSourceType;
+  private boolean includeSortKeys = false;
 
   private static final Long DATETIME_POSITIVE_INFINITY = 9223372036825200000L;
   private static final Long DATETIME_NEGATIVE_INFINITY = -9223372036832400000L;
@@ -118,6 +122,15 @@ public class FormatDatastreamRecordToJson
   /** Set the Datastream source type override. */
   public FormatDatastreamRecordToJson withDatastreamSourceType(String datastreamSourceType) {
     this.datastreamSourceType = datastreamSourceType;
+    return this;
+  }
+
+  /**
+   * Set whether to copy Datastream's {@code sort_keys} into {@code _metadata_sort_keys} (a JSON
+   * array) for every source. Off by default so other templates' output is unchanged.
+   */
+  public FormatDatastreamRecordToJson withSortKeys(boolean includeSortKeys) {
+    this.includeSortKeys = includeSortKeys;
     return this;
   }
 
@@ -184,6 +197,9 @@ public class FormatDatastreamRecordToJson
 
       FormatDatastreamRecord.setOracleRowIdValue(
           outputObject, getOracleRowId(record), this.hashRowId);
+    }
+    if (includeSortKeys) {
+      outputObject.set("_metadata_sort_keys", getSortKeys(record));
     }
     // Rename columns supplied
     FormatDatastreamRecord.applyRenameColumns(outputObject, this.renameColumns);
@@ -386,6 +402,28 @@ public class FormatDatastreamRecordToJson
     }
 
     return null;
+  }
+
+  /**
+   * Returns Datastream's sort_keys as a JSON array, or a JSON null if it has none. Integers become
+   * JSON numbers, strings and other values JSON strings, nulls JSON nulls.
+   */
+  private JsonNode getSortKeys(GenericRecord record) {
+    Object sortKeys = record.hasField("sort_keys") ? record.get("sort_keys") : null;
+    if (!(sortKeys instanceof List<?>)) {
+      return NullNode.getInstance();
+    }
+    ArrayNode array = JsonNodeFactory.instance.arrayNode();
+    for (Object key : (List<?>) sortKeys) {
+      if (key == null) {
+        array.addNull();
+      } else if (key instanceof Long || key instanceof Integer) {
+        array.add(((Number) key).longValue());
+      } else {
+        array.add(key.toString());
+      }
+    }
+    return array;
   }
 
   private String getSecondsFromMongoSortKeys(GenericRecord record) {
