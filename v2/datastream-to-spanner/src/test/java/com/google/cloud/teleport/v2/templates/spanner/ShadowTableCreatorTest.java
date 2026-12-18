@@ -275,6 +275,7 @@ public class ShadowTableCreatorTest {
             .collect(Collectors.toSet());
     expectedColumns.add("timestamp");
     expectedColumns.add("change_lsn");
+    expectedColumns.add("sort_keys");
     assertThat(columns, is(expectedColumns));
   }
 
@@ -297,6 +298,7 @@ public class ShadowTableCreatorTest {
             .collect(Collectors.toSet());
     expectedColumns.add("timestamp");
     expectedColumns.add("change_lsn");
+    expectedColumns.add("sort_keys");
     assertThat(columns, is(expectedColumns));
     List<String> columnTypes =
         shadowTable.columns().stream().map(c -> c.type().toString()).collect(Collectors.toList());
@@ -313,6 +315,7 @@ public class ShadowTableCreatorTest {
     expectedColumnTypes.add(Type.pgDate().toString());
     expectedColumnTypes.add(Type.pgInt8().toString());
     expectedColumnTypes.add(Type.pgInt8().toString());
+    expectedColumnTypes.add(Type.pgVarchar().toString());
     expectedColumnTypes.add(Type.pgVarchar().toString());
     assertThat(columnTypes, is(expectedColumnTypes));
   }
