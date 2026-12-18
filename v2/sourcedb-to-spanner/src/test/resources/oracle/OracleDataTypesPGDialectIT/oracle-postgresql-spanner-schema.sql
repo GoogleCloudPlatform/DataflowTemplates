@@ -91,7 +91,10 @@ CREATE TABLE "timestamp_to_varchar_table" ("id" BIGINT PRIMARY KEY, "timestamp_c
 CREATE TABLE "timestamp_to_bigint_table" ("id" BIGINT PRIMARY KEY, "timestamp_col" BIGINT);
 CREATE TABLE "timestamp_pk_table" ("timestamp_pk_col" TIMESTAMPTZ PRIMARY KEY);
 CREATE TABLE "interval_year_to_month_table" ("id" BIGINT PRIMARY KEY, "interval_year_to_month_col" VARCHAR);
+CREATE TABLE "interval_year4_to_month_table" ("id" BIGINT PRIMARY KEY, "interval_year4_to_month_col" VARCHAR);
 CREATE TABLE "interval_day_to_second_table" ("id" BIGINT PRIMARY KEY, "interval_day_to_second_col" VARCHAR);
+CREATE TABLE "interval_day3_to_second0_table" ("id" BIGINT PRIMARY KEY, "interval_day3_to_second0_col" VARCHAR);
+CREATE TABLE "interval_day2_to_second9_table" ("id" BIGINT PRIMARY KEY, "interval_day2_to_second9_col" VARCHAR);
 CREATE TABLE "raw_table" ("id" BIGINT PRIMARY KEY, "raw_col" BYTEA);
 CREATE TABLE "raw_to_bytea_table" ("id" BIGINT PRIMARY KEY, "raw_col" BYTEA);
 CREATE TABLE "raw_to_varchar_base64_table" ("id" BIGINT PRIMARY KEY, "raw_col" VARCHAR);

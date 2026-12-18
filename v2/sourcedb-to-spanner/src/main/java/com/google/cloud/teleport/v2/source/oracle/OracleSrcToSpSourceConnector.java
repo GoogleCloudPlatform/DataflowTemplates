@@ -44,7 +44,10 @@ public class OracleSrcToSpSourceConnector extends AbstractJdbcSrcToSpSourceConne
           .put("NCHAR", UnifiedMappingProvider.Type.STRING)
           .put("NUMBER", UnifiedMappingProvider.Type.NUMBER)
           .put("DECIMAL", UnifiedMappingProvider.Type.DECIMAL)
-          .put("FLOAT", UnifiedMappingProvider.Type.FLOAT)
+          // Oracle FLOAT, FLOAT(p), DOUBLE PRECISION, and REAL are subtypes of NUMBER (up to 126
+          // binary digits) and all report TYPE_NAME="FLOAT" via JDBC metadata. Map to DOUBLE to
+          // avoid narrowing 64-bit values to 32-bit float precision.
+          .put("FLOAT", UnifiedMappingProvider.Type.DOUBLE)
           .put("DOUBLE PRECISION", UnifiedMappingProvider.Type.DOUBLE)
           .put("BINARY_FLOAT", UnifiedMappingProvider.Type.FLOAT)
           .put("BINARY_DOUBLE", UnifiedMappingProvider.Type.DOUBLE)
