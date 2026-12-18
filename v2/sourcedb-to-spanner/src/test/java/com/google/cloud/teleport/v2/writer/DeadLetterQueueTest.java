@@ -38,9 +38,14 @@ import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import com.google.cloud.teleport.v2.templates.RowContext;
 import com.google.cloud.teleport.v2.transforms.DLQWriteTransform.WriteDLQ;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
+import com.google.common.collect.Lists;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.beam.sdk.io.gcp.spanner.MutationGroup;
+import org.apache.beam.sdk.io.gcp.spanner.SpannerConfig;
+import org.apache.beam.sdk.testing.PAssert;
 import org.apache.beam.sdk.testing.TestPipeline;
 import org.apache.beam.sdk.transforms.Create;
 import org.apache.beam.sdk.values.PCollection;
@@ -789,6 +794,93 @@ public class DeadLetterQueueTest {
     assertThat(dlqElement.getOriginalPayload()).contains("\"_metadata_shard_id\":\"shard1\"");
     assertThat(dlqElement.getOriginalPayload())
         .contains("\"_metadata_shard_id_column_name\":\"migration_shard_id\"");
+  }
+
+  private static final String SPANNER_SIZE_ERROR =
+      "FAILED_PRECONDITION: io.grpc.StatusRuntimeException: FAILED_PRECONDITION: New value exceeds"
+          + " the maximum size limit for this column in this database: items.v, size: 6, limit: 5.";
+
+  /** Returns a fixed error for every write, like Spanner rejecting the row again. */
+  private static class FixedErrorReader extends SpannerWriteErrorReader {
+    private final String error;
+
+    FixedErrorReader(String error) {
+      super(SpannerConfig.create());
+      this.error = error;
+    }
+
+    @Override
+    public String writeAndGetError(MutationGroup mutationGroup) {
+      return error;
+    }
+  }
+
+  @Test
+  public void testFailedMutationsToDlqElements_carriesSpannerError() {
+    DeadLetterQueue dlq =
+        DeadLetterQueue.create("LOG", spannerDdl, "mysql", getIdentityMapper(spannerDdl));
+    MutationGroup mg =
+        MutationGroup.create(
+            Mutation.newInsertOrUpdateBuilder("items")
+                .set("id")
+                .to(2)
+                .set("v")
+                .to("123456")
+                .build());
+
+    PCollection<FailsafeElement<String, String>> dlqElements =
+        dlq.failedMutationsToDlqElements(
+            pipeline.apply(Create.of(Collections.singletonList(mg))),
+            new FixedErrorReader(SPANNER_SIZE_ERROR));
+
+    PAssert.that(dlqElements)
+        .satisfies(
+            elements -> {
+              List<FailsafeElement<String, String>> list = Lists.newArrayList(elements);
+              assertEquals(1, list.size());
+              assertEquals(
+                  "SpannerWriteFailed: " + SPANNER_SIZE_ERROR, list.get(0).getErrorMessage());
+              assertThat(list.get(0).getPayload()).contains("\"v\":\"123456\"");
+              return null;
+            });
+    pipeline.run();
+  }
+
+  @Test
+  public void testFailedMutationsToDlqElements_writtenOnRetryIsNotDeadLettered() {
+    DeadLetterQueue dlq =
+        DeadLetterQueue.create("LOG", spannerDdl, "mysql", getIdentityMapper(spannerDdl));
+    MutationGroup mg =
+        MutationGroup.create(Mutation.newInsertOrUpdateBuilder("items").set("id").to(1).build());
+
+    PCollection<FailsafeElement<String, String>> dlqElements =
+        dlq.failedMutationsToDlqElements(
+            pipeline.apply(Create.of(Collections.singletonList(mg))), new FixedErrorReader(null));
+
+    PAssert.that(dlqElements).empty();
+    pipeline.run();
+  }
+
+  @Test
+  public void testFailedMutationsToDlqElements_withoutErrorReader() {
+    DeadLetterQueue dlq =
+        DeadLetterQueue.create("LOG", spannerDdl, "mysql", getIdentityMapper(spannerDdl));
+    MutationGroup mg =
+        MutationGroup.create(Mutation.newInsertOrUpdateBuilder("items").set("id").to(1).build());
+
+    PCollection<FailsafeElement<String, String>> dlqElements =
+        dlq.failedMutationsToDlqElements(
+            pipeline.apply(Create.of(Collections.singletonList(mg))), null);
+
+    PAssert.that(dlqElements)
+        .satisfies(
+            elements -> {
+              List<FailsafeElement<String, String>> list = Lists.newArrayList(elements);
+              assertEquals(1, list.size());
+              assertEquals("SpannerWriteFailed", list.get(0).getErrorMessage());
+              return null;
+            });
+    pipeline.run();
   }
 
   private static ISchemaMapper getIdentityMapper(Ddl spannerDdl) {

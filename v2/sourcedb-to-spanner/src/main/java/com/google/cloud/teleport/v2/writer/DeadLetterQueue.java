@@ -36,6 +36,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import org.apache.avro.Schema.Field;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.beam.sdk.coders.StringUtf8Coder;
@@ -72,6 +73,9 @@ public class DeadLetterQueue implements Serializable {
   private final String dlqSourceType;
 
   private final ISchemaMapper schemaMapper;
+
+  /** Error message prefix of the DLQ records of rows that Spanner did not accept. */
+  public static final String SPANNER_WRITE_FAILED = "SpannerWriteFailed";
 
   public static final Counter FAILED_MUTATION_COUNTER =
       Metrics.counter(SpannerWriter.class, MetricCounters.FAILED_MUTATION_ERRORS);
@@ -242,28 +246,22 @@ public class DeadLetterQueue implements Serializable {
 
   public void failedMutationsToDLQ(
       PCollection<@UnknownKeyFor @NonNull @Initialized MutationGroup> failedMutations) {
-    // TODO - add the exception message
+    failedMutationsToDLQ(failedMutations, null);
+  }
+
+  /**
+   * Writes the mutation groups that failed to be written to Spanner to the DLQ.
+   *
+   * @param errorReader finds the Spanner error of each failed group, so that the DLQ record carries
+   *     it. A group that Spanner now accepts is written and not sent to the DLQ. If null, the
+   *     record only says {@value #SPANNER_WRITE_FAILED}.
+   */
+  public void failedMutationsToDLQ(
+      PCollection<@UnknownKeyFor @NonNull @Initialized MutationGroup> failedMutations,
+      @Nullable SpannerWriteErrorReader errorReader) {
     // TODO - Explore windowing with CoGroupByKey to extract source row based on mutation
     LOG.warn("added mutation output to pipeline");
-    failedMutations
-        .apply(
-            "failedMutationToString",
-            ParDo.of(
-                new DoFn<MutationGroup, FailsafeElement<String, String>>() {
-                  @ProcessElement
-                  public void processElement(
-                      @Element MutationGroup mg,
-                      OutputReceiver<FailsafeElement<String, String>> out,
-                      ProcessContext c) {
-                    for (Mutation m : mg) {
-                      LOG.debug("saving failed mutation to DLQ Table: {}", m);
-                      out.output(mutationToDlqElement(m));
-                    }
-                    FAILED_MUTATION_COUNTER.inc(mg.size());
-                    LOG.info("completed stringifying of failed mutations: {}", mg.size());
-                  }
-                }))
-        .setCoder(FailsafeElementCoder.of(StringUtf8Coder.of(), StringUtf8Coder.of()))
+    failedMutationsToDlqElements(failedMutations, errorReader)
         .apply("SanitizeSpannerWriteDLQ", MapElements.via(new StringDeadLetterQueueSanitizer()))
         .setCoder(StringUtf8Coder.of())
         .apply("WriterDLQ", createDLQTransform(dlqDirectory));
@@ -271,7 +269,57 @@ public class DeadLetterQueue implements Serializable {
   }
 
   @VisibleForTesting
+  PCollection<FailsafeElement<String, String>> failedMutationsToDlqElements(
+      PCollection<MutationGroup> failedMutations, @Nullable SpannerWriteErrorReader errorReader) {
+    return failedMutations
+        .apply("failedMutationToString", ParDo.of(new FailedMutationToDlqElementFn(errorReader)))
+        .setCoder(FailsafeElementCoder.of(StringUtf8Coder.of(), StringUtf8Coder.of()));
+  }
+
+  private class FailedMutationToDlqElementFn
+      extends DoFn<MutationGroup, FailsafeElement<String, String>> {
+
+    @Nullable private final SpannerWriteErrorReader errorReader;
+
+    FailedMutationToDlqElementFn(@Nullable SpannerWriteErrorReader errorReader) {
+      this.errorReader = errorReader;
+    }
+
+    @Teardown
+    public void teardown() {
+      if (errorReader != null) {
+        errorReader.teardown();
+      }
+    }
+
+    @ProcessElement
+    public void processElement(
+        @Element MutationGroup mg, OutputReceiver<FailsafeElement<String, String>> out) {
+      String errorMessage = SPANNER_WRITE_FAILED;
+      if (errorReader != null) {
+        String spannerError = errorReader.writeAndGetError(mg);
+        if (spannerError == null) {
+          LOG.info("failed mutation group was written to Spanner on retry: {}", mg.size());
+          return;
+        }
+        errorMessage = SPANNER_WRITE_FAILED + ": " + spannerError;
+      }
+      for (Mutation m : mg) {
+        LOG.debug("saving failed mutation to DLQ Table: {}", m);
+        out.output(mutationToDlqElement(m, errorMessage));
+      }
+      FAILED_MUTATION_COUNTER.inc(mg.size());
+      LOG.info("completed stringifying of failed mutations: {}", mg.size());
+    }
+  }
+
+  @VisibleForTesting
   protected FailsafeElement<String, String> mutationToDlqElement(Mutation m) {
+    return mutationToDlqElement(m, SPANNER_WRITE_FAILED);
+  }
+
+  @VisibleForTesting
+  protected FailsafeElement<String, String> mutationToDlqElement(Mutation m, String errorMessage) {
     JSONObject json = new JSONObject();
     json.put("_metadata_spanner_mutation", true);
 
@@ -321,8 +369,7 @@ public class DeadLetterQueue implements Serializable {
 
     populateShardIdMetadataForMutation(json, m, mutationMap);
 
-    return FailsafeElement.of(json.toString(), json.toString())
-        .setErrorMessage("SpannerWriteFailed");
+    return FailsafeElement.of(json.toString(), json.toString()).setErrorMessage(errorMessage);
   }
 
   private void initializeJsonNode(JSONObject json, String tableName, long timeStamp) {
