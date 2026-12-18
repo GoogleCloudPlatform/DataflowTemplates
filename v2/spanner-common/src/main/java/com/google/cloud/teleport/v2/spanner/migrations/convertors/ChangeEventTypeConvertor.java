@@ -110,17 +110,24 @@ public class ChangeEventTypeConvertor {
     }
     try {
 
-      /* Jackson library converts only lowercase "true" to the correct boolean.
-       * Everything else is false. Hence using BooleanUtils to do the necessary conversion.
-       */
       JsonNode node = changeEvent.get(key);
-      if (node.isTextual()) {
-        if (node.asText().equalsIgnoreCase("NULL")) {
-          return null;
-        }
-        return BooleanUtils.toBoolean(node.asText());
+      if (node.isBoolean()) {
+        return node.booleanValue();
       }
-      return Boolean.valueOf(node.asBoolean());
+      if (node.isTextual() && node.asText().equalsIgnoreCase("NULL")) {
+        return null;
+      }
+      if (!node.isTextual() && !node.isNumber()) {
+        throw new IllegalArgumentException("Unsupported JSON type " + node.getNodeType());
+      }
+      // Avoid Jackson asBoolean() and BooleanUtils.toBoolean(), which silently map any non-zero
+      // number to true and any unknown text to false.
+      Boolean value =
+          node.isNumber() ? numberToBoolean(node.decimalValue()) : stringToBoolean(node.asText());
+      if (value == null) {
+        throw new IllegalArgumentException("Value " + node.asText() + " is not a valid boolean");
+      }
+      return value;
     } catch (Exception e) {
       throw new ChangeEventConvertorException("Unable to convert field " + key + " to boolean ", e);
     }
@@ -140,6 +147,10 @@ public class ChangeEventTypeConvertor {
           return null;
         }
         return Long.valueOf(node.asText());
+      }
+      // asLong() silently wraps values outside the INT64 range.
+      if (node.isNumber() && !node.canConvertToLong()) {
+        throw new IllegalArgumentException("Value " + node.asText() + " is out of INT64 range");
       }
       return node.asLong();
 
@@ -299,6 +310,35 @@ public class ChangeEventTypeConvertor {
           (byte) ((Character.digit(s.charAt(i), 16) << 4) + Character.digit(s.charAt(i + 1), 16));
     }
     return data;
+  }
+
+  /**
+   * Converts a string to a boolean. Accepts the words {@link BooleanUtils#toBooleanObject(String)}
+   * accepts (true/false, t/f, yes/no, y/n, on/off, case-insensitive) and numbers equal to 0 or 1.
+   *
+   * @return the boolean, or null if the string is not a valid boolean.
+   */
+  public static Boolean stringToBoolean(String s) {
+    String trimmed = s.trim();
+    Boolean value = BooleanUtils.toBooleanObject(trimmed);
+    if (value != null) {
+      return value;
+    }
+    try {
+      return numberToBoolean(new BigDecimal(trimmed));
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
+  private static Boolean numberToBoolean(BigDecimal number) {
+    if (number.compareTo(BigDecimal.ZERO) == 0) {
+      return false;
+    }
+    if (number.compareTo(BigDecimal.ONE) == 0) {
+      return true;
+    }
+    return null;
   }
 
   private static boolean isNumeric(String str) {
