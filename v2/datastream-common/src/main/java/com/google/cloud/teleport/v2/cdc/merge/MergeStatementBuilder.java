@@ -48,7 +48,7 @@ public class MergeStatementBuilder implements Serializable {
     mergeQueryValues.put("replicaTable", replicaTable);
     mergeQueryValues.put("replicaAlias", REPLICA_TABLE_NAME);
     mergeQueryValues.put("stagingAlias", STAGING_TABLE_NAME);
-    mergeQueryValues.put("deleteColumn", deletedFieldName);
+    mergeQueryValues.put("deleteColumn", quoteIdentifier(deletedFieldName));
 
     mergeQueryValues.put(
         "stagingViewSql",
@@ -64,18 +64,25 @@ public class MergeStatementBuilder implements Serializable {
         "joinCondition",
         buildJoinConditions(primaryKeyFields, REPLICA_TABLE_NAME, STAGING_TABLE_NAME));
     mergeQueryValues.put("sortFieldsCompareSql", buildSortFieldComparisons(orderByFields));
-    mergeQueryValues.put(
-        "mergeUpdateSql", buildUpdateStatement(allFields, configuration.quoteCharacter()));
-    mergeQueryValues.put(
-        "mergeInsertSql", buildInsertStatement(allFields, configuration.quoteCharacter()));
+    mergeQueryValues.put("mergeUpdateSql", buildUpdateStatement(allFields));
+    mergeQueryValues.put("mergeInsertSql", buildInsertStatement(allFields));
 
-    String mergeStatement =
-        StringSubstitutor.replace(configuration.mergeQueryTemplate(), mergeQueryValues, "{", "}");
-    return mergeStatement;
+    // Values are complete SQL fragments; do not expand placeholders inside them (e.g. from names).
+    return new StringSubstitutor(mergeQueryValues, "{", "}")
+        .setDisableSubstitutionInValues(true)
+        .replace(configuration.mergeQueryTemplate());
   }
 
   public static String getPrimarySortField(List<String> orderByFields) {
     return orderByFields.get(0);
+  }
+
+  /** Returns {@code name} as a backtick-quoted BigQuery identifier. */
+  static String quoteIdentifier(String name) {
+    // BigQuery quoted identifiers use string-literal escaping; backslashes are escaped first.
+    return "`"
+        + name.replace("\\", "\\\\").replace("`", "\\`").replace("\r", "\\r").replace("\n", "\\n")
+        + "`";
   }
 
   /*
@@ -85,12 +92,13 @@ public class MergeStatementBuilder implements Serializable {
   static String buildSortFieldComparisons(List<String> orderByFields) {
     List<String> comparisonClauses = new ArrayList<>();
     for (int i = 0; i < orderByFields.size(); i++) {
-      String field = orderByFields.get(i);
+      String field = quoteIdentifier(orderByFields.get(i));
       List<String> precedingFields = orderByFields.subList(0, i);
       String currentFieldComparison =
           String.format("%s.%s < %s.%s", REPLICA_TABLE_NAME, field, STAGING_TABLE_NAME, field);
       String precedingFieldsComparison =
           precedingFields.stream()
+              .map(MergeStatementBuilder::quoteIdentifier)
               .map(
                   precedingField ->
                       String.format(
@@ -116,7 +124,7 @@ public class MergeStatementBuilder implements Serializable {
       List<String> orderByFields,
       String deletedFieldName,
       Integer daysOfRetention) {
-    String commaSeparatedFields = joinStringFields(",", allFields, "`");
+    String commaSeparatedFields = joinStringFields(",", allFields);
 
     return String.format(
         LATEST_FROM_STAGING_TEMPLATE,
@@ -125,13 +133,10 @@ public class MergeStatementBuilder implements Serializable {
             stagingTable, allFields, primaryKeyFields, orderByFields, deletedFieldName));
   }
 
-  private static String joinStringFields(String delimiter, List<String> fields, String quoteChar) {
-    List<String> quotedFields = new ArrayList<String>();
-    for (String field : fields) {
-      quotedFields.add(quoteChar + field + quoteChar);
-    }
-
-    return String.join(delimiter, quotedFields);
+  private static String joinStringFields(String delimiter, List<String> fields) {
+    return fields.stream()
+        .map(MergeStatementBuilder::quoteIdentifier)
+        .collect(Collectors.joining(delimiter));
   }
 
   public static final String PARTITION_BY_PK_AND_SORT_TEMPLATE =
@@ -148,9 +153,8 @@ public class MergeStatementBuilder implements Serializable {
       List<String> primaryKeyFields,
       List<String> orderByFields,
       String deletedFieldName) {
-    String commaSeparatedFields = joinStringFields(",", allFields, configuration.quoteCharacter());
-    String commaSeparatedPKFields =
-        joinStringFields(", ", primaryKeyFields, configuration.quoteCharacter());
+    String commaSeparatedFields = joinStringFields(",", allFields);
+    String commaSeparatedPKFields = joinStringFields(", ", primaryKeyFields);
     return String.format(
         PARTITION_BY_PK_AND_SORT_TEMPLATE,
         commaSeparatedFields,
@@ -166,9 +170,9 @@ public class MergeStatementBuilder implements Serializable {
 
     for (String field : orderByFields) {
       if (orderByFieldSql == "") {
-        orderByFieldSql = String.format("%s DESC", field);
+        orderByFieldSql = String.format("%s DESC", quoteIdentifier(field));
       } else {
-        orderByFieldSql = orderByFieldSql + String.format(", %s DESC", field);
+        orderByFieldSql = orderByFieldSql + String.format(", %s DESC", quoteIdentifier(field));
       }
     }
 
@@ -176,7 +180,7 @@ public class MergeStatementBuilder implements Serializable {
   }
 
   private String buildDeletedFieldSql(String deletedFieldName) {
-    return String.format(", %s ASC", deletedFieldName);
+    return String.format(", %s ASC", quoteIdentifier(deletedFieldName));
   }
 
   // The logic is overly complex to help ensure the BigQuery query plan correctly
@@ -205,7 +209,7 @@ public class MergeStatementBuilder implements Serializable {
           configuration.partitionRetention() + 1,
           configuration.partitionRetention(),
           configuration.partitionRetention() + 1,
-          deletedFieldName);
+          quoteIdentifier(deletedFieldName));
     } else {
       return "";
     }
@@ -215,6 +219,7 @@ public class MergeStatementBuilder implements Serializable {
       List<String> primaryKeyFields, final String leftTableName, final String rightTableName) {
     List<String> equalityConditions =
         primaryKeyFields.stream()
+            .map(MergeStatementBuilder::quoteIdentifier)
             .map(col -> String.format("%s.%s = %s.%s", leftTableName, col, rightTableName, col))
             .collect(Collectors.toList());
     return String.join(" AND ", equalityConditions);
@@ -222,13 +227,11 @@ public class MergeStatementBuilder implements Serializable {
 
   static final String UPDATE_STATEMENT = "UPDATE SET %s";
 
-  static String buildUpdateStatement(List<String> allFields, String quoteChar) {
+  static String buildUpdateStatement(List<String> allFields) {
     List<String> assignmentStatements =
         allFields.stream()
-            .map(
-                column ->
-                    String.format(
-                        "%s%s%s = %s.%s", quoteChar, column, quoteChar, STAGING_TABLE_NAME, column))
+            .map(MergeStatementBuilder::quoteIdentifier)
+            .map(column -> String.format("%s = %s.%s", column, STAGING_TABLE_NAME, column))
             .collect(Collectors.toList());
 
     return String.format(UPDATE_STATEMENT, String.join(", ", assignmentStatements));
@@ -236,14 +239,14 @@ public class MergeStatementBuilder implements Serializable {
 
   static final String INSERT_STATEMENT = "INSERT(%s) VALUES (%s)";
 
-  static String buildInsertStatement(List<String> allFields, String quoteChar) {
+  static String buildInsertStatement(List<String> allFields) {
     List<String> changelogPrefixedFields =
         allFields.stream()
-            .map(f -> String.format("%s.%s", STAGING_TABLE_NAME, f))
+            .map(f -> String.format("%s.%s", STAGING_TABLE_NAME, quoteIdentifier(f)))
             .collect(Collectors.toList());
     return String.format(
         INSERT_STATEMENT,
-        String.join(", ", joinStringFields(",", allFields, quoteChar)),
+        String.join(", ", joinStringFields(",", allFields)),
         String.join(", ", changelogPrefixedFields));
   }
 }
