@@ -385,15 +385,27 @@ public class OracleJdbcValueMappingsTest {
     when(rsNoMeta.getString("ym_default")).thenReturn("1-2");
     assertThat(mapper.mapValue(rsNoMeta, "ym_default", null)).isEqualTo("+01-02");
 
-    // Already formatted, max precision, negative zero, and unrecognized formats.
+    // Already formatted, max precision, negative zero, null, negative precision, and unrecognized.
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth(null, 2)).isNull();
     assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("+01-02", 2)).isEqualTo("+01-02");
     assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("99-11", 2)).isEqualTo("+99-11");
     assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("-0-0", 2)).isEqualTo("+00-00");
     assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("1-2", 0)).isEqualTo("+01-02");
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("1-2", -1)).isEqualTo("+01-02");
     assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("123456789-11", 9))
         .isEqualTo("+123456789-11");
     assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("unexpected", 2))
         .isEqualTo("unexpected");
+
+    // Non-positive column index or negative precision falls back to default (2).
+    when(rs.getString("ym_no_idx")).thenReturn("1-2");
+    when(rs.findColumn("ym_no_idx")).thenReturn(0);
+    assertThat(mapper.mapValue(rs, "ym_no_idx", null)).isEqualTo("+01-02");
+
+    when(rs.getString("ym_neg_prec")).thenReturn("1-2");
+    when(rs.findColumn("ym_neg_prec")).thenReturn(7);
+    when(meta.getPrecision(7)).thenReturn(-1);
+    assertThat(mapper.mapValue(rs, "ym_neg_prec", null)).isEqualTo("+01-02");
   }
 
   @Test
@@ -448,12 +460,32 @@ public class OracleJdbcValueMappingsTest {
     when(rsNoMeta.getString("ds_default")).thenReturn("99 23:59:59.999999");
     assertThat(mapper.mapValue(rsNoMeta, "ds_default", null)).isEqualTo("+99 23:59:59.999999");
 
-    // Additional edge cases: negative zero, non-zero frac with scale=0, and unrecognized format.
+    // Additional edge cases: null, negative zero, omitted/non-zero frac, negative precision/scale.
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond(null, 2, 6)).isNull();
     assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("-0 0:0:0.0", 2, 6))
         .isEqualTo("+00 00:00:00.000000");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4", 2, 6))
+        .isEqualTo("+01 02:03:04.000000");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4", 2, 0))
+        .isEqualTo("+01 02:03:04");
     assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4.5", 2, 0))
         .isEqualTo("+01 02:03:04.5");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4.5", 0, -1))
+        .isEqualTo("+01 02:03:04.500000");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4.5", -1, 6))
+        .isEqualTo("+01 02:03:04.500000");
     assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("unexpected", 2, 6))
         .isEqualTo("unexpected");
+
+    // Non-positive column index or negative metadata precision/scale falls back to defaults.
+    when(rs.getString("ds_no_idx")).thenReturn("1 2:3:4.5");
+    when(rs.findColumn("ds_no_idx")).thenReturn(0);
+    assertThat(mapper.mapValue(rs, "ds_no_idx", null)).isEqualTo("+01 02:03:04.500000");
+
+    when(rs.getString("ds_neg_meta")).thenReturn("1 2:3:4.5");
+    when(rs.findColumn("ds_neg_meta")).thenReturn(7);
+    when(meta.getPrecision(7)).thenReturn(-1);
+    when(meta.getScale(7)).thenReturn(-1);
+    assertThat(mapper.mapValue(rs, "ds_neg_meta", null)).isEqualTo("+01 02:03:04.500000");
   }
 }

@@ -430,6 +430,15 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("interval_day_to_second_col", "+99 23:59:59.999999", "id", "3"),
             Map.of("interval_day_to_second_col", "+01 02:03:04.500000", "id", "4")));
     expectedData.put(
+        "interval_day3_to_second0_table",
+        java.util.Arrays.asList(
+            Map.of("interval_day3_to_second0_col", "+001 02:03:04", "id", "1")));
+    expectedData.put(
+        "interval_day2_to_second9_table",
+        java.util.Arrays.asList(
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.123456789", "id", "1"),
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.500000000", "id", "2")));
+    expectedData.put(
         "timestamp_with_time_zone_to_varchar_table",
         java.util.Arrays.asList(
             Map.of("timestamp_with_time_zone_to_varchar_col", "0001-01-01T00:00:00Z", "id", "1"),
@@ -525,7 +534,10 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("float_col", "9.999999999E7", "id", "5"),
             Map.of("float_col", "-9.999999999E7", "id", "6"),
             Map.of("float_col", "0.0", "id", "7"),
-            Map.of("float_col", "9.999999999E7", "id", "8")));
+            Map.of("float_col", "9.999999999E7", "id", "8"),
+            Map.of("float_col", "9.007199254740992E15", "id", "9"),
+            Map.of("float_col", "2.2250738585072013E-100", "id", "10"),
+            Map.of("float_col", "1.7976931348623157E100", "id", "11")));
     expectedData.put("xmltype_table", java.util.Arrays.asList());
     expectedData.put(
         "nchar_table",
@@ -692,7 +704,12 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         java.util.Arrays.asList(
             Map.of("interval_year_to_month_col", "+99-11", "id", "1"),
             Map.of("interval_year_to_month_col", "-99-11", "id", "2"),
-            Map.of("interval_year_to_month_col", "+01-02", "id", "3")));
+            Map.of("interval_year_to_month_col", "+01-02", "id", "3"),
+            Map.of("interval_year_to_month_col", "+00-05", "id", "4"),
+            Map.of("interval_year_to_month_col", "-00-06", "id", "5")));
+    expectedData.put(
+        "interval_year4_to_month_table",
+        java.util.Arrays.asList(Map.of("interval_year4_to_month_col", "+0001-02", "id", "1")));
     expectedData.put(
         "int_to_double_precision_table",
         java.util.Arrays.asList(

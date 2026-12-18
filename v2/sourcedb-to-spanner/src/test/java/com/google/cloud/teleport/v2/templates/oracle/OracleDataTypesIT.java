@@ -503,7 +503,10 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
             Map.of("float_col", 99999999.99d, "id", 5L),
             Map.of("float_col", -99999999.99d, "id", 6L),
             Map.of("float_col", 0.0d, "id", 7L),
-            Map.of("float_col", 99999999.99d, "id", 8L)));
+            Map.of("float_col", 99999999.99d, "id", 8L),
+            Map.of("float_col", 9007199254740992.0d, "id", 9L),
+            Map.of("float_col", 2.2250738585072014E-100d, "id", 10L),
+            Map.of("float_col", 1.7976931348623157E+100d, "id", 11L)));
     expectedData.put(
         "float_to_numeric_table",
         java.util.Arrays.asList(
@@ -771,12 +774,25 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
         java.util.Arrays.asList(
             Map.of("interval_year_to_month_col", "+99-11", "id", 1L),
             Map.of("interval_year_to_month_col", "-99-11", "id", 2L),
-            Map.of("interval_year_to_month_col", "+01-02", "id", 3L)));
+            Map.of("interval_year_to_month_col", "+01-02", "id", 3L),
+            Map.of("interval_year_to_month_col", "+00-05", "id", 4L),
+            Map.of("interval_year_to_month_col", "-00-06", "id", 5L)));
+    expectedData.put(
+        "interval_year4_to_month_table",
+        java.util.Arrays.asList(Map.of("interval_year4_to_month_col", "+0001-02", "id", 1L)));
     expectedData.put(
         "interval_day_to_second_table",
         java.util.Arrays.asList(
             Map.of("interval_day_to_second_col", "+99 23:59:59.999999", "id", 3L),
             Map.of("interval_day_to_second_col", "+01 02:03:04.500000", "id", 4L)));
+    expectedData.put(
+        "interval_day3_to_second0_table",
+        java.util.Arrays.asList(Map.of("interval_day3_to_second0_col", "+001 02:03:04", "id", 1L)));
+    expectedData.put(
+        "interval_day2_to_second9_table",
+        java.util.Arrays.asList(
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.123456789", "id", 1L),
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.500000000", "id", 2L)));
     expectedData.put(
         "raw_table",
         java.util.Arrays.asList(
