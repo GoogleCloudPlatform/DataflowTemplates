@@ -92,6 +92,10 @@ public class SourceConfigParser {
         String astraFileContent = FileLoader.readConfigFilePath(sourceConfigFilePath);
         Map<String, Object> astraConfigMap = parseConfigToConfigMap(astraFileContent);
         return mapper.convertValue(astraConfigMap, AstraConnectionConfig.class);
+      case NEPTUNE:
+        String neptuneFileContent = FileLoader.readConfigFilePath(sourceConfigFilePath);
+        Map<String, Object> neptuneConfigMap = parseConfigToConfigMap(neptuneFileContent);
+        return mapper.convertValue(neptuneConfigMap, NeptuneConnectionConfig.class);
       case ORACLE:
       case MYSQL:
       case PG:

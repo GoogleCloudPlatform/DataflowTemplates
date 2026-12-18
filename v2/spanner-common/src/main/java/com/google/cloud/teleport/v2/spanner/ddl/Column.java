@@ -400,8 +400,12 @@ public abstract class Column implements Serializable {
             return t(Type.tokenlist(), null);
           }
           if (spannerType.startsWith(Type.Code.ARRAY.getName())) {
-            // Substring "ARRAY<"xxx">"
-            String spannerArrayType = spannerType.substring(6, spannerType.length() - 1);
+            // Substring "ARRAY<xxx>" or "ARRAY<xxx>(vector_length=>N)"
+            int closingBracket = spannerType.indexOf('>');
+            if (closingBracket <= 6) {
+              break;
+            }
+            String spannerArrayType = spannerType.substring(6, closingBracket);
             SizedType itemType = parseSpannerType(spannerArrayType, dialect);
             return t(Type.array(itemType.type), itemType.size);
           }

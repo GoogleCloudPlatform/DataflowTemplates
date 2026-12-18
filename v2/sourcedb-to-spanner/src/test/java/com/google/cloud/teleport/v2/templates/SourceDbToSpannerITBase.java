@@ -18,11 +18,14 @@ package com.google.cloud.teleport.v2.templates;
 import static org.apache.beam.it.truthmatchers.PipelineAsserts.assertThatPipeline;
 
 import com.google.cloud.spanner.Dialect;
+import com.google.cloud.teleport.v2.options.SourceDbToSpannerOptions;
 import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.SQLDialect;
 import com.google.cloud.teleport.v2.spanner.migrations.shard.Shard;
 import com.google.cloud.teleport.v2.spanner.migrations.source.config.JdbcShardConfig;
+import com.google.cloud.teleport.v2.spanner.migrations.source.config.NeptuneConnectionConfig;
 import com.google.cloud.teleport.v2.spanner.migrations.transformation.CustomTransformation;
 import com.google.cloud.teleport.v2.spanner.testutils.retry.SkipRerunOfGenuineFailuresRule;
+import com.google.cloud.teleport.v2.templates.neptune.NeptuneResourceManager;
 import com.google.common.io.Resources;
 import com.google.gson.Gson;
 import java.io.BufferedWriter;
@@ -230,6 +233,10 @@ public class SourceDbToSpannerITBase extends JDBCBaseIT {
     return CassandraResourceManager.builder(uniqueId).build();
   }
 
+  public NeptuneResourceManager setUpNeptuneResourceManager() {
+    return NeptuneResourceManager.builder(testName).build();
+  }
+
   public SpannerResourceManager setUpSpannerResourceManager() {
     return SpannerResourceManager.builder(testName, PROJECT, REGION)
         .maybeUseStaticInstance()
@@ -409,6 +416,10 @@ public class SourceDbToSpannerITBase extends JDBCBaseIT {
     } else if (sourceResourceManager instanceof CassandraResourceManager) {
       params.putAll(
           getCassandraParameters((CassandraResourceManager) sourceResourceManager, gcsPathPrefix));
+    } else if (sourceResourceManager instanceof NeptuneResourceManager) {
+      params.putAll(
+          getNeptuneParameters(
+              (NeptuneResourceManager) sourceResourceManager, gcsPathPrefix, jobParameters));
     }
     if (!params.containsKey("outputDirectory")) {
       params.put("outputDirectory", "gs://" + artifactBucketName);
@@ -644,6 +655,34 @@ public class SourceDbToSpannerITBase extends JDBCBaseIT {
     return params;
   }
 
+  private Map<String, String> getNeptuneParameters(
+      NeptuneResourceManager neptuneResourceManager,
+      String gcsPathPrefix,
+      Map<String, String> jobParameters) {
+    NeptuneConnectionConfig config = neptuneResourceManager.toConnectionConfig();
+    if (jobParameters != null && jobParameters.containsKey("fetchSize")) {
+      config.setFetchSize(Integer.parseInt(jobParameters.get("fetchSize")));
+    }
+    String configJson = new Gson().toJson(config);
+    LOG.info("Neptune connection config JSON: {}", configJson);
+
+    String configBasePath =
+        (gcsPathPrefix == null || gcsPathPrefix.isBlank())
+            ? "neptune"
+            : gcsPathPrefix.replaceAll("/+$", "") + "/neptune";
+    String configRelativePath = configBasePath + "/neptune-config.json";
+    gcsClient.createArtifact(configRelativePath, configJson);
+
+    String configGcsPath = getGcsPath(configRelativePath);
+    String outputPath = getGcsPath(configBasePath + "/output/");
+
+    Map<String, String> params = new HashMap<>();
+    params.put("sourceDbDialect", sqlDialectFrom(neptuneResourceManager));
+    params.put("sourceConfigURL", configGcsPath);
+    params.put("outputDirectory", outputPath);
+    return params;
+  }
+
   public void createAndUploadJarToGcs(String gcsPathPrefix)
       throws IOException, InterruptedException {
     String[] shellCommand = {"/bin/bash", "-c", "cd ../spanner-custom-shard"};
@@ -662,6 +701,9 @@ public class SourceDbToSpannerITBase extends JDBCBaseIT {
   }
 
   private String sqlDialectFrom(ResourceManager resourceManager) {
+    if (resourceManager instanceof NeptuneResourceManager) {
+      return SourceDbToSpannerOptions.NEPTUNE_SOURCE_DIALECT;
+    }
     if (resourceManager instanceof CassandraResourceManager) {
       return SQLDialect.CASSANDRA.name();
     }

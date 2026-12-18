@@ -23,5 +23,6 @@ public enum SourceDatabaseType {
   ORACLE,
   SQLSERVER,
   SPANNER,
+  NEPTUNE,
   // Add more database types as needed
 }
