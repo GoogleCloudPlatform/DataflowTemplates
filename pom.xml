@@ -63,6 +63,7 @@
     <caffeine.version>3.2.3</caffeine.version>
     <cassandra-java-driver-core.version>4.19.3</cassandra-java-driver-core.version>
     <checkstyle.version>12.3.0</checkstyle.version>
+    <clickhouse.version>0.11.3</clickhouse.version>
     <commons-codec.version>1.21.0</commons-codec.version>
     <commons-compress.version>1.28.0</commons-compress.version>
     <commons-csv.version>1.14.1</commons-csv.version>
@@ -410,6 +411,47 @@
         <groupId>com.google.guava</groupId>
         <artifactId>guava</artifactId>
         <version>${guava.version}</version>
+      </dependency>
+      <!-- Keep all com.clickhouse artifacts on one release train (clickhouse-java publishes
+           no BOM); without this, Beam (beam-sdks-java-io-clickhouse / beam-it-clickhouse)
+           pulls in an older com.clickhouse:client-v2:all alongside clickhouse-jdbc:all,
+           mixing incompatible versions on the same classpath. -->
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>client-v2</artifactId>
+        <version>${clickhouse.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>client-v2</artifactId>
+        <version>${clickhouse.version}</version>
+        <classifier>all</classifier>
+      </dependency>
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>clickhouse-client</artifactId>
+        <version>${clickhouse.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>clickhouse-data</artifactId>
+        <version>${clickhouse.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>clickhouse-http-client</artifactId>
+        <version>${clickhouse.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>clickhouse-jdbc</artifactId>
+        <version>${clickhouse.version}</version>
+        <classifier>all</classifier>
+      </dependency>
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>jdbc-v2</artifactId>
+        <version>${clickhouse.version}</version>
       </dependency>
       <!-- Keep all org.apache.parquet artifacts on one release train (Parquet publishes no BOM);
            without this, Beam (beam-it-common / beam-sdks-java-io-parquet), Iceberg, and direct
