@@ -85,6 +85,8 @@ public class SqlServerChangeEventContext extends ChangeEventContext {
         .set(getSafeShadowColumn(SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_KEY))
         .to(Value.string(changeEventLSN));
 
+    addSortKeysToShadowMutation(builder, shadowDdl);
+
     return builder.build();
   }
 }

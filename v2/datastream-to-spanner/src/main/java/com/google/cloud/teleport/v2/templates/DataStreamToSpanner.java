@@ -358,7 +358,8 @@ public class DataStreamToSpanner {
                   .withDirectoryWatchDuration(
                       org.joda.time.Duration.standardMinutes(
                           options.getDirectoryWatchDurationInMinutes()))
-                  .withDatastreamSourceType(options.getDatastreamSourceType()));
+                  .withDatastreamSourceType(options.getDatastreamSourceType())
+                  .withSortKeys());
       int maxNumWorkers = options.getMaxNumWorkers() != 0 ? options.getMaxNumWorkers() : 1;
       jsonRecords =
           PCollectionList.of(datastreamJsonRecords)
