@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.spanner.migrations.convertors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -26,6 +27,7 @@ import com.google.cloud.Date;
 import com.google.cloud.Timestamp;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ChangeEventConvertorException;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -62,14 +64,15 @@ public final class ChangeEventTypeConvertorTest {
     changeEvent.put("bool_field8", "FALSE");
     changeEvent.put("bool_field9", "fAlSE");
     changeEvent.put("bool_field10", false);
-    changeEvent.put("bool_field11", 10); // Integers other than 0 interpreted as true
+    changeEvent.put("bool_field11", 1); // True
     changeEvent.put("bool_field12", 0); // False
     changeEvent.put("bool_field13", "y"); // Interpreted as true
     changeEvent.put("bool_field14", "n"); // False
-    changeEvent.put("bool_field15", ""); // False
-    changeEvent.put("bool_field16", "Trueee"); // Interpreted as false.
-    changeEvent.put("bool_field17", 12145213.2233); // Decimals are interpreted as false.
+    changeEvent.put("bool_field15", "0"); // False
+    changeEvent.put("bool_field16", " on "); // Interpreted as true
+    changeEvent.put("bool_field17", new BigDecimal("0.0")); // False
     changeEvent.put("bool_field18", JSONObject.NULL);
+    changeEvent.put("bool_field19", "1.0"); // Numeric text, e.g. Oracle NUMBER. True
 
     JsonNode ce = getJsonNode(changeEvent.toString());
 
@@ -120,7 +123,7 @@ public final class ChangeEventTypeConvertorTest {
         new Boolean(false));
     assertEquals(
         ChangeEventTypeConvertor.toBoolean(ce, "bool_field16", /* requiredField= */ false),
-        new Boolean(false));
+        new Boolean(true));
     assertEquals(
         ChangeEventTypeConvertor.toBoolean(ce, "bool_field17", /* requiredField= */ false),
         new Boolean(false));
@@ -129,6 +132,33 @@ public final class ChangeEventTypeConvertorTest {
         ChangeEventTypeConvertor.toBoolean(
             ce, "bool_field18", /* requiredField= */ true)); // Spanner supports NULL primary key
     assertNull(ChangeEventTypeConvertor.toBoolean(ce, "non_existent", /* requiredField= */ false));
+    assertEquals(
+        ChangeEventTypeConvertor.toBoolean(ce, "bool_field19", /* requiredField= */ true),
+        new Boolean(true));
+  }
+
+  @Test
+  public void cannotConvertNonBooleanValuesToBoolean() {
+    // Values that are neither 0/1 nor a boolean word must not be silently mapped to true/false.
+    JSONObject changeEvent = new JSONObject();
+    changeEvent.put("field1", 2);
+    changeEvent.put("field2", 10);
+    changeEvent.put("field3", -1);
+    changeEvent.put("field4", "2");
+    changeEvent.put("field5", "maybe");
+    changeEvent.put("field6", "");
+    changeEvent.put("field7", "Trueee");
+    changeEvent.put("field8", 12145213.2233);
+    changeEvent.put("field9", new BigInteger("99999999999999999999"));
+    JsonNode ce = getJsonNode(changeEvent.toString());
+
+    for (int i = 1; i <= 9; i++) {
+      String key = "field" + i;
+      assertThrows(
+          key,
+          ChangeEventConvertorException.class,
+          () -> ChangeEventTypeConvertor.toBoolean(ce, key, /* requiredField= */ true));
+    }
   }
 
   @Test(expected = ChangeEventConvertorException.class)
@@ -191,6 +221,32 @@ public final class ChangeEventTypeConvertorTest {
     changeEvent.put("field1", "123456.789");
     JsonNode ce = getJsonNode(changeEvent.toString());
     ChangeEventTypeConvertor.toLong(ce, "field1", /* requiredField= */ true);
+  }
+
+  @Test
+  public void cannotConvertIntegerOutsideInt64RangeToLong() throws Exception {
+    JSONObject changeEvent = new JSONObject();
+    changeEvent.put("field1", new BigInteger("99999999999999999999"));
+    changeEvent.put("field2", new BigInteger("-99999999999999999999"));
+    changeEvent.put("field3", new BigInteger("9223372036854775808")); // 2^63
+    changeEvent.put("field4", new BigDecimal("1E+20"));
+    changeEvent.put("field5", 9223372036854775807L); // 2^63 - 1
+    changeEvent.put("field6", -9223372036854775808L); // -2^63
+    JsonNode ce = getJsonNode(changeEvent.toString());
+
+    for (int i = 1; i <= 4; i++) {
+      String key = "field" + i;
+      assertThrows(
+          key,
+          ChangeEventConvertorException.class,
+          () -> ChangeEventTypeConvertor.toLong(ce, key, /* requiredField= */ true));
+    }
+    assertEquals(
+        ChangeEventTypeConvertor.toLong(ce, "field5", /* requiredField= */ true),
+        Long.valueOf(Long.MAX_VALUE));
+    assertEquals(
+        ChangeEventTypeConvertor.toLong(ce, "field6", /* requiredField= */ true),
+        Long.valueOf(Long.MIN_VALUE));
   }
 
   @Test(expected = ChangeEventConvertorException.class)
