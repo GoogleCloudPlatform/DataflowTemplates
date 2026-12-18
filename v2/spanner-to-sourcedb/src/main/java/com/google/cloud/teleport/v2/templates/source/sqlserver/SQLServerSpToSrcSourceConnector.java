@@ -42,6 +42,7 @@ import java.sql.SQLSyntaxErrorException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.apache.beam.sdk.options.PipelineOptions;
 import org.apache.beam.sdk.values.TupleTag;
 import org.slf4j.Logger;
@@ -51,6 +52,35 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
 
   private static final Logger LOG = LoggerFactory.getLogger(SQLServerSpToSrcSourceConnector.class);
   private static final String JDBC_URL_PREFIX = "jdbc:sqlserver://";
+
+  /**
+   * SQL Server error codes for statements that fail the same way on every retry, because the
+   * statement or the value itself is rejected:
+   *
+   * <ul>
+   *   <li>102: Incorrect syntax near '...'
+   *   <li>207: Invalid column name '...'
+   *   <li>208: Invalid object name '...'
+   *   <li>220: Arithmetic overflow error for data type tinyint/smallint, value = ...
+   *   <li>241: Conversion failed when converting date and/or time from character string
+   *   <li>242: The conversion of a varchar data type to a datetime/smalldatetime data type resulted
+   *       in an out-of-range value
+   *   <li>245: Conversion failed when converting the varchar value '...' to data type ...
+   *   <li>515: Cannot insert the value NULL into column '...'; column does not allow nulls
+   *   <li>544: Cannot insert explicit value for identity column when IDENTITY_INSERT is OFF
+   *   <li>2628: String or binary data would be truncated in table '...', column '...' (SQL Server
+   *       2019 and later)
+   *   <li>8114: Error converting data type varchar to ...
+   *   <li>8115: Arithmetic overflow error converting ... to data type ...
+   *   <li>8152: String or binary data would be truncated
+   *   <li>9813: The timezone provided to builtin function switchoffset would cause the
+   *       datetimeoffset to overflow the range of valid date range
+   * </ul>
+   *
+   * <p>547 is permanent only for a CHECK constraint, see {@link #isCheckConstraintViolation}.
+   */
+  private static final Set<Integer> PERMANENT_ERROR_CODES =
+      Set.of(102, 207, 208, 220, 241, 242, 245, 515, 544, 2628, 8114, 8115, 8152, 9813);
 
   private final IConnectionHelper connectionHelper;
 
@@ -201,25 +231,16 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
     if (cause instanceof SQLException sqlEx) {
       int errorCode = sqlEx.getErrorCode();
       String sqlState = sqlEx.getSQLState();
-      // Permanent error codes in SQL Server:
-      // 102: Incorrect syntax near '...'
-      // 207: Invalid column name '...'
-      // 208: Invalid object name '...'
-      // 245: Conversion failed when converting the varchar value '...' to data type ...
-      // 8114: Error converting data type varchar to ...
-      // 8152: String or binary data would be truncated
-      //
-      // Integrity constraint violations (547: CHECK/FOREIGN KEY conflict, 2601: duplicate key
-      // with unique index, 2627: PRIMARY KEY violation, SQLSTATE class 23) are intentionally NOT
-      // classified as permanent, consistent with the other JDBC source connectors. They are
-      // typically caused by out-of-order delivery (e.g. a child row arriving before its parent
-      // on another shard) and succeed on retry once the dependent row has been written.
-      if (errorCode == 102
-          || errorCode == 207
-          || errorCode == 208
-          || errorCode == 245
-          || errorCode == 8114
-          || errorCode == 8152) {
+      // Integrity constraint violations other than 515 and a 547 CHECK (547 for a FOREIGN KEY or
+      // REFERENCE constraint, 2601: duplicate key with unique index, 2627: PRIMARY KEY violation,
+      // SQLSTATE class 23) are intentionally NOT classified as permanent, consistent with the
+      // other JDBC source connectors. They are typically caused by out-of-order delivery (e.g. a
+      // child row arriving before its parent on another shard) and succeed on retry once the
+      // dependent row has been written.
+      if (PERMANENT_ERROR_CODES.contains(errorCode)) {
+        return Constants.PERMANENT_ERROR_TAG;
+      }
+      if (errorCode == 547 && isCheckConstraintViolation(sqlEx)) {
         return Constants.PERMANENT_ERROR_TAG;
       }
       if (sqlState != null && (sqlState.startsWith("42") || sqlState.startsWith("22"))) {
@@ -227,5 +248,16 @@ public class SQLServerSpToSrcSourceConnector implements ISpToSrcSourceConnector 
       }
     }
     return null;
+  }
+
+  /**
+   * Returns whether a SQL Server error 547 was raised by a CHECK constraint. The same error code is
+   * used for FOREIGN KEY and REFERENCE constraints, which can succeed on retry; the message names
+   * the kind of constraint, e.g. "The INSERT statement conflicted with the CHECK constraint ...".
+   * The match uses the English (us_english) message text; a localized message stays retryable.
+   */
+  private static boolean isCheckConstraintViolation(SQLException sqlEx) {
+    String message = sqlEx.getMessage();
+    return message != null && message.contains("conflicted with the CHECK constraint");
   }
 }
