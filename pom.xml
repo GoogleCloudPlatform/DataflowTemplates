@@ -67,6 +67,7 @@
     <commons-compress.version>1.28.0</commons-compress.version>
     <commons-csv.version>1.14.1</commons-csv.version>
     <commons-io.version>2.22.0</commons-io.version>
+    <commons-lang.version>2.6</commons-lang.version>
     <commons-lang3.version>3.20.0</commons-lang3.version>
     <commons-configuration2.version>2.15.1</commons-configuration2.version>
     <commons-math3.version>3.6.1</commons-math3.version>
@@ -196,6 +197,11 @@
         <groupId>commons-io</groupId>
         <artifactId>commons-io</artifactId>
         <version>${commons-io.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>commons-lang</groupId>
+        <artifactId>commons-lang</artifactId>
+        <version>${commons-lang.version}</version>
       </dependency>
       <dependency>
         <groupId>org.apache.avro</groupId>
