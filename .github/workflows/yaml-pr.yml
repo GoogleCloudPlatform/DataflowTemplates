@@ -41,6 +41,7 @@ on:
       # This will make it easier to verify action changes don't break anything.
       - '.github/actions/setup-env/*'
       - '.github/workflows/yaml-pr.yml'
+      - '.github/workflows/yaml-codegen-requirements-hashes.txt'
   schedule:
     - cron: "10 3/12 * * *"
   workflow_dispatch:
@@ -69,7 +70,7 @@ jobs:
         id: setup-env
         uses: ./.github/actions/setup-env
       - name: Install dependencies
-        run: pip install pyyaml
+        run: pip install --require-hashes --no-deps --only-binary=:all: -r .github/workflows/yaml-codegen-requirements-hashes.txt
       - name: Generate Templates
         run: python yaml/src/main/python/generate_yaml_java_templates.py yaml/src/main/yaml
       - name: Check for Uncommitted Changes
