@@ -293,5 +293,62 @@ class TestMain(unittest.TestCase):
         finally:
             importlib.reload(main)
 
+    def test_gcs_image_embeddings_callable_enforces_size_limit(self):
+        yaml_path = os.path.abspath(
+            os.path.join(
+                os.path.dirname(__file__),
+                '../../main/yaml/GcsCsvToBigQueryImageEmbeddings.yaml',
+            )
+        )
+        with open(yaml_path, 'r', encoding='utf-8') as f:
+            rendered = main._get_cleaned_pipeline(f.read(), {})
+        pipeline = yaml.safe_load(rendered)
+        load_transform = next(
+            t for t in pipeline['pipeline']['transforms']
+            if t['name'] == 'LoadVertexImages'
+        )
+        callable_src = load_transform['config']['fields']['embedding']['callable']
+
+        mock_image_cls = MagicMock(side_effect=lambda image_bytes: image_bytes)
+        mock_vision_models = MagicMock(Image=mock_image_cls)
+        mock_vertexai = MagicMock(vision_models=mock_vision_models)
+        mock_fs = MagicMock()
+        mock_filesystems = MagicMock(FileSystems=mock_fs)
+        namespace = {}
+        with patch.dict(
+            sys.modules,
+            {
+                'vertexai': mock_vertexai,
+                'vertexai.vision_models': mock_vision_models,
+                'apache_beam.io.filesystems': mock_filesystems,
+            },
+        ):
+            exec(callable_src, namespace)
+        embedding_fn = namespace['embedding']
+        row = MagicMock(image_gcs_uri='gs://bucket/photo.jpg')
+        max_bytes = 20 * 1024 * 1024
+
+        # Valid image within limit succeeds and performs a bounded read.
+        valid_file = MagicMock()
+        valid_file.read.return_value = b'jpegdata'
+        mock_fs.open.return_value.__enter__.return_value = valid_file
+        self.assertEqual(embedding_fn(row), b'jpegdata')
+        valid_file.read.assert_called_once_with(max_bytes + 1)
+
+        # Oversized image raises ValueError instead of reading unbounded bytes.
+        oversized_file = MagicMock()
+        oversized_file.read.return_value = b'x' * (max_bytes + 1)
+        mock_fs.open.return_value.__enter__.return_value = oversized_file
+        with self.assertRaisesRegex(ValueError, 'exceeds'):
+            embedding_fn(row)
+        oversized_file.read.assert_called_once_with(max_bytes + 1)
+
+        # Empty image raises ValueError.
+        empty_file = MagicMock()
+        empty_file.read.return_value = b''
+        mock_fs.open.return_value.__enter__.return_value = empty_file
+        with self.assertRaisesRegex(ValueError, 'Empty image'):
+            embedding_fn(row)
+
 if __name__ == '__main__':
     unittest.main()
