@@ -15,6 +15,7 @@
  */
 package com.google.cloud.teleport.v2.templates;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
@@ -28,6 +29,8 @@ import com.google.api.services.datastream.v1.model.MysqlSourceConfig;
 import com.google.api.services.datastream.v1.model.OracleSourceConfig;
 import com.google.api.services.datastream.v1.model.PostgresqlSourceConfig;
 import com.google.api.services.datastream.v1.model.SourceConfig;
+import com.google.auth.oauth2.AccessToken;
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.teleport.v2.options.DataStreamToSpannerOptions;
 import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaOverridesParser;
@@ -36,8 +39,14 @@ import com.google.cloud.teleport.v2.spanner.migrations.schema.SchemaFileOverride
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SchemaStringOverridesParser;
 import com.google.cloud.teleport.v2.spanner.source.SourceConstants;
 import com.google.common.io.Resources;
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.beam.runners.dataflow.options.DataflowPipelineOptions;
 import org.apache.beam.sdk.Pipeline;
+import org.apache.beam.sdk.extensions.gcp.options.GcpOptions;
 import org.apache.beam.sdk.io.gcp.spanner.SpannerConfig;
 import org.apache.beam.sdk.options.PipelineOptionsFactory;
 import org.junit.Rule;
@@ -93,6 +102,62 @@ public class DataStreamToSpannerTest {
     DataStreamToSpannerOptions options =
         PipelineOptionsFactory.fromArgs(args).withValidation().as(DataStreamToSpannerOptions.class);
     String result = DataStreamToSpanner.getSourceType(options);
+  }
+
+  @Test
+  public void testGetSourceTypeUsesConfiguredDataStreamRootUrl() throws Exception {
+    List<String> requestPaths = new CopyOnWriteArrayList<>();
+    // Local stand-in for the Datastream API, served at the configured root URL.
+    HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          requestPaths.add(exchange.getRequestURI().getPath());
+          byte[] body = "{\"sourceConfig\": {\"mysqlSourceConfig\": {}}}".getBytes(UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (OutputStream os = exchange.getResponseBody()) {
+            os.write(body);
+          }
+        });
+    server.start();
+    try {
+      String[] args =
+          new String[] {
+            "--streamName=projects/sample-project/locations/sample-location/streams/sample-stream",
+            "--dataStreamRootUrl=http://localhost:" + server.getAddress().getPort() + "/"
+          };
+      DataStreamToSpannerOptions options =
+          PipelineOptionsFactory.fromArgs(args)
+              .withValidation()
+              .as(DataStreamToSpannerOptions.class);
+      options
+          .as(GcpOptions.class)
+          .setGcpCredential(GoogleCredentials.create(new AccessToken("test-token", null)));
+
+      String result = null;
+      try {
+        result = DataStreamToSpanner.getSourceType(options);
+      } catch (RuntimeException e) {
+        // Fall through so the endpoint assertion below reports where the request went.
+      }
+
+      assertEquals(
+          List.of("/v1/projects/sample-project/locations/sample-location/streams/sample-stream"),
+          requestPaths);
+      assertEquals("mysql", result);
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  public void testDataStreamRootUrlDefault() {
+    // Regression guard: default endpoint is unchanged.
+    DataStreamToSpannerOptions options =
+        PipelineOptionsFactory.fromArgs().as(DataStreamToSpannerOptions.class);
+
+    assertEquals("https://datastream.googleapis.com/", options.getDataStreamRootUrl());
   }
 
   @Test
