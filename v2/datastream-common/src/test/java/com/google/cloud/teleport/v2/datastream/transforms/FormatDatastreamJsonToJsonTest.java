@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.cloud.teleport.v2.coders.FailsafeElementCoder;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import com.google.common.collect.ImmutableMap;
+import java.util.Arrays;
 import java.util.Map;
 import org.apache.beam.sdk.coders.StringUtf8Coder;
 import org.apache.beam.sdk.testing.PAssert;
@@ -71,6 +72,44 @@ public class FormatDatastreamJsonToJsonTest {
           + "\"change_type\":\"INSERT\","
           + "\"primary_keys\":[\"EMPLOYEE_ID\"]},"
           + "\"payload\":{\"EMPLOYEE_ID\":101,\"FIRST_NAME\":\"John\",\"LAST_NAME\":\"Doe\"}}";
+
+  // MySQL sort_keys hold strings; the null element checks that nulls are kept.
+  private static final String EXAMPLE_MYSQL_JSON =
+      "{\"uuid\":\"00c32134-f50e-4460-a6c0-399900010012\","
+          + "\"read_timestamp\":\"2021-12-25 05:42:04.408\","
+          + "\"source_timestamp\":\"2021-12-25T05:42:04.408\","
+          + "\"object\":\"mydb_EMPLOYEES\","
+          + "\"read_method\":\"mysql-cdc-binlog\","
+          + "\"stream_name\":\"projects/123456/locations/us-central1/streams/mysql-stream\","
+          + "\"schema_key\":\"abc123\","
+          + "\"sort_keys\":[1640410924408,\"mysql-bin.000001\",4,null],"
+          + "\"source_metadata\":{"
+          + "\"table\":\"EMPLOYEES\","
+          + "\"database\":\"mydb\","
+          + "\"log_file\":\"mysql-bin.000001\","
+          + "\"log_position\":4,"
+          + "\"is_deleted\":false,"
+          + "\"change_type\":\"INSERT\","
+          + "\"primary_keys\":[\"EMPLOYEE_ID\"]},"
+          + "\"payload\":{\"EMPLOYEE_ID\":102,\"FIRST_NAME\":\"Jane\"}}";
+
+  private static final String JSON_WITHOUT_SORT_KEYS =
+      "{\"uuid\":\"00c32134-f50e-4460-a6c0-399900010013\","
+          + "\"read_timestamp\":\"2021-12-25 05:42:04.408\","
+          + "\"source_timestamp\":\"2021-12-25T05:42:04.408\","
+          + "\"object\":\"dbo_EMPLOYEES\","
+          + "\"read_method\":\"sqlserver-cdc\","
+          + "\"stream_name\":\"projects/123456/locations/us-central1/streams/sqlserver-stream\","
+          + "\"schema_key\":\"abc123\","
+          + "\"source_metadata\":{"
+          + "\"schema\":\"dbo\","
+          + "\"table\":\"EMPLOYEES\","
+          + "\"database\":\"mydb\","
+          + "\"lsn\":\"00000025:00000728:0004\","
+          + "\"is_deleted\":false,"
+          + "\"change_type\":\"INSERT\","
+          + "\"primary_keys\":[\"EMPLOYEE_ID\"]},"
+          + "\"payload\":{\"EMPLOYEE_ID\":103}}";
 
   private static final String EXPECTED_SQLSERVER_RECORD =
       "{\"_metadata_stream\":\"my-stream\","
@@ -307,6 +346,74 @@ public class FormatDatastreamJsonToJsonTest {
 
     PAssert.that(primaryKeys).containsInAnyOrder("[\"id\"]");
     pipeline.run();
+  }
+
+  @Test
+  public void testSortKeys_allSources() {
+    PCollection<String> sortKeys =
+        formatAndExtractSortKeys(
+            /* includeSortKeys= */ true,
+            EXAMPLE_DATASTREAM_JSON,
+            EXAMPLE_SQLSERVER_JSON,
+            EXAMPLE_MYSQL_JSON,
+            JSON_WITHOUT_SORT_KEYS);
+
+    // Every source gets Datastream's sort_keys as a JSON array, strings and nulls kept as is.
+    PAssert.that(sortKeys)
+        .containsInAnyOrder(
+            "array:[1640410924408,1706664,\"\",0]",
+            "array:[1640410924408]",
+            "array:[1640410924408,\"mysql-bin.000001\",4,null]",
+            "null");
+    pipeline.run();
+  }
+
+  @Test
+  public void testSortKeys_offByDefault() {
+    PCollection<String> sortKeys =
+        formatAndExtractSortKeys(
+            /* includeSortKeys= */ false,
+            EXAMPLE_DATASTREAM_JSON,
+            EXAMPLE_SQLSERVER_JSON,
+            EXAMPLE_MYSQL_JSON);
+
+    PAssert.that(sortKeys).containsInAnyOrder("absent", "absent", "absent");
+    pipeline.run();
+  }
+
+  private PCollection<String> formatAndExtractSortKeys(boolean includeSortKeys, String... input) {
+    FailsafeElementCoder<String, String> coder =
+        FailsafeElementCoder.of(StringUtf8Coder.of(), StringUtf8Coder.of());
+    FormatDatastreamJsonToJson format =
+        (FormatDatastreamJsonToJson)
+            FormatDatastreamJsonToJson.create()
+                .withStreamName("my-stream")
+                .withLowercaseSourceColumns(false);
+    if (includeSortKeys) {
+      format.withSortKeys(true);
+    }
+    return pipeline
+        .apply("CreateInput", Create.of(Arrays.asList(input)))
+        .apply("Format", ParDo.of(format))
+        .setCoder(coder)
+        .apply("ExtractSortKeys", ParDo.of(new ExtractSortKeysFn()));
+  }
+
+  static class ExtractSortKeysFn extends DoFn<FailsafeElement<String, String>, String> {
+    @ProcessElement
+    public void processElement(
+        @Element FailsafeElement<String, String> element, OutputReceiver<String> out)
+        throws JsonProcessingException {
+      JsonNode sortKeys =
+          new ObjectMapper().readTree(element.getPayload()).get("_metadata_sort_keys");
+      if (sortKeys == null) {
+        out.output("absent");
+      } else if (sortKeys.isArray()) {
+        out.output("array:" + sortKeys);
+      } else {
+        out.output(sortKeys.toString());
+      }
+    }
   }
 
   // Static nested DoFn class to remove timestamp property

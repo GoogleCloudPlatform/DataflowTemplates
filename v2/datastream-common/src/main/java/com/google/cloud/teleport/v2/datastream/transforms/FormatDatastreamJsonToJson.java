@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.datastream.transforms;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import java.io.IOException;
@@ -116,6 +117,10 @@ public final class FormatDatastreamJsonToJson
       outputObject.put("_metadata_tx_id", getSourceMetadata(record, "tx_id"));
     }
 
+    if (includeSortKeys) {
+      outputObject.set("_metadata_sort_keys", getSortKeys(record));
+    }
+
     JsonNode payload = record.get("payload");
     if (payload != null) {
       Iterator<String> dataKeys = payload.fieldNames();
@@ -201,6 +206,15 @@ public final class FormatDatastreamJsonToJson
     }
     String timestamp = record.get("source_timestamp").textValue();
     return convertTimestampStringToSeconds(timestamp);
+  }
+
+  /** Returns a copy of Datastream's sort_keys array, or a JSON null if it has none. */
+  private JsonNode getSortKeys(JsonNode record) {
+    JsonNode sortKeys = record.get("sort_keys");
+    if (sortKeys == null || !sortKeys.isArray()) {
+      return NullNode.getInstance();
+    }
+    return sortKeys.deepCopy();
   }
 
   private String getSecondsFromMongoSortKeys(JsonNode record) {
