@@ -1160,6 +1160,61 @@ public class InformationSchemaScannerIT extends SpannerTemplateITBase {
         });
   }
 
+  private SharedTestCase arrayPartitionedSearchIndexes() {
+    List<String> statements =
+        Arrays.asList(
+            "CREATE TABLE `t_arrayPartitionedSearchIndexes_Albums` ("
+                + "  `AlbumId`                               STRING(MAX) NOT NULL,"
+                + "  `AlbumTitle`                            STRING(MAX),"
+                + "  `AlbumTitle_Tokens`                     TOKENLIST AS (TOKENIZE_FULLTEXT(`AlbumTitle`)) HIDDEN,"
+                + "  `Tracks`                                ARRAY<STRING(MAX)>,"
+                + " ) PRIMARY KEY (`AlbumId` ASC)",
+            " CREATE SEARCH INDEX `i_arrayPartitionedSearchIndexes_AlbumsByTracks`"
+                + " ON `t_arrayPartitionedSearchIndexes_Albums`(`AlbumTitle_Tokens`)"
+                + " UNNEST(`Tracks`) AS `Track`"
+                + " STORING (`AlbumTitle`)"
+                + " PARTITION BY `Track`");
+
+    return new SharedTestCase(
+        statements,
+        ddl -> {
+          Table table = ddl.table("t_arrayPartitionedSearchIndexes_Albums");
+          assertThat(table, notNullValue());
+          assertThat(table.indexes(), hasSize(1));
+          assertThat(
+              table.indexes().get(0),
+              equalTo(
+                  "CREATE SEARCH INDEX `i_arrayPartitionedSearchIndexes_AlbumsByTracks` ON `t_arrayPartitionedSearchIndexes_Albums`(`AlbumTitle_Tokens` ) UNNEST(`Tracks`) AS `Track` STORING (`AlbumTitle`) PARTITION BY `Track`"));
+        });
+  }
+
+  private SharedTestCase pgArrayPartitionedSearchIndexes() {
+    List<String> statements =
+        Arrays.asList(
+            "CREATE TABLE \"t_pgArrayPartitionedSearchIndexes_Albums\" ("
+                + "  \"albumid\"                             character varying NOT NULL,"
+                + "  \"albumtitle\"                          character varying,"
+                + "  \"albumtitle_tokens\"                   spanner.tokenlist GENERATED ALWAYS AS (spanner.tokenize_fulltext(albumtitle)) STORED HIDDEN,"
+                + "  \"tracks\"                              character varying[],"
+                + "   PRIMARY KEY (\"albumid\")"
+                + " )",
+            " CREATE SEARCH INDEX \"i_pgArrayPartitionedSearchIndexes_AlbumsByTracks\""
+                + " ON \"t_pgArrayPartitionedSearchIndexes_Albums\"(\"albumtitle_tokens\")"
+                + " UNNEST (\"tracks\") AS \"track\""
+                + " INCLUDE (\"albumtitle\")"
+                + " PARTITION BY \"track\"");
+
+    return new SharedTestCase(
+        statements,
+        ddl -> {
+          Table table = ddl.table("t_pgArrayPartitionedSearchIndexes_Albums");
+          assertThat(
+              table.indexes(),
+              hasItems(
+                  "CREATE SEARCH INDEX \"i_pgArrayPartitionedSearchIndexes_AlbumsByTracks\" ON \"t_pgArrayPartitionedSearchIndexes_Albums\"(\"albumtitle_tokens\" ) UNNEST(\"tracks\") AS \"track\" INCLUDE (\"albumtitle\") PARTITION BY \"track\""));
+        });
+  }
+
   private SharedTestCase vectorIndexes() {
     List<String> statements =
         Arrays.asList(
@@ -2163,6 +2218,7 @@ public class InformationSchemaScannerIT extends SpannerTemplateITBase {
             reserved(),
             indexes(),
             searchIndexes(),
+            arrayPartitionedSearchIndexes(),
             vectorIndexes(),
             foreignKeys(),
             checkConstraints(),
@@ -2204,6 +2260,7 @@ public class InformationSchemaScannerIT extends SpannerTemplateITBase {
             pgInterleavedIn(),
             pgReserved(),
             pgSearchIndexes(),
+            pgArrayPartitionedSearchIndexes(),
             pgVectorIndexes(),
             pgIndexes(),
             pgForeignKeys(),

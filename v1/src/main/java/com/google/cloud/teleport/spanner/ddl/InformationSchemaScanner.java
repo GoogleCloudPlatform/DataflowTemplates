@@ -476,7 +476,8 @@ public class InformationSchemaScanner {
   }
 
   private void listIndexes(Map<String, NavigableMap<String, Index.Builder>> indexes) {
-    Statement statement = listIndexesSQL();
+    boolean searchUnnestSupported = isSearchUnnestSupported();
+    Statement statement = listIndexesSQL(searchUnnestSupported);
 
     ResultSet resultSet = context.executeQuery(statement);
     while (resultSet.next()) {
@@ -512,6 +513,11 @@ public class InformationSchemaScanner {
               ? ImmutableList.<String>builder().addAll(resultSet.getStringList(9)).build()
               : null;
 
+      ImmutableList<String> searchUnnest =
+          searchUnnestSupported && !resultSet.isNull(10)
+              ? ImmutableList.copyOf(resultSet.getStringList(10))
+              : null;
+
       Map<String, Index.Builder> tableIndexes =
           indexes.computeIfAbsent(tableName, k -> Maps.newTreeMap());
 
@@ -526,17 +532,59 @@ public class InformationSchemaScanner {
               .type(type)
               .partitionBy(searchPartitionBy)
               .orderBy(searchOrderBy)
+              .unnest(searchUnnest)
               .filter(filter));
+    }
+  }
+
+  /**
+   * Returns whether INFORMATION_SCHEMA.INDEXES has the SEARCH_UNNEST column, which describes the
+   * UNNEST clauses of search indexes partitioned by repeated values. Older databases and the
+   * emulator don't have it.
+   */
+  private boolean isSearchUnnestSupported() {
+    Statement statement;
+    switch (dialect) {
+      case GOOGLE_STANDARD_SQL:
+        statement =
+            Statement.of(
+                "SELECT COUNT(1) FROM INFORMATION_SCHEMA.COLUMNS c WHERE c.TABLE_CATALOG = '' AND"
+                    + " c.TABLE_SCHEMA = 'INFORMATION_SCHEMA' AND c.TABLE_NAME = 'INDEXES' AND"
+                    + " c.COLUMN_NAME = 'SEARCH_UNNEST'");
+        break;
+      case POSTGRESQL:
+        statement =
+            Statement.of(
+                "SELECT COUNT(1) FROM INFORMATION_SCHEMA.COLUMNS c WHERE"
+                    + " c.TABLE_SCHEMA = 'information_schema' AND c.TABLE_NAME = 'indexes' AND"
+                    + " c.COLUMN_NAME = 'search_unnest'");
+        break;
+      default:
+        throw new IllegalArgumentException("Unrecognized dialect: " + dialect);
+    }
+    try (ResultSet resultSet = context.executeQuery(statement)) {
+      boolean supported = resultSet.next() && resultSet.getLong(0) > 0;
+      if (!supported) {
+        LOG.info("INFORMATION_SCHEMA.INDEXES.SEARCH_UNNEST is not present");
+      }
+      return supported;
     }
   }
 
   @VisibleForTesting
   Statement listIndexesSQL() {
+    return listIndexesSQL(false);
+  }
+
+  @VisibleForTesting
+  Statement listIndexesSQL(boolean includeSearchUnnest) {
+    String searchUnnestColumn = includeSearchUnnest ? ", t.search_unnest" : "";
     switch (dialect) {
       case GOOGLE_STANDARD_SQL:
         return Statement.of(
             "SELECT t.table_schema, t.table_name, t.index_name, t.parent_table_name, t.is_unique,"
                 + " t.is_null_filtered, t.filter, t.index_type, t.search_partition_by, t.search_order_by"
+                + searchUnnestColumn
                 + " FROM information_schema.indexes AS t"
                 + " WHERE t.table_schema NOT IN"
                 + " ('INFORMATION_SCHEMA', 'SPANNER_SYS') AND"
@@ -546,6 +594,7 @@ public class InformationSchemaScanner {
         return Statement.of(
             "SELECT t.table_schema, t.table_name, t.index_name, t.parent_table_name, t.is_unique,"
                 + " t.is_null_filtered, t.filter, t.index_type, t.search_partition_by, t.search_order_by"
+                + searchUnnestColumn
                 + " FROM information_schema.indexes AS t "
                 + " WHERE t.table_schema NOT IN "
                 + " ('information_schema', 'spanner_sys', 'pg_catalog')"
