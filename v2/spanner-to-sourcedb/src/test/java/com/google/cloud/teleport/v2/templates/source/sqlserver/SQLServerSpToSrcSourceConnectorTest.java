@@ -41,6 +41,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLDataException;
 import java.sql.SQLException;
@@ -291,6 +292,9 @@ public class SQLServerSpToSrcSourceConnectorTest {
     when(mockConn.getMetaData()).thenReturn(mockMeta);
     when(mockMeta.getTables(any(), any(), any(), any())).thenReturn(mockTablesRs);
     when(mockTablesRs.next()).thenReturn(false);
+    PreparedStatement mockCollationsStmt = mock(PreparedStatement.class);
+    when(mockConn.prepareStatement(any())).thenReturn(mockCollationsStmt);
+    when(mockCollationsStmt.executeQuery()).thenReturn(mock(ResultSet.class));
     when(mockShard.getDbName()).thenReturn("testdb");
 
     SourceSchema schema = spyConnector.getInformationSchema(List.of(mockShard));

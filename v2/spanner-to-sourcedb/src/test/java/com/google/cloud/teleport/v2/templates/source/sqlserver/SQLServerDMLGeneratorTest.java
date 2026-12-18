@@ -571,8 +571,15 @@ public final class SQLServerDMLGeneratorTest {
           SQLServerDMLGenerator.getMappedColumnBinding(
               table.column("s"), sourceColumn("s", type), values, "+00:00"));
     }
-    for (String type :
-        List.of("varchar", "char", "text", "sysname", "xml", "date", "time", "uniqueidentifier")) {
+    // Non-ASCII text for character columns of unknown collation is sent as Unicode (see
+    // testGetStringBinding), sysname is nvarchar.
+    for (String type : List.of("varchar", "char", "text", "sysname")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofNString("Zürich 名前")),
+          SQLServerDMLGenerator.getMappedColumnBinding(
+              table.column("s"), sourceColumn("s", type), values, "+00:00"));
+    }
+    for (String type : List.of("xml", "date", "time", "uniqueidentifier")) {
       assertEquals(
           binding(PreparedStatementValue.ofString("Zürich 名前")),
           SQLServerDMLGenerator.getMappedColumnBinding(
@@ -1234,5 +1241,282 @@ public final class SQLServerDMLGeneratorTest {
     List<Object> params = new ArrayList<>(response.getPreparedStatementParameters());
     assertTrue(params.stream().allMatch(p -> p instanceof PreparedStatementValue));
     assertEquals(VARCHAR_NULL, params.get(2));
+  }
+
+  /** A SQL Server character column with its collation and code page, as the schema scan reads. */
+  private static SourceColumn collatedColumn(
+      String name, String type, String collation, Integer codePage) {
+    return SourceColumn.builder(SourceDatabaseType.SQLSERVER)
+        .name(name)
+        .type(type)
+        .collation(collation)
+        .codePage(codePage)
+        .build();
+  }
+
+  /**
+   * Table {@code items}: {@code id} BIGINT primary key and VARCHAR columns with a Latin1, a
+   * Japanese and a UTF-8 collation, plus an NVARCHAR column.
+   */
+  private static DMLGeneratorResponse generateItems(
+      String modType, JSONObject newValuesJson, Map<String, Object> customResponse) {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("items")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("name_latin")
+            .string()
+            .max()
+            .endColumn()
+            .column("name_jp")
+            .string()
+            .max()
+            .endColumn()
+            .column("name_utf8")
+            .string()
+            .max()
+            .endColumn()
+            .column("name_n")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    SourceTable sourceTable =
+        SourceTable.builder(SourceDatabaseType.SQLSERVER)
+            .name("items")
+            .columns(
+                ImmutableList.of(
+                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
+                        .name("id")
+                        .type("bigint")
+                        .isPrimaryKey(true)
+                        .build(),
+                    collatedColumn("name_latin", "varchar", "SQL_Latin1_General_CP1_CI_AS", 1252),
+                    collatedColumn("name_jp", "varchar", "Japanese_CI_AS", 932),
+                    collatedColumn(
+                        "name_utf8", "varchar", "Latin1_General_100_CI_AS_SC_UTF8", 65001),
+                    collatedColumn("name_n", "nvarchar", "SQL_Latin1_General_CP1_CI_AS", 1252)))
+            .primaryKeyColumns(ImmutableList.of("id"))
+            .build();
+    SourceSchema sourceSchema =
+        SourceSchema.builder(SourceDatabaseType.SQLSERVER)
+            .databaseName("test")
+            .tables(ImmutableMap.of("items", sourceTable))
+            .build();
+    return new SQLServerDMLGenerator()
+        .getDMLStatement(
+            new DMLGeneratorRequest.Builder(
+                    modType, "items", newValuesJson, new JSONObject("{\"id\":\"2\"}"), "+00:00")
+                .setSchemaMapper(new IdentityMapper(ddl))
+                .setDdl(ddl)
+                .setSourceSchema(sourceSchema)
+                .setCustomTransformationResponse(customResponse)
+                .build());
+  }
+
+  @Test
+  public void testNonAsciiTextIsConvertedWithTheCollationOfTheColumn() {
+    DMLGeneratorResponse response =
+        generateItems(
+            "INSERT",
+            new JSONObject()
+                .put("name_latin", "café €")
+                .put("name_jp", "日本語")
+                .put("name_utf8", "日本語 ā")
+                .put("name_n", "日本語"),
+            null);
+
+    // Sent as Unicode and converted to varchar with the collation of the column (the driver would
+    // convert it to the code page of the database), so the text is stored exactly.
+    assertTrue(
+        response.getDmlStatement(),
+        response
+            .getDmlStatement()
+            .contains(
+                "USING (SELECT ? AS [id],"
+                    + " CAST(? COLLATE SQL_Latin1_General_CP1_CI_AS AS VARCHAR(MAX)) AS"
+                    + " [name_latin], CAST(? COLLATE Japanese_CI_AS AS VARCHAR(MAX)) AS [name_jp],"
+                    + " CAST(? COLLATE Latin1_General_100_CI_AS_SC_UTF8 AS VARCHAR(MAX)) AS"
+                    + " [name_utf8], ? AS [name_n]) AS source"));
+    assertEquals(
+        List.of(
+            PreparedStatementValue.ofLong(2L),
+            PreparedStatementValue.ofNString("café €"),
+            PreparedStatementValue.ofNString("日本語"),
+            PreparedStatementValue.ofNString("日本語 ā"),
+            PreparedStatementValue.ofNString("日本語")),
+        response.getPreparedStatementParameters());
+  }
+
+  @Test
+  public void testAsciiTextIsStillBoundAsVarchar() {
+    DMLGeneratorResponse response =
+        generateItems(
+            "INSERT",
+            new JSONObject()
+                .put("name_latin", "plain")
+                .put("name_jp", "plain")
+                .put("name_utf8", "plain")
+                .put("name_n", "plain"),
+            null);
+
+    assertTrue(
+        response.getDmlStatement(),
+        response
+            .getDmlStatement()
+            .contains(
+                "USING (SELECT ? AS [id], ? AS [name_latin], ? AS [name_jp], ? AS [name_utf8], ?"
+                    + " AS [name_n]) AS source"));
+    assertEquals(
+        List.of(
+            PreparedStatementValue.ofLong(2L),
+            PreparedStatementValue.ofString("plain"),
+            PreparedStatementValue.ofString("plain"),
+            PreparedStatementValue.ofString("plain"),
+            PreparedStatementValue.ofNString("plain")),
+        response.getPreparedStatementParameters());
+  }
+
+  @Test
+  public void testTextTheCodePageOfTheColumnCannotStoreIsRejected() {
+    // SQL Server would silently store '???' (or 'a' for 'ā', 'cafe' for 'café').
+    Map<String, String> lossy =
+        Map.of(
+            "name_latin", "日本語",
+            "name_jp", "café");
+    for (Map.Entry<String, String> entry : lossy.entrySet()) {
+      InvalidDMLGenerationException e =
+          assertThrows(
+              InvalidDMLGenerationException.class,
+              () ->
+                  generateItems(
+                      "INSERT", new JSONObject().put(entry.getKey(), entry.getValue()), null));
+      assertTrue(e.getMessage(), e.getMessage().contains("column " + entry.getKey()));
+      assertTrue(e.getMessage(), e.getMessage().contains(entry.getValue()));
+    }
+    InvalidDMLGenerationException e =
+        assertThrows(
+            InvalidDMLGenerationException.class,
+            () -> generateItems("UPDATE", new JSONObject().put("name_latin", "ā"), null));
+    assertEquals(
+        "Cannot write 'ā' to column name_latin: its collation SQL_Latin1_General_CP1_CI_AS (code"
+            + " page 1252) cannot store all of its characters, SQL Server would silently replace"
+            + " them (e.g. with '?').",
+        e.getMessage());
+
+    // Custom transformation values too.
+    Map<String, Object> customResponse = new HashMap<>();
+    customResponse.put("name_latin", "日本語");
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () -> generateItems("INSERT", new JSONObject().put("name_latin", "x"), customResponse));
+  }
+
+  @Test
+  public void testGetStringBinding() {
+    SourceColumn latin = collatedColumn("c", "varchar", "SQL_Latin1_General_CP1_CI_AS", 1252);
+    for (String type : List.of("varchar", "char", "text")) {
+      assertEquals(
+          type,
+          ColumnBinding.of(
+              "CAST(? COLLATE SQL_Latin1_General_CP1_CI_AS AS VARCHAR(MAX))",
+              ImmutableList.of(PreparedStatementValue.ofNString("café"))),
+          SQLServerDMLGenerator.getStringBinding(latin, type, "café"));
+      assertThrows(
+          type,
+          InvalidDMLGenerationException.class,
+          () -> SQLServerDMLGenerator.getStringBinding(latin, type, "日本語"));
+    }
+    // Supplementary characters fit a UTF-8 collation.
+    assertEquals(
+        ColumnBinding.of(
+            "CAST(? COLLATE Latin1_General_100_CI_AS_SC_UTF8 AS VARCHAR(MAX))",
+            ImmutableList.of(PreparedStatementValue.ofNString("😀"))),
+        SQLServerDMLGenerator.getStringBinding(
+            collatedColumn("c", "varchar", "Latin1_General_100_CI_AS_SC_UTF8", 65001),
+            "varchar",
+            "😀"));
+    // Without a known collation, SQL Server converts the Unicode value with the column collation.
+    assertEquals(
+        binding(PreparedStatementValue.ofNString("日本語")),
+        SQLServerDMLGenerator.getStringBinding(sourceColumn("c", "varchar"), "varchar", "日本語"));
+    assertEquals(
+        binding(PreparedStatementValue.ofNString("日本語")),
+        SQLServerDMLGenerator.getStringBinding(
+            collatedColumn("c", "varchar", "x]; DROP TABLE t; --", 932), "varchar", "日本語"));
+    // sysname is nvarchar.
+    assertEquals(
+        binding(PreparedStatementValue.ofNString("日本語")),
+        SQLServerDMLGenerator.getStringBinding(
+            collatedColumn("c", "sysname", "SQL_Latin1_General_CP1_CI_AS", 1252),
+            "sysname",
+            "日本語"));
+    // ASCII text and other types are bound as before.
+    assertEquals(
+        binding(PreparedStatementValue.ofString("plain")),
+        SQLServerDMLGenerator.getStringBinding(latin, "varchar", "plain"));
+    assertEquals(
+        binding(PreparedStatementValue.ofString("2024-01-01é")),
+        SQLServerDMLGenerator.getStringBinding(sourceColumn("c", "date"), "date", "2024-01-01é"));
+  }
+
+  @Test
+  public void testDeleteWithNonAsciiKeyKeepsVarcharKey() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("codes")
+            .column("code")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("code")
+            .end()
+            .endTable()
+            .build();
+    SourceSchema sourceSchema =
+        SourceSchema.builder(SourceDatabaseType.SQLSERVER)
+            .databaseName("test")
+            .tables(
+                ImmutableMap.of(
+                    "codes",
+                    SourceTable.builder(SourceDatabaseType.SQLSERVER)
+                        .name("codes")
+                        .columns(
+                            ImmutableList.of(
+                                collatedColumn("code", "varchar", "Japanese_CI_AS", 932).toBuilder()
+                                    .isPrimaryKey(true)
+                                    .build()))
+                        .primaryKeyColumns(ImmutableList.of("code"))
+                        .build()))
+            .build();
+
+    DMLGeneratorResponse response =
+        new SQLServerDMLGenerator()
+            .getDMLStatement(
+                new DMLGeneratorRequest.Builder(
+                        "DELETE",
+                        "codes",
+                        new JSONObject("{}"),
+                        new JSONObject().put("code", "日本語"),
+                        "+00:00")
+                    .setSchemaMapper(new IdentityMapper(ddl))
+                    .setDdl(ddl)
+                    .setSourceSchema(sourceSchema)
+                    .build());
+
+    // A varchar value (with the collation of the column) keeps the index seek on the key.
+    assertEquals(
+        "DELETE FROM [codes] WHERE [code] = CAST(? COLLATE Japanese_CI_AS AS VARCHAR(MAX))",
+        response.getDmlStatement());
+    assertEquals(
+        List.of(PreparedStatementValue.ofNString("日本語")),
+        response.getPreparedStatementParameters());
   }
 }
