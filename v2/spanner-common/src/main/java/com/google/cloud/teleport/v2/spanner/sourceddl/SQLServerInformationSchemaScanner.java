@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -27,8 +28,23 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.annotation.Nullable;
 
 public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
+  /**
+   * Collation and code page of the character columns of the tables of a schema (the default schema
+   * of the connection when the schema is {@code NULL}).
+   */
+  private static final String COLLATIONS_QUERY =
+      "SELECT t.name, c.name, c.collation_name,"
+          + " CAST(COLLATIONPROPERTY(c.collation_name, 'CodePage') AS INT)"
+          + " FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id"
+          + " WHERE t.schema_id = SCHEMA_ID(COALESCE(?, SCHEMA_NAME()))"
+          + " AND c.collation_name IS NOT NULL";
+
+  /** Collation of a character column and its code page. */
+  private record ColumnCollation(String collation, @Nullable Integer codePage) {}
+
   private final Connection connection;
   private final String databaseName;
 
@@ -45,11 +61,14 @@ public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
     try {
       DatabaseMetaData metaData = connection.getMetaData();
       String schemaPattern = connection.getSchema();
+      Map<String, Map<String, ColumnCollation>> collations = scanCollations(schemaPattern);
 
       try (ResultSet rs = metaData.getTables(null, schemaPattern, "%", new String[] {"TABLE"})) {
         while (rs.next()) {
           String tableName = rs.getString("TABLE_NAME");
-          SourceTable table = scanTable(metaData, schemaPattern, tableName);
+          SourceTable table =
+              scanTable(
+                  metaData, schemaPattern, tableName, collations.getOrDefault(tableName, Map.of()));
           tablesMap.put(tableName, table);
         }
       }
@@ -59,7 +78,36 @@ public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
     return builder.tables(ImmutableMap.copyOf(tablesMap)).build();
   }
 
-  private SourceTable scanTable(DatabaseMetaData metaData, String schemaPattern, String tableName)
+  /**
+   * Returns the collation and code page of the character columns of the tables of {@code
+   * schemaName}, by table and column name.
+   */
+  private Map<String, Map<String, ColumnCollation>> scanCollations(String schemaName)
+      throws SQLException {
+    Map<String, Map<String, ColumnCollation>> collations = new HashMap<>();
+    try (PreparedStatement statement = connection.prepareStatement(COLLATIONS_QUERY)) {
+      statement.setString(1, schemaName);
+      try (ResultSet rs = statement.executeQuery()) {
+        while (rs.next()) {
+          String tableName = rs.getString(1);
+          String columnName = rs.getString(2);
+          String collation = rs.getString(3);
+          int codePage = rs.getInt(4);
+          Integer nullableCodePage = rs.wasNull() ? null : codePage;
+          collations
+              .computeIfAbsent(tableName, k -> new HashMap<>())
+              .put(columnName, new ColumnCollation(collation, nullableCodePage));
+        }
+      }
+    }
+    return collations;
+  }
+
+  private SourceTable scanTable(
+      DatabaseMetaData metaData,
+      String schemaPattern,
+      String tableName,
+      Map<String, ColumnCollation> collations)
       throws SQLException {
     SourceTable.Builder tableBuilder =
         SourceTable.builder(SourceDatabaseType.SQLSERVER).name(tableName).schema(schemaPattern);
@@ -97,6 +145,10 @@ public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
 
         boolean isGenerated = "YES".equalsIgnoreCase(colsRs.getString("IS_GENERATEDCOLUMN"));
         colBuilder.isGenerated(isGenerated);
+        ColumnCollation collation = collations.get(columnName);
+        if (collation != null) {
+          colBuilder.collation(collation.collation()).codePage(collation.codePage());
+        }
         columnsBuilder.add(colBuilder.build());
       }
     }
