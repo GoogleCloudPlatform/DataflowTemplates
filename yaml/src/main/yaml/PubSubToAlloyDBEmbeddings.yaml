@@ -156,7 +156,7 @@ pipeline:
       input: GenerateEmbeddings
       config:
         url: "{{ jdbcUrl }}"
-        query: "{{ query | default('INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)') }}"
+        query: {{ query | default('INSERT INTO streaming_embeddings (message_id, text_content, embedding) VALUES (?, ?, ?::vector)') | tojson }}
         {% if username %}
         username: "{{ username }}"
         {% endif %}
