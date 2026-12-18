@@ -44,6 +44,55 @@ options:
         required: false
         type: text
 
+  - name: "alloydb_connection_options"
+    parameters:
+      - order: 1
+        name: "jdbcUrl"
+        description: "AlloyDB JDBC connection URL."
+        help: >
+          The PostgreSQL JDBC connection URL for the target AlloyDB instance
+          (reachable over VPC Private IP or via the AlloyDB Auth Proxy
+          SocketFactory).
+        example: "jdbc:postgresql://your-alloydb-host:5432/your-db"
+        required: true
+        type: text
+      - order: 2
+        name: "username"
+        description: "AlloyDB username."
+        help: "The database username for authenticating to AlloyDB."
+        example: "postgres"
+        required: false
+        type: text
+      - order: 3
+        name: "password"
+        description: "AlloyDB password or Secret Manager JSON spec."
+        help: >
+          Plain database password when secretManager is unset, or a Secret
+          Manager JSON specification such as
+          {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when
+          secretManager is set.
+        example: '{"name": "my-db-secret", "project": "my-project"}'
+        required: false
+        type: password
+      - order: 4
+        name: "secretManager"
+        description: "Secret manager for fetching the AlloyDB password."
+        help: >
+          Secret manager used to resolve the password secret specification.
+          Available options: GoogleCloudSecretManager,
+          GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is
+          used and password is treated as a plain password.
+        example: "GoogleCloudSecretManager"
+        required: false
+        type: text
+      - order: 5
+        name: "connectionProperties"
+        description: "JDBC connection properties."
+        help: "A semicolon-separated list of key-value pairs for the JDBC connection."
+        example: "connectTimeout=30"
+        required: false
+        type: text
+
   - name: "alloydb_write_options"
     parameters:
       - order: 1

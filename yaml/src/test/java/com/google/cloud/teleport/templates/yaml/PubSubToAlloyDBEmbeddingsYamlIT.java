@@ -37,7 +37,6 @@ import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.TemplateTestBase;
 import org.apache.beam.it.gcp.pubsub.PubsubResourceManager;
 import org.apache.beam.it.gcp.secretmanager.SecretManagerResourceManager;
-import org.apache.beam.it.jdbc.AbstractJDBCResourceManager;
 import org.apache.beam.it.jdbc.conditions.JDBCRowsCheck;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.json.JSONObject;
@@ -47,8 +46,6 @@ import org.junit.Test;
 import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /** Integration test for {@link PubSubToAlloyDBEmbeddingsYaml}. */
 @Category({TemplateIntegrationTest.class, SkipDirectRunnerTest.class})
@@ -162,55 +159,5 @@ public final class PubSubToAlloyDBEmbeddingsYamlIT extends TemplateTestBase {
     assertTrue("Expected at least one flattened Pub/Sub error row", errorRows.size() >= 1);
     assertNotNull(errorRows.get(0).get("raw_payload"));
     assertNotNull(errorRows.get(0).get("error_message"));
-  }
-
-  /** PostgreSQL test container manager backed by {@code pgvector/pgvector}. */
-  private static final class PgVectorResourceManager
-      extends AbstractJDBCResourceManager<PostgreSQLContainer<?>> {
-
-    private static final String DEFAULT_IMAGE_NAME = "pgvector/pgvector";
-    private static final String DEFAULT_IMAGE_TAG = "pg16";
-
-    private PgVectorResourceManager(PostgreSQLContainer<?> container, Builder builder) {
-      super(container, builder);
-    }
-
-    static Builder builder(String testId) {
-      return new Builder(testId);
-    }
-
-    @Override
-    protected int getJDBCPort() {
-      return PostgreSQLContainer.POSTGRESQL_PORT;
-    }
-
-    @Override
-    public String getJDBCPrefix() {
-      return "postgresql";
-    }
-
-    @Override
-    public synchronized String getDockerImageName() {
-      return "postgresql";
-    }
-
-    private static final class Builder
-        extends AbstractJDBCResourceManager.Builder<PostgreSQLContainer<?>> {
-
-      private Builder(String testId) {
-        super(testId, DEFAULT_IMAGE_NAME, DEFAULT_IMAGE_TAG);
-      }
-
-      @Override
-      public PgVectorResourceManager build() {
-        PostgreSQLContainer<?> container =
-            new PostgreSQLContainer<>(
-                DockerImageName.parse(containerImageName)
-                    .withTag(containerImageTag)
-                    .asCompatibleSubstituteFor("postgres"));
-        container.setCommand("postgres", "-c", "fsync=off", "-c", "max_connections=1000");
-        return new PgVectorResourceManager(container, this);
-      }
-    }
   }
 }
