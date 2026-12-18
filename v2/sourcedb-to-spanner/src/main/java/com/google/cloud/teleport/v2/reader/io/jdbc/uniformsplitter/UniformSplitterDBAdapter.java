@@ -15,6 +15,9 @@
  */
 package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter;
 
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk.PhysicalChunkBoundaryQuery;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk.PhysicalChunkTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk.PhysicalChunkTarget;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryExtractorFactory;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationOrderRow;
@@ -104,6 +107,49 @@ public interface UniformSplitterDBAdapter extends Serializable {
       list.add(CollationOrderRow.fromRS(rs));
     }
     return list;
+  }
+
+  /**
+   * Default chunk sizes (target, minimum, and maximum chunk size) for this source dialect.
+   *
+   * <p>Chunk sizes depend on the source database (throughput, read size, and long-query limits),
+   * whereas the chunk cap ({@link PhysicalChunkTarget#DEFAULT_MAX_CHUNKS}) and {@code
+   * numPartitions} belong to the pipeline and are applied on top via {@link
+   * PhysicalChunkTarget#withPipelineLimits(Long)}. Dialect adapters override this only if their
+   * default chunk sizes differ from the shared defaults.
+   *
+   * @return default chunk sizing for this dialect.
+   */
+  default PhysicalChunkTarget getPhysicalChunkDefaults() {
+    return PhysicalChunkTarget.withNumPartitions(null);
+  }
+
+  /**
+   * Queries to plan the physical chunks of a table that {@code
+   * DialectAdapter#discoverPhysicalChunkTables} reported as eligible. The shared reader code runs
+   * them; see {@link PhysicalChunkBoundaryQuery} for the contract.
+   *
+   * @param table what discovery found about the table.
+   * @param target chunk sizing rules. The query must size chunks as in {@link
+   *     PhysicalChunkTarget#chunkBytes(long)}.
+   * @return queries to plan the table's chunks.
+   */
+  default PhysicalChunkBoundaryQuery getPhysicalChunkBoundaryQuery(
+      PhysicalChunkTable table, PhysicalChunkTarget target) {
+    throw new UnsupportedOperationException("Physical chunks are not supported by this dialect");
+  }
+
+  /**
+   * Query reading one physical chunk. Bind parameters are the chunk's start (inclusive) if {@code
+   * hasStart}, followed by its end (exclusive) if {@code hasEnd}, both as strings.
+   *
+   * @param tableName delimited table name.
+   * @param hasStart whether the chunk has a start.
+   * @param hasEnd whether the chunk has an end.
+   * @return read query.
+   */
+  default String getPhysicalChunkReadQuery(String tableName, boolean hasStart, boolean hasEnd) {
+    throw new UnsupportedOperationException("Physical chunks are not supported by this dialect");
   }
 
   default LocalTime extractBoundaryLocalTime(ResultSet rs, int index) throws SQLException {

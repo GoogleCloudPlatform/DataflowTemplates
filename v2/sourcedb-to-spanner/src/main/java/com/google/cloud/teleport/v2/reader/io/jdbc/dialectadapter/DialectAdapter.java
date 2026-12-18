@@ -21,6 +21,7 @@ import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMappingsProvider;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk.PhysicalChunkTable;
 import com.google.cloud.teleport.v2.reader.io.schema.RetriableSchemaDiscovery;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceSchemaReference;
@@ -124,6 +125,29 @@ public interface DialectAdapter extends RetriableSchemaDiscovery, UniformSplitte
       JdbcSchemaReference sourceSchemaReference,
       ImmutableList<String> tables)
       throws SchemaDiscoveryException, RetriableSchemaDiscoveryException;
+
+  /**
+   * Discover which of the given tables can be read by physical chunks (row address ranges) instead
+   * of primary key ranges. Tables not returned keep primary key ranges. The default returns no
+   * tables, so dialects that don't support physical chunks behave as before.
+   *
+   * <p>Implementations should return only tables whose layout can be read, and should throw a
+   * {@link SchemaDiscoveryException} naming the missing grant if the layout exists but the reader
+   * can't read it. A {@link RetriableSchemaDiscoveryException} is retried; if retries run out, all
+   * tables keep primary key ranges.
+   *
+   * @param dataSource Provider for JDBC connection.
+   * @param sourceSchemaReference Source database name and (optionally namespace)
+   * @param tables Tables to migrate.
+   * @return eligible tables, keyed by table name as given in {@code tables}.
+   */
+  default ImmutableMap<String, PhysicalChunkTable> discoverPhysicalChunkTables(
+      javax.sql.DataSource dataSource,
+      JdbcSchemaReference sourceSchemaReference,
+      ImmutableList<String> tables)
+      throws SchemaDiscoveryException, RetriableSchemaDiscoveryException {
+    return ImmutableMap.of();
+  }
 
   default long estimateRowSize(
       SourceTableSchema sourceTableSchema, JdbcValueMappingsProvider jdbcValueMappingsProvider) {
