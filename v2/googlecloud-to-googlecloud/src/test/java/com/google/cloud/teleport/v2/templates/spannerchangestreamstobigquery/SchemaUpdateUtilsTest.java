@@ -132,6 +132,65 @@ public final class SchemaUpdateUtilsTest {
   }
 
   @Test
+  public void testDetectDiffColumnInModWithNullNewValues() {
+    ObjectNode pkColJsonNode = new ObjectNode(JsonNodeFactory.instance);
+    pkColJsonNode.put("SingerId", 1);
+    List<ModColumnType> rowTypes = new ArrayList<>();
+    rowTypes.add(new ModColumnType("SingerId", new TypeCode("{\"code\":\"INT64\"}"), true, 1));
+    rowTypes.add(new ModColumnType("FirstName", new TypeCode("{\"code\":\"STRING\"}"), false, 2));
+    Mod mod =
+        new Mod(
+            pkColJsonNode.toString(),
+            null,
+            Timestamp.ofTimeSecondsAndNanos(1650908264L, 925679000),
+            "1",
+            true,
+            "00000001",
+            "Singers",
+            rowTypes,
+            ModType.DELETE,
+            ValueCaptureType.NEW_ROW,
+            1L,
+            1L);
+    Map<String, TrackedSpannerTable> spannerTableByName = createSpannerTableByName();
+    assertThat(SchemaUpdateUtils.detectDiffColumnInMod(mod, spannerTableByName)).isFalse();
+  }
+
+  @Test
+  public void testDetectDiffColumnInModWithEmptyNewValues() {
+    ObjectNode pkColJsonNode = new ObjectNode(JsonNodeFactory.instance);
+    pkColJsonNode.put("SingerId", 1);
+    List<ModColumnType> rowTypes = new ArrayList<>();
+    rowTypes.add(new ModColumnType("SingerId", new TypeCode("{\"code\":\"INT64\"}"), true, 1));
+    rowTypes.add(new ModColumnType("FirstName", new TypeCode("{\"code\":\"STRING\"}"), false, 2));
+    // Distinct String instance so the test verifies value check rather than reference equality.
+    String emptyNewValuesJson = new String("");
+    Mod mod =
+        new Mod(
+            pkColJsonNode.toString(),
+            emptyNewValuesJson,
+            Timestamp.ofTimeSecondsAndNanos(1650908264L, 925679000),
+            "1",
+            true,
+            "00000001",
+            "Singers",
+            rowTypes,
+            ModType.DELETE,
+            ValueCaptureType.NEW_ROW,
+            1L,
+            1L);
+    Map<String, TrackedSpannerTable> spannerTableByName = createSpannerTableByName();
+    assertThat(SchemaUpdateUtils.detectDiffColumnInMod(mod, spannerTableByName)).isFalse();
+  }
+
+  @Test
+  public void testDetectDiffColumnInModWithMissingTable() {
+    Mod mod = createDeleteModWithNullNewValues(ValueCaptureType.NEW_ROW);
+    Map<String, TrackedSpannerTable> spannerTableByName = createSpannerTableByName();
+    assertThat(SchemaUpdateUtils.detectDiffColumnInMod(mod, spannerTableByName)).isTrue();
+  }
+
+  @Test
   public void testUpdateStoredSchemaNewRow() {
     ObjectNode pkColJsonNode = new ObjectNode(JsonNodeFactory.instance);
     pkColJsonNode.put("SingerId", 1);
@@ -227,5 +286,100 @@ public final class SchemaUpdateUtilsTest {
     testUpdateStoredSchemaInNeeded(ValueCaptureType.NEW_ROW, Dialect.GOOGLE_STANDARD_SQL);
     testUpdateStoredSchemaInNeeded(ValueCaptureType.OLD_AND_NEW_VALUES, Dialect.POSTGRESQL);
     testUpdateStoredSchemaInNeeded(ValueCaptureType.NEW_ROW, Dialect.POSTGRESQL);
+  }
+
+  @Test
+  public void testUpdateStoredSchemaNewRowDeleteWithNullNewValuesOnNewTable() {
+    Mod mod = createDeleteModWithNullNewValues(ValueCaptureType.NEW_ROW);
+    Map<String, TrackedSpannerTable> spannerTableByName = new HashMap<>();
+
+    SchemaUpdateUtils.updateStoredSchemaNewRow(
+        mod, spannerTableByName, Dialect.GOOGLE_STANDARD_SQL);
+
+    TrackedSpannerTable expectedTable =
+        new TrackedSpannerTable(
+            "Albums",
+            Arrays.asList(
+                TrackedSpannerColumn.create("SingerId", Type.int64(), -1, 1),
+                TrackedSpannerColumn.create("AlbumId", Type.int64(), -1, 2)),
+            Collections.emptyList());
+    assertThat(spannerTableByName).containsKey("Albums");
+    TrackedSpannerTable actualTable = spannerTableByName.get("Albums");
+    assertThat(actualTable).isEqualTo(expectedTable);
+    assertThat(actualTable.getPkColumns())
+        .containsExactlyElementsIn(expectedTable.getPkColumns())
+        .inOrder();
+    assertThat(actualTable.getNonPkColumns()).isEmpty();
+    assertThat(actualTable.getAllColumns())
+        .containsExactlyElementsIn(expectedTable.getAllColumns())
+        .inOrder();
+  }
+
+  private void testUpdateStoredSchemaIfNeededDeleteWithNullNewValues(
+      ValueCaptureType valueCaptureType, Dialect dialect) {
+    Mod mod = createDeleteModWithNullNewValues(valueCaptureType);
+    TrackedSpannerTable expectedTable =
+        new TrackedSpannerTable(
+            "Albums",
+            Arrays.asList(
+                TrackedSpannerColumn.create("SingerId", Type.int64(), -1, 1),
+                TrackedSpannerColumn.create("AlbumId", Type.int64(), -1, 2)),
+            Collections.emptyList());
+
+    try (MockedConstruction<SpannerChangeStreamsUtils> mockedSpannerChangeStreamsUtils =
+        Mockito.mockConstruction(SpannerChangeStreamsUtils.class)) {
+      Map<String, TrackedSpannerTable> currSpannerTableByName = new HashMap<>();
+      currSpannerTableByName =
+          SchemaUpdateUtils.updateStoredSchemaIfNeeded(
+              mockSpannerAccessor,
+              changeStreamName,
+              dialect,
+              mod,
+              currSpannerTableByName,
+              priority);
+
+      assertThat(mockedSpannerChangeStreamsUtils.constructed()).isEmpty();
+      assertThat(currSpannerTableByName).containsKey("Albums");
+      TrackedSpannerTable actualTable = currSpannerTableByName.get("Albums");
+      assertThat(actualTable).isEqualTo(expectedTable);
+      assertThat(actualTable.getAllColumns())
+          .containsExactlyElementsIn(expectedTable.getAllColumns())
+          .inOrder();
+    }
+  }
+
+  @Test
+  public void testUpdateStoredSchemaIfNeededDeleteWithNullNewValues() {
+    testUpdateStoredSchemaIfNeededDeleteWithNullNewValues(
+        ValueCaptureType.NEW_ROW, Dialect.GOOGLE_STANDARD_SQL);
+    testUpdateStoredSchemaIfNeededDeleteWithNullNewValues(
+        ValueCaptureType.NEW_ROW_AND_OLD_VALUES, Dialect.GOOGLE_STANDARD_SQL);
+    testUpdateStoredSchemaIfNeededDeleteWithNullNewValues(
+        ValueCaptureType.NEW_ROW, Dialect.POSTGRESQL);
+    testUpdateStoredSchemaIfNeededDeleteWithNullNewValues(
+        ValueCaptureType.NEW_ROW_AND_OLD_VALUES, Dialect.POSTGRESQL);
+  }
+
+  private Mod createDeleteModWithNullNewValues(ValueCaptureType valueCaptureType) {
+    ObjectNode pkColJsonNode = new ObjectNode(JsonNodeFactory.instance);
+    pkColJsonNode.put("SingerId", 1);
+    pkColJsonNode.put("AlbumId", 2);
+    List<ModColumnType> rowTypes = new ArrayList<>();
+    rowTypes.add(new ModColumnType("SingerId", new TypeCode("{\"code\":\"INT64\"}"), true, 1));
+    rowTypes.add(new ModColumnType("AlbumId", new TypeCode("{\"code\":\"INT64\"}"), true, 2));
+    rowTypes.add(new ModColumnType("AlbumTitle", new TypeCode("{\"code\":\"STRING\"}"), false, 3));
+    return new Mod(
+        pkColJsonNode.toString(),
+        null,
+        Timestamp.ofTimeSecondsAndNanos(1650908264L, 925679000),
+        "1",
+        true,
+        "00000001",
+        "Albums",
+        rowTypes,
+        ModType.DELETE,
+        valueCaptureType,
+        1L,
+        1L);
   }
 }
