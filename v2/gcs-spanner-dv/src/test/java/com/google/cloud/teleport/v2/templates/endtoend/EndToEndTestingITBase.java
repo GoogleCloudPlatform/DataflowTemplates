@@ -26,11 +26,12 @@ import java.util.List;
 import org.apache.beam.it.common.PipelineLauncher;
 import org.apache.beam.it.gcp.cloudsql.CloudOracleResourceManager;
 import org.apache.beam.it.gcp.cloudsql.CloudPostgresResourceManager;
-import org.apache.beam.it.gcp.cloudsql.CloudSqlResourceManager;
 import org.apache.beam.it.gcp.dataflow.FlexTemplateDataflowJobResourceManager;
 import org.apache.beam.it.gcp.spanner.SpannerResourceManager;
 import org.apache.beam.it.gcp.storage.GcsResourceManager;
+import org.apache.beam.it.jdbc.AbstractJDBCResourceManager;
 import org.apache.beam.it.jdbc.JDBCResourceManager;
+import org.apache.beam.it.jdbc.OracleResourceManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -82,7 +83,7 @@ public abstract class EndToEndTestingITBase extends GCSSpannerDVITBase {
       String jobName,
       SpannerResourceManager spannerResourceManager,
       GcsResourceManager gcsResourceManager,
-      CloudSqlResourceManager cloudSqlResourceManager,
+      AbstractJDBCResourceManager<?> jdbcResourceManager,
       String sessionFileResourceName,
       boolean multiSharded)
       throws IOException {
@@ -99,7 +100,8 @@ public abstract class EndToEndTestingITBase extends GCSSpannerDVITBase {
             .addEnvironmentVariable(
                 "additionalPipelineOptions", List.of("resourceHints=cpu_count=4"))
             .addEnvironmentVariable(
-                "additionalExperiments", Collections.singletonList("disable_runner_v2"));
+                "additionalExperiments", Collections.singletonList("disable_runner_v2"))
+            .addEnvironmentVariable("ipConfiguration", "WORKER_IP_PRIVATE");
 
     if (sessionFileResourceName != null) {
       LOG.info("Uploading session file from resource: {}", sessionFileResourceName);
@@ -112,26 +114,31 @@ public abstract class EndToEndTestingITBase extends GCSSpannerDVITBase {
     String jdbcDriver = "com.mysql.cj.jdbc.Driver";
     String dialect = "MYSQL";
 
-    if (cloudSqlResourceManager instanceof CloudPostgresResourceManager) {
+    boolean isOracle =
+        jdbcResourceManager instanceof CloudOracleResourceManager
+            || jdbcResourceManager instanceof OracleResourceManager;
+
+    if (jdbcResourceManager instanceof CloudPostgresResourceManager) {
       connectionProps = null;
       jdbcDriver = "org.postgresql.Driver";
       dialect = "POSTGRESQL";
-    } else if (cloudSqlResourceManager instanceof CloudOracleResourceManager) {
+    } else if (isOracle) {
       connectionProps = null;
       jdbcDriver = "oracle.jdbc.OracleDriver";
       dialect = "ORACLE";
     }
 
     if (!multiSharded) {
+      String namespace = isOracle ? jdbcResourceManager.getUsername().toUpperCase() : null;
       DataShard dataShard =
           new DataShard(
               "shard1",
-              cloudSqlResourceManager.getHost(),
-              cloudSqlResourceManager.getUsername(),
-              cloudSqlResourceManager.getPassword(),
-              String.valueOf(cloudSqlResourceManager.getPort()),
-              cloudSqlResourceManager.getDatabaseName(),
-              null,
+              jdbcResourceManager.getHost(),
+              jdbcResourceManager.getUsername(),
+              jdbcResourceManager.getPassword(),
+              String.valueOf(jdbcResourceManager.getPort()),
+              jdbcResourceManager.getDatabaseName(),
+              namespace,
               connectionProps,
               Collections.emptyList());
       createAndUploadShardConfigToGcs(Collections.singletonList(dataShard), gcsResourceManager);
