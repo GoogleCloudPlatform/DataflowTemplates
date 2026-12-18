@@ -293,5 +293,188 @@ class TestMain(unittest.TestCase):
         finally:
             importlib.reload(main)
 
+    @patch('main._get_pipeline_yaml')
+    @patch('main.cache_provider_artifacts')
+    @patch('main.main')  # apache_beam.yaml.main
+    def test_run_redacts_inline_password_param_in_logs(
+        self, mock_beam_main, mock_cache, mock_get_yaml
+    ):
+        yaml_content = """
+        template:
+            name: Test_Template
+            parameters:
+                - name: username
+                  type: text
+                - name: password
+                  type: password
+        pipeline:
+            type: chain
+            transforms:
+                - type: WriteToPostgres
+                  config:
+                      username: "{{ username }}"
+                      {% if password %}
+                      password: {{ password | tojson }}
+                      {% endif %}
+        """
+        mock_get_yaml.return_value = yaml_content
+        secret = 'super-s3cr3t: "val" #1'
+
+        with self.assertLogs(level='INFO') as logs:
+            main.run([
+                '--username=dbuser',
+                f'--password={secret}',
+                '--runner=DataflowRunner',
+            ])
+
+        combined_logs = '\n'.join(logs.output)
+        self.assertNotIn('super-s3cr3t', combined_logs)
+        self.assertIn(main.REDACTED_VALUE, combined_logs)
+        self.assertIn('dbuser', combined_logs)
+
+        # Actual pipeline args passed to Beam must preserve the real password.
+        beam_run_args = mock_beam_main.run.call_args[1]['argv']
+        yaml_arg = next(arg for arg in beam_run_args if arg.startswith('--yaml_pipeline='))
+        parsed_yaml = yaml.safe_load(yaml_arg.split('=', 1)[1])
+        self.assertEqual(
+            parsed_yaml['pipeline']['transforms'][0]['config']['password'],
+            secret,
+        )
+
+    @patch('main.FileSystems')
+    @patch('main._get_pipeline_yaml')
+    @patch('main.cache_provider_artifacts')
+    @patch('main.main')  # apache_beam.yaml.main
+    def test_run_redacts_options_file_password_param_in_logs(
+        self, mock_beam_main, mock_cache, mock_get_yaml, mock_fs
+    ):
+        yaml_content = """
+        template:
+            name: Test_Template
+            options_file:
+                - db_options
+            parameters:
+                - db_common_options
+        pipeline:
+            type: chain
+            transforms:
+                - type: WriteToPostgres
+                  config:
+                      password: "{{ password }}"
+        """
+        options_content = """
+        options:
+            - name: db_common_options
+              parameters:
+                  - name: password
+                    type: password
+        """
+        mock_get_yaml.return_value = yaml_content
+        mock_fs.open.side_effect = lambda _path: mock_open(read_data=options_content)()
+        secret = 'options-file-secret-999'
+
+        with self.assertLogs(level='INFO') as logs:
+            main.run([f'--password={secret}', '--runner=DataflowRunner'])
+
+        combined_logs = '\n'.join(logs.output)
+        self.assertNotIn(secret, combined_logs)
+        self.assertIn(main.REDACTED_VALUE, combined_logs)
+
+        beam_run_args = mock_beam_main.run.call_args[1]['argv']
+        yaml_arg = next(arg for arg in beam_run_args if arg.startswith('--yaml_pipeline='))
+        parsed_yaml = yaml.safe_load(yaml_arg.split('=', 1)[1])
+        self.assertEqual(
+            parsed_yaml['pipeline']['transforms'][0]['config']['password'],
+            secret,
+        )
+
+    def test_redact_args_handles_equals_and_space_separated_flags(self):
+        args = [
+            '--password=secret1',
+            '--apiKey', 'secret2',
+            '--username=alice',
+        ]
+        self.assertEqual(
+            main._redact_args(args, {'password', 'apiKey'}),
+            [
+                f'--password={main.REDACTED_VALUE}',
+                '--apiKey', main.REDACTED_VALUE,
+                '--username=alice',
+            ],
+        )
+
+    def test_get_password_param_names_handles_complex_jinja_and_null_fields(self):
+        yaml_with_complex_jinja = """
+        template:
+            name: Complex_Template
+            parameters:
+                - name: password
+                  type: password
+        pipeline:
+            type: chain
+            transforms:
+                - type: WriteToPostgres
+                  config:
+                      host: {{ conn.host }}
+                      password: {{ password | tojson }}
+                      {% for item in items %}
+                      - {{ item.name }}
+                      {% endfor %}
+        """
+        self.assertEqual(
+            main._get_password_param_names(yaml_with_complex_jinja),
+            {'password'},
+        )
+
+        yaml_with_null_sections = """
+        template:
+            name: Null_Fields_Template
+            options_file:
+            parameters:
+        pipeline:
+            type: chain
+        """
+        self.assertEqual(
+            main._get_password_param_names(yaml_with_null_sections),
+            set(),
+        )
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertEqual(main._get_password_param_names(':\n  - [invalid'), set())
+        self.assertTrue(
+            any('Failed to parse template for password parameters' in m for m in logs.output)
+        )
+
+    def test_get_password_param_names_ignores_unparseable_jinja_in_pipeline(self):
+        yaml_with_jinja_breaking_pipeline = """
+        pipeline:
+            type: chain
+            transforms:
+                - type: WriteToPostgres
+                  config:
+                      template: "nested-key-should-not-match"
+                      {{ dynamic_key }}: {% if a %}foo: 1{% else %}bar: 2{% endif %}
+        template:
+            name: Broken_Pipeline_Jinja_Template
+            parameters:
+                - name: password
+                  type: password
+        """
+        self.assertEqual(
+            main._get_password_param_names(yaml_with_jinja_breaking_pipeline),
+            {'password'},
+        )
+
+    @patch('main.FileSystems')
+    def test_load_options_map_ignores_non_dict_options_file(self, mock_fs):
+        mock_fs.open.side_effect = [
+            mock_open(read_data='')(),
+            mock_open(read_data='- just_a_list\n')(),
+        ]
+        self.assertEqual(
+            main._load_options_map({'options_file': ['empty', 'list_opts']}),
+            {},
+        )
+
 if __name__ == '__main__':
     unittest.main()
