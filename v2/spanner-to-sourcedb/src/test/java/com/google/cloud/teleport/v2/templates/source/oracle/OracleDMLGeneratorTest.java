@@ -23,6 +23,8 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.cloud.spanner.Dialect;
+import com.google.cloud.spanner.ErrorCode;
+import com.google.cloud.spanner.SpannerExceptionFactory;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.IdentityMapper;
@@ -31,10 +33,12 @@ import com.google.cloud.teleport.v2.spanner.sourceddl.SourceDatabaseType;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceSchema;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceTable;
 import com.google.cloud.teleport.v2.spanner.type.Type;
+import com.google.cloud.teleport.v2.templates.constants.Constants;
 import com.google.cloud.teleport.v2.templates.exceptions.InvalidDMLGenerationException;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorRequest;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import com.google.cloud.teleport.v2.templates.source.oracle.OracleJdbcDao.OracleBindParameter;
+import com.google.cloud.teleport.v2.templates.utils.SpannerToSourceDbExceptionClassifier;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.math.BigDecimal;
@@ -1042,5 +1046,226 @@ public final class OracleDMLGeneratorTest {
     assertArrayEquals(new byte[] {0x20}, (byte[]) blobBind.value());
     assertEquals(new OracleBindParameter(Types.VARBINARY, null), params.get(7));
     assertEquals("INF", params.get(8));
+  }
+
+  @Test
+  public void testNonFiniteFloatToUnsupportedOracleColumnThrowsPermanentError() {
+    OracleSpToSrcSourceConnector connector = new OracleSpToSrcSourceConnector();
+
+    for (String oracleType :
+        List.of("FLOAT(24)", "FLOAT(126)", "FLOAT", "NUMBER(10, 2)", "DOUBLE PRECISION", "REAL")) {
+      for (Type spannerType : List.of(Type.float64(), Type.float32())) {
+        Ddl ddl =
+            Ddl.builder()
+                .createTable("FLOATS")
+                .column("ID")
+                .int64()
+                .notNull()
+                .endColumn()
+                .column("F_COL")
+                .type(spannerType)
+                .endColumn()
+                .primaryKey()
+                .asc("ID")
+                .end()
+                .endTable()
+                .build();
+        SourceSchema sourceSchema =
+            singleTableSchema(
+                "FLOATS",
+                List.of(
+                    oracleCol("ID", "NUMBER(19)", false), oracleCol("F_COL", oracleType, false)),
+                List.of("ID"));
+        ISchemaMapper mapper = new IdentityMapper(ddl);
+
+        for (String nonFinite : List.of("NaN", "Infinity", "-Infinity")) {
+          InvalidDMLGenerationException ex =
+              assertThrows(
+                  InvalidDMLGenerationException.class,
+                  () ->
+                      generator.getDMLStatement(
+                          new DMLGeneratorRequest.Builder(
+                                  "INSERT",
+                                  "FLOATS",
+                                  new JSONObject().put("F_COL", nonFinite),
+                                  new JSONObject().put("ID", "1"),
+                                  "+00:00")
+                              .setSchemaMapper(mapper)
+                              .setDdl(ddl)
+                              .setSourceSchema(sourceSchema)
+                              .build()));
+          assertTrue(ex.getMessage().contains(nonFinite));
+          assertTrue(ex.getMessage().contains("F_COL"));
+          assertEquals(
+              Constants.PERMANENT_ERROR_TAG,
+              SpannerToSourceDbExceptionClassifier.classify(
+                  SpannerExceptionFactory.newSpannerException(
+                      ErrorCode.UNKNOWN, "DML generation failed", ex),
+                  connector));
+        }
+
+        // Finite values still bind cleanly as BigDecimal.
+        DMLGeneratorResponse finiteResp =
+            generator.getDMLStatement(
+                new DMLGeneratorRequest.Builder(
+                        "INSERT",
+                        "FLOATS",
+                        new JSONObject().put("F_COL", 1.5),
+                        new JSONObject().put("ID", "1"),
+                        "+00:00")
+                    .setSchemaMapper(mapper)
+                    .setDdl(ddl)
+                    .setSourceSchema(sourceSchema)
+                    .build());
+        assertEquals(
+            List.of(new BigDecimal("1"), new BigDecimal("1.5")),
+            finiteResp.getPreparedStatementParameters());
+      }
+    }
+
+    // PostgreSQL dialect Spanner float and PG_NUMERIC types.
+    for (Type pgType : List.of(Type.pgFloat8(), Type.pgFloat4(), Type.pgNumeric())) {
+      Ddl pgDdl =
+          Ddl.builder(Dialect.POSTGRESQL)
+              .createTable("PG_FLOATS")
+              .column("ID")
+              .pgInt8()
+              .notNull()
+              .endColumn()
+              .column("F_COL")
+              .type(pgType)
+              .endColumn()
+              .primaryKey()
+              .asc("ID")
+              .end()
+              .endTable()
+              .build();
+      SourceSchema sourceSchema =
+          singleTableSchema(
+              "PG_FLOATS",
+              List.of(
+                  oracleCol("ID", "NUMBER(19)", false), oracleCol("F_COL", "FLOAT(126)", false)),
+              List.of("ID"));
+      ISchemaMapper mapper = new IdentityMapper(pgDdl);
+
+      for (String nonFinite : List.of("NaN", "Infinity", "-Infinity")) {
+        InvalidDMLGenerationException ex =
+            assertThrows(
+                InvalidDMLGenerationException.class,
+                () ->
+                    generator.getDMLStatement(
+                        new DMLGeneratorRequest.Builder(
+                                "UPDATE",
+                                "PG_FLOATS",
+                                new JSONObject().put("F_COL", nonFinite),
+                                new JSONObject().put("ID", "1"),
+                                "+00:00")
+                            .setSchemaMapper(mapper)
+                            .setDdl(pgDdl)
+                            .setSourceSchema(sourceSchema)
+                            .build()));
+        assertTrue(ex.getMessage().contains(nonFinite));
+        assertTrue(ex.getMessage().contains("F_COL"));
+      }
+    }
+
+    // Primary key DELETE with non-finite float also throws InvalidDMLGenerationException.
+    Ddl pkDdl =
+        Ddl.builder()
+            .createTable("FLOAT_PK")
+            .column("ID")
+            .float64()
+            .notNull()
+            .endColumn()
+            .primaryKey()
+            .asc("ID")
+            .end()
+            .endTable()
+            .build();
+    SourceSchema pkSchema =
+        singleTableSchema("FLOAT_PK", List.of(oracleCol("ID", "FLOAT(126)", false)), List.of("ID"));
+    assertThrows(
+        InvalidDMLGenerationException.class,
+        () ->
+            generator.getDMLStatement(
+                new DMLGeneratorRequest.Builder(
+                        "DELETE",
+                        "FLOAT_PK",
+                        new JSONObject(),
+                        new JSONObject().put("ID", "NaN"),
+                        "+00:00")
+                    .setSchemaMapper(new IdentityMapper(pkDdl))
+                    .setDdl(pkDdl)
+                    .setSourceSchema(pkSchema)
+                    .build()));
+  }
+
+  @Test
+  public void testNonFiniteFloatToCharacterColumnIsBoundAsText() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("FLOAT_TEXT")
+            .column("ID")
+            .int64()
+            .notNull()
+            .endColumn()
+            .column("VC_COL")
+            .float64()
+            .endColumn()
+            .column("NV_COL")
+            .float32()
+            .endColumn()
+            .column("CLOB_COL")
+            .float64()
+            .endColumn()
+            .column("NCLOB_COL")
+            .float64()
+            .endColumn()
+            .column("CHAR_COL")
+            .float64()
+            .endColumn()
+            .primaryKey()
+            .asc("ID")
+            .end()
+            .endTable()
+            .build();
+    SourceSchema sourceSchema =
+        singleTableSchema(
+            "FLOAT_TEXT",
+            List.of(
+                oracleCol("ID", "NUMBER(19)", false),
+                oracleCol("VC_COL", "VARCHAR2(50)", false),
+                oracleCol("NV_COL", "NVARCHAR2(50)", false),
+                oracleCol("CLOB_COL", "CLOB", false),
+                oracleCol("NCLOB_COL", "NCLOB", false),
+                oracleCol("CHAR_COL", "CHAR(10)", false)),
+            List.of("ID"));
+
+    JSONObject vals =
+        new JSONObject()
+            .put("VC_COL", "NaN")
+            .put("NV_COL", "Infinity")
+            .put("CLOB_COL", "-Infinity")
+            .put("NCLOB_COL", "NaN")
+            .put("CHAR_COL", "Infinity");
+
+    DMLGeneratorResponse resp =
+        generator.getDMLStatement(
+            new DMLGeneratorRequest.Builder(
+                    "INSERT", "FLOAT_TEXT", vals, new JSONObject().put("ID", "1"), "+00:00")
+                .setSchemaMapper(new IdentityMapper(ddl))
+                .setDdl(ddl)
+                .setSourceSchema(sourceSchema)
+                .build());
+
+    assertEquals(
+        List.of(
+            new BigDecimal("1"),
+            "NaN",
+            new OracleBindParameter(Types.NVARCHAR, "Infinity"),
+            new OracleBindParameter(Types.CLOB, "-Infinity"),
+            new OracleBindParameter(Types.NCLOB, "NaN"),
+            new OracleBindParameter(Types.CHAR, "Infinity")),
+        resp.getPreparedStatementParameters());
   }
 }

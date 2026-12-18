@@ -74,6 +74,29 @@ public class OracleDMLGenerator implements IDMLGenerator {
       Set.of(Types.CLOB, Types.NCLOB, Types.NVARCHAR, Types.NCHAR, Types.CHAR);
 
   /**
+   * Character types that can receive non-finite float values ({@code NaN}, {@code Infinity}) as
+   * text.
+   */
+  private static final Set<String> CHARACTER_TYPES =
+      Set.of(
+          "varchar",
+          "varchar2",
+          "nvarchar2",
+          "char",
+          "character",
+          "character varying",
+          "nchar",
+          "nchar varying",
+          "national char",
+          "national char varying",
+          "national character",
+          "national character varying",
+          "clob",
+          "nclob",
+          "text",
+          "long");
+
+  /**
    * Numeric types, bound as {@link BigDecimal} so that the value does not depend on the session
    * decimal character ({@code NLS_NUMERIC_CHARACTERS}).
    */
@@ -502,18 +525,31 @@ public class OracleDMLGenerator implements IDMLGenerator {
     return toBindValueByType(sourceType, DMLGeneratorUtils.removeNullBytes(colInputValue));
   }
 
-  /** Converts a non-BYTES Spanner value to its string form. */
+  /**
+   * Converts a non-BYTES Spanner value to its string form. Non-finite float / {@code PG_NUMERIC}
+   * values ({@code NaN}, {@code Infinity}) are accepted for {@code BINARY_FLOAT}, {@code
+   * BINARY_DOUBLE}, and character columns, and rejected with {@link InvalidDMLGenerationException}
+   * for all other Oracle column types (such as {@code FLOAT} and {@code NUMBER}).
+   */
   private static String getColumnInputValue(
       Type colType, String sourceType, JSONObject valuesJson, String colName) {
     if ("binary_float".equals(sourceType) || "binary_double".equals(sourceType)) {
       // Passed as text, including NaN and Infinity (see toBindValueByType).
       return valuesJson.get(colName).toString();
     }
-    if (colType.getCode().equals(Type.Code.FLOAT64)
-        || colType.getCode().equals(Type.Code.FLOAT32)
-        || colType.getCode().equals(Type.Code.PG_FLOAT4)
-        || colType.getCode().equals(Type.Code.PG_FLOAT8)
-        || colType.getCode().equals(Type.Code.PG_NUMERIC)) {
+    if (DMLGeneratorUtils.isFloatOrPgNumeric(colType.getCode())) {
+      String nonFiniteText = DMLGeneratorUtils.getNonFiniteText(valuesJson, colName);
+      if (nonFiniteText != null) {
+        if (CHARACTER_TYPES.contains(sourceType)) {
+          return nonFiniteText;
+        }
+        String typeDetail = sourceType.isEmpty() ? "" : " (Oracle type: " + sourceType + ")";
+        throw new InvalidDMLGenerationException(
+            String.format(
+                "Cannot write %s to column %s%s: only Oracle BINARY_FLOAT, BINARY_DOUBLE, and"
+                    + " character columns support NaN or Infinity.",
+                nonFiniteText, colName, typeDetail));
+      }
       return valuesJson.getBigDecimal(colName).toString();
     }
     if (colType.getCode().equals(Type.Code.BOOL) || colType.getCode().equals(Type.Code.PG_BOOL)) {
