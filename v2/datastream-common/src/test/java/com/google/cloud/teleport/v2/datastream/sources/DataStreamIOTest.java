@@ -15,8 +15,13 @@
  */
 package com.google.cloud.teleport.v2.datastream.sources;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.beam.sdk.Pipeline;
 import org.apache.beam.sdk.io.fs.MatchResult.Metadata;
@@ -65,7 +70,9 @@ public class DataStreamIOTest {
   public void testExtractGcsFileIgnoresMessageWithNullAttributes() {
     PubsubMessage message = new PubsubMessage(new byte[0], Collections.emptyMap());
     PCollection<Metadata> results =
-        testPipeline.apply(Create.of(message)).apply(ParDo.of(new DataStreamIO.ExtractGcsFile()));
+        testPipeline
+            .apply(Create.of(message))
+            .apply(ParDo.of(new DataStreamIO.ExtractGcsFile(null)));
     PAssert.that(results).empty();
     testPipeline.run();
   }
@@ -77,7 +84,9 @@ public class DataStreamIOTest {
     attributes.put("bucketId", "my-bucket");
     PubsubMessage message = new PubsubMessage(new byte[0], attributes);
     PCollection<Metadata> results =
-        testPipeline.apply(Create.of(message)).apply(ParDo.of(new DataStreamIO.ExtractGcsFile()));
+        testPipeline
+            .apply(Create.of(message))
+            .apply(ParDo.of(new DataStreamIO.ExtractGcsFile(null)));
     PAssert.that(results).empty();
     testPipeline.run();
   }
@@ -90,8 +99,59 @@ public class DataStreamIOTest {
     attributes.put("objectId", "some/path/file.avro");
     PubsubMessage message = new PubsubMessage(new byte[0], attributes);
     PCollection<Metadata> results =
-        testPipeline.apply(Create.of(message)).apply(ParDo.of(new DataStreamIO.ExtractGcsFile()));
+        testPipeline
+            .apply(Create.of(message))
+            .apply(ParDo.of(new DataStreamIO.ExtractGcsFile(null)));
     PAssert.that(results).empty();
     testPipeline.run();
+  }
+
+  private static PubsubMessage finalizeMessage(String bucketId, String objectId) {
+    Map<String, String> attributes = new HashMap<>();
+    attributes.put("eventType", "OBJECT_FINALIZE");
+    attributes.put("bucketId", bucketId);
+    attributes.put("objectId", objectId);
+    return new PubsubMessage(new byte[0], attributes);
+  }
+
+  @Test
+  public void testExtractGcsFileIgnoresFilesOutsideInputFilePattern() {
+    List<PubsubMessage> messages =
+        Arrays.asList(
+            finalizeMessage("my-bucket", "other/report.avro"),
+            finalizeMessage("my-bucket", "stream10/table/file.avro"),
+            finalizeMessage("other-bucket", "stream1/table/file.avro"));
+    PCollection<Metadata> results =
+        testPipeline
+            .apply(Create.of(messages))
+            .apply(ParDo.of(new DataStreamIO.ExtractGcsFile("gs://my-bucket/stream1")));
+    PAssert.that(results).empty();
+    testPipeline.run();
+  }
+
+  @Test
+  public void testWithoutNotificationPathCheckAcceptsAllFiles() {
+    DataStreamIO dataStreamIO =
+        new DataStreamIO(null, "gs://my-bucket/stream1/", "avro", "my-subscription", null);
+    assertEquals("gs://my-bucket/stream1/", dataStreamIO.notificationPathPattern());
+    assertNull(dataStreamIO.withoutNotificationPathCheck().notificationPathPattern());
+  }
+
+  /** Covers supported inputFilePattern forms. */
+  @Test
+  public void testLiteralDirectoryPrefix() {
+    String[][] cases = {
+      {"gs://my-bucket/stream1/", "gs://my-bucket/stream1/"},
+      {"gs://my-bucket/stream1", "gs://my-bucket/stream1/"},
+      {"gs://my-bucket", "gs://my-bucket/"},
+      {"gs://my-bucket/stream1/**", "gs://my-bucket/stream1/"},
+      {"gs://my-bucket/stream1/*.avro", "gs://my-bucket/stream1/"},
+      {"gs://my-bucket/stream?/", "gs://my-bucket/"},
+      {"gs://my-bucket/stream[12]/", "gs://my-bucket/"},
+      {"gs://my-bucket/{a,b}/", "gs://my-bucket/"},
+    };
+    for (String[] c : cases) {
+      assertEquals(c[0], c[1], DataStreamIO.ExtractGcsFile.literalDirectoryPrefix(c[0]));
+    }
   }
 }

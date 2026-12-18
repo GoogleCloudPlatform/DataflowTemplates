@@ -355,6 +355,8 @@ public class DataStreamToSpanner {
                       options.getRfcStartDateTime())
                   .withFileReadConcurrency(options.getFileReadConcurrency())
                   .withoutDatastreamRecordsReshuffle()
+                  // inputFilePattern is a placeholder when GCS notifications are used.
+                  .withoutNotificationPathCheck()
                   .withDirectoryWatchDuration(
                       org.joda.time.Duration.standardMinutes(
                           options.getDirectoryWatchDurationInMinutes()))
