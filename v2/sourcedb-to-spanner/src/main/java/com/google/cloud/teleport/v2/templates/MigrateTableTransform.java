@@ -26,7 +26,6 @@ import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
 import com.google.cloud.teleport.v2.spanner.migrations.transformation.CustomTransformation;
 import com.google.cloud.teleport.v2.transformer.SourceRowToMutationDoFn;
 import com.google.cloud.teleport.v2.writer.DeadLetterQueue;
-import com.google.cloud.teleport.v2.writer.SpannerWriteErrorReader;
 import com.google.cloud.teleport.v2.writer.SpannerWriter;
 import java.util.Arrays;
 import org.apache.beam.repackaged.core.org.apache.commons.lang3.StringUtils;
@@ -135,7 +134,7 @@ public class MigrateTableTransform extends PTransform<PBegin, PCollection<Void>>
     String dlqDirectory = outputDirectory + "dlq/severe/";
     LOG.info("DLQ directory: {}", dlqDirectory);
     DeadLetterQueue dlq = DeadLetterQueue.create(dlqDirectory, ddl, sourceType, this.schemaMapper);
-    dlq.failedMutationsToDLQ(failedMutations, new SpannerWriteErrorReader(spannerConfig));
+    dlq.failedMutationsToDLQ(failedMutations);
     dlq.failedTransformsToDLQ(
         transformationResult
             .get(SourceDbToSpannerConstants.ROW_TRANSFORMATION_ERROR)
