@@ -18,11 +18,11 @@ package com.google.cloud.teleport.v2.writer;
 import com.google.cloud.spanner.DatabaseClient;
 import com.google.cloud.spanner.Options;
 import com.google.cloud.spanner.Options.TransactionOption;
-import com.google.cloud.spanner.SpannerException;
 import com.google.common.annotations.VisibleForTesting;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import javax.annotation.Nullable;
 import org.apache.beam.sdk.io.gcp.spanner.MutationGroup;
 import org.apache.beam.sdk.io.gcp.spanner.SpannerAccessor;
@@ -43,7 +43,7 @@ public class SpannerWriteErrorReader implements Serializable {
   private transient SpannerAccessor spannerAccessor;
 
   public SpannerWriteErrorReader(SpannerConfig spannerConfig) {
-    this.spannerConfig = spannerConfig;
+    this.spannerConfig = Objects.requireNonNull(spannerConfig, "spannerConfig cannot be null");
   }
 
   public void teardown() {
@@ -78,8 +78,10 @@ public class SpannerWriteErrorReader implements Serializable {
     try {
       databaseClient.writeAtLeastOnceWithOptions(mutationGroup, transactionOptions);
       return null;
-    } catch (SpannerException e) {
-      return e.getMessage();
+    } catch (Exception e) {
+      // Never return null for a failed write: null means the row was written and is not
+      // dead-lettered.
+      return e.getMessage() != null ? e.getMessage() : e.toString();
     }
   }
 

@@ -65,6 +65,17 @@ public class SpannerWriteErrorReaderTest {
   }
 
   @Test
+  public void writeAndGetError_neverReturnsNullForAFailedWrite() {
+    DatabaseClient databaseClient = mock(DatabaseClient.class);
+    when(databaseClient.writeAtLeastOnceWithOptions(MUTATION_GROUP, OPTION))
+        .thenThrow(new IllegalStateException());
+
+    String error = SpannerWriteErrorReader.writeAndGetError(databaseClient, MUTATION_GROUP, OPTION);
+
+    assertEquals("java.lang.IllegalStateException", error);
+  }
+
+  @Test
   public void writeAndGetError_returnsNullWhenWriteSucceeds() {
     DatabaseClient databaseClient = mock(DatabaseClient.class);
 
