@@ -42,6 +42,7 @@ import com.google.cloud.teleport.v2.templates.utils.SchemaUtils;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.sql.Types;
 import java.util.ArrayList;
@@ -579,12 +580,24 @@ public final class SQLServerDMLGeneratorTest {
           SQLServerDMLGenerator.getMappedColumnBinding(
               table.column("s"), sourceColumn("s", type), values, "+00:00"));
     }
-    for (String type : List.of("xml", "date", "time", "uniqueidentifier")) {
+    for (String type : List.of("date", "time", "uniqueidentifier")) {
       assertEquals(
           binding(PreparedStatementValue.ofString("Zürich 名前")),
           SQLServerDMLGenerator.getMappedColumnBinding(
               table.column("s"), sourceColumn("s", type), values, "+00:00"));
     }
+    // Non-ASCII XML is sent as UTF-8 bytes, json as Unicode (see testGetStringBinding).
+    assertEquals(
+        ColumnBinding.of(
+            SQLServerDMLGenerator.XML_FROM_BYTES,
+            ImmutableList.of(
+                PreparedStatementValue.ofBytes("Zürich 名前".getBytes(StandardCharsets.UTF_8)))),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("s"), sourceColumn("s", "xml"), values, "+00:00"));
+    assertEquals(
+        binding(PreparedStatementValue.ofNString("Zürich 名前")),
+        SQLServerDMLGenerator.getMappedColumnBinding(
+            table.column("s"), sourceColumn("s", "json"), values, "+00:00"));
     // JSON and vector columns.
     for (String col : List.of("json_col", "pg_jsonb_col")) {
       assertEquals(
@@ -1457,6 +1470,14 @@ public final class SQLServerDMLGeneratorTest {
             collatedColumn("c", "sysname", "SQL_Latin1_General_CP1_CI_AS", 1252),
             "sysname",
             "日本語"));
+    // json is nvarchar(max) (or the native json type), so non-ASCII text is sent as Unicode.
+    assertEquals(
+        binding(PreparedStatementValue.ofNString("{\"k\":\"日本語\"}")),
+        SQLServerDMLGenerator.getStringBinding(
+            sourceColumn("c", "json"), "json", "{\"k\":\"日本語\"}"));
+    assertEquals(
+        binding(PreparedStatementValue.ofString("{\"k\":\"v\"}")),
+        SQLServerDMLGenerator.getStringBinding(sourceColumn("c", "json"), "json", "{\"k\":\"v\"}"));
     // ASCII text and other types are bound as before.
     assertEquals(
         binding(PreparedStatementValue.ofString("plain")),
@@ -1464,6 +1485,67 @@ public final class SQLServerDMLGeneratorTest {
     assertEquals(
         binding(PreparedStatementValue.ofString("2024-01-01é")),
         SQLServerDMLGenerator.getStringBinding(sourceColumn("c", "date"), "date", "2024-01-01é"));
+  }
+
+  /** Binding of an XML document sent as its bytes in {@code charset}. */
+  private static ColumnBinding xmlBytes(String document, String charset) {
+    return ColumnBinding.of(
+        SQLServerDMLGenerator.XML_FROM_BYTES,
+        ImmutableList.of(
+            PreparedStatementValue.ofBytes(document.getBytes(Charset.forName(charset)))));
+  }
+
+  @Test
+  public void testGetStringBindingXml() {
+    SourceColumn xml = sourceColumn("x", "xml");
+    String body = "<r a=\"é\">日本語 café</r>";
+    // ASCII without an encoding declaration is sent as varchar, as before.
+    for (String document : List.of("<r>plain</r>", "<?xml version=\"1.0\"?><r>plain</r>")) {
+      assertEquals(
+          binding(PreparedStatementValue.ofString(document)),
+          SQLServerDMLGenerator.getStringBinding(xml, "xml", document));
+    }
+    // Without an encoding declaration: UTF-8 bytes.
+    for (String document : List.of(body, "<?xml version='1.0' standalone='yes'?>" + body)) {
+      assertEquals(
+          xmlBytes(document, "UTF-8"),
+          SQLServerDMLGenerator.getStringBinding(xml, "xml", document));
+    }
+    // With an encoding declaration: bytes in the declared encoding, also for ASCII documents.
+    Map<String, String> declared =
+        ImmutableMap.<String, String>builder()
+            .put("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + body, "UTF-8")
+            .put("<?xml version='1.0' encoding='utf-8' standalone='yes'?>" + body, "UTF-8")
+            .put("<?xml version=\"1.0\" encoding = \"UTF-16\"?>" + body, "UTF-16")
+            .put("<?xml version=\"1.0\" encoding=\"UTF-16\"?><r>plain</r>", "UTF-16")
+            .put("<?xml version=\"1.0\" encoding=\"UTF-16LE\"?>" + body, "UTF-16LE")
+            .put("<?xml version=\"1.0\" encoding=\"UCS-2\"?>" + body, "UTF-16")
+            .put("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r>café</r>", "ISO-8859-1")
+            .put("<?xml version=\"1.0\" encoding=\"windows-1252\"?><r>café €</r>", "windows-1252")
+            .put("<?xml version=\"1.0\" encoding=\"Shift_JIS\"?><r>日本語</r>", "Shift_JIS")
+            .buildOrThrow();
+    declared.forEach(
+        (document, charset) ->
+            assertEquals(
+                document,
+                xmlBytes(document, charset),
+                SQLServerDMLGenerator.getStringBinding(xml, "xml", document)));
+    // A declaration that is not at the start of the document is not an XML declaration.
+    String notDeclaration = "<r><?xml version=\"1.0\" encoding=\"UTF-16\"?>é</r>";
+    assertEquals(
+        xmlBytes(notDeclaration, "UTF-8"),
+        SQLServerDMLGenerator.getStringBinding(xml, "xml", notDeclaration));
+    // Characters that the declared encoding cannot represent, or an unknown encoding: rejected.
+    for (String document :
+        List.of(
+            "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r>日本語</r>",
+            "<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><r>é</r>",
+            "<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><r>plain</r>")) {
+      assertThrows(
+          document,
+          InvalidDMLGenerationException.class,
+          () -> SQLServerDMLGenerator.getStringBinding(xml, "xml", document));
+    }
   }
 
   @Test

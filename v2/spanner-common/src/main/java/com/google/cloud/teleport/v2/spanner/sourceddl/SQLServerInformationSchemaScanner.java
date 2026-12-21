@@ -32,14 +32,14 @@ import javax.annotation.Nullable;
 
 public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
   /**
-   * Collation and code page of the character columns of the tables of a schema (the default schema
-   * of the connection when the schema is {@code NULL}).
+   * Collation and code page of the character columns of the tables of a schema (of all schemas when
+   * the schema is {@code NULL}, like {@link DatabaseMetaData#getTables}).
    */
   private static final String COLLATIONS_QUERY =
-      "SELECT t.name, c.name, c.collation_name,"
+      "SELECT SCHEMA_NAME(t.schema_id), t.name, c.name, c.collation_name,"
           + " CAST(COLLATIONPROPERTY(c.collation_name, 'CodePage') AS INT)"
           + " FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id"
-          + " WHERE t.schema_id = SCHEMA_ID(COALESCE(?, SCHEMA_NAME()))"
+          + " WHERE (? IS NULL OR t.schema_id = SCHEMA_ID(?))"
           + " AND c.collation_name IS NOT NULL";
 
   /** Collation of a character column and its code page. */
@@ -61,14 +61,19 @@ public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
     try {
       DatabaseMetaData metaData = connection.getMetaData();
       String schemaPattern = connection.getSchema();
-      Map<String, Map<String, ColumnCollation>> collations = scanCollations(schemaPattern);
+      Map<String, Map<String, Map<String, ColumnCollation>>> collations =
+          scanCollations(schemaPattern);
 
       try (ResultSet rs = metaData.getTables(null, schemaPattern, "%", new String[] {"TABLE"})) {
         while (rs.next()) {
+          String tableSchema = rs.getString("TABLE_SCHEM");
           String tableName = rs.getString("TABLE_NAME");
           SourceTable table =
               scanTable(
-                  metaData, schemaPattern, tableName, collations.getOrDefault(tableName, Map.of()));
+                  metaData,
+                  schemaPattern,
+                  tableName,
+                  collations.getOrDefault(tableSchema, Map.of()).getOrDefault(tableName, Map.of()));
           tablesMap.put(tableName, table);
         }
       }
@@ -80,21 +85,24 @@ public class SQLServerInformationSchemaScanner implements SourceSchemaScanner {
 
   /**
    * Returns the collation and code page of the character columns of the tables of {@code
-   * schemaName}, by table and column name.
+   * schemaName} (of all schemas when it is {@code null}), by schema, table and column name.
    */
-  private Map<String, Map<String, ColumnCollation>> scanCollations(String schemaName)
-      throws SQLException {
-    Map<String, Map<String, ColumnCollation>> collations = new HashMap<>();
+  private Map<String, Map<String, Map<String, ColumnCollation>>> scanCollations(
+      @Nullable String schemaName) throws SQLException {
+    Map<String, Map<String, Map<String, ColumnCollation>>> collations = new HashMap<>();
     try (PreparedStatement statement = connection.prepareStatement(COLLATIONS_QUERY)) {
       statement.setString(1, schemaName);
+      statement.setString(2, schemaName);
       try (ResultSet rs = statement.executeQuery()) {
         while (rs.next()) {
-          String tableName = rs.getString(1);
-          String columnName = rs.getString(2);
-          String collation = rs.getString(3);
-          int codePage = rs.getInt(4);
+          String tableSchema = rs.getString(1);
+          String tableName = rs.getString(2);
+          String columnName = rs.getString(3);
+          String collation = rs.getString(4);
+          int codePage = rs.getInt(5);
           Integer nullableCodePage = rs.wasNull() ? null : codePage;
           collations
+              .computeIfAbsent(tableSchema, k -> new HashMap<>())
               .computeIfAbsent(tableName, k -> new HashMap<>())
               .put(columnName, new ColumnCollation(collation, nullableCodePage));
         }
