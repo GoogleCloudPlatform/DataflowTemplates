@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.annotation.Nullable;
 import org.apache.beam.sdk.io.gcp.spanner.SpannerAccessor;
 import org.apache.beam.sdk.io.gcp.spanner.changestreams.model.ValueCaptureType;
 import org.json.JSONObject;
@@ -35,14 +36,21 @@ import org.json.JSONObject;
  */
 public class SchemaUpdateUtils {
 
+  private static JSONObject parseNewValuesJson(@Nullable String newValuesJson) {
+    if (newValuesJson == null || newValuesJson.isEmpty()) {
+      return new JSONObject();
+    }
+    return new JSONObject(newValuesJson);
+  }
+
   // Detect if a table/column in the mod is not in the stored schema information.
   public static boolean detectDiffColumnInMod(
       Mod mod, Map<String, TrackedSpannerTable> spannerTableByName) {
     TrackedSpannerTable spannerTable = spannerTableByName.get(mod.getTableName());
-    Set<String> keySetOfNewValuesJsonObject =
-        mod.getNewValuesJson() == ""
-            ? new JSONObject("{}").keySet()
-            : new JSONObject(mod.getNewValuesJson()).keySet();
+    if (spannerTable == null) {
+      return true;
+    }
+    Set<String> keySetOfNewValuesJsonObject = parseNewValuesJson(mod.getNewValuesJson()).keySet();
     Set<String> nonPkColumnsNamesSet = spannerTable.getNonPkColumnsNamesSet();
     // Returns true if the stored schema doesn't contain a column in the mod
     return !nonPkColumnsNamesSet.containsAll(keySetOfNewValuesJsonObject);
@@ -52,10 +60,7 @@ public class SchemaUpdateUtils {
   public static void updateStoredSchemaNewRow(
       Mod mod, Map<String, TrackedSpannerTable> spannerTableByName, Dialect dialect) {
     JSONObject keysJsonObject = new JSONObject(mod.getKeysJson());
-    JSONObject newValuesJsonObject =
-        mod.getNewValuesJson() == ""
-            ? new JSONObject("{}")
-            : new JSONObject(mod.getNewValuesJson());
+    JSONObject newValuesJsonObject = parseNewValuesJson(mod.getNewValuesJson());
     String spannerTableName = mod.getTableName();
     Map<String, ModColumnType> modColumnTypeMap = mod.getRowTypeAsMap();
     // Create a new table for spannerTableName if it's not in spannerTableByName.
