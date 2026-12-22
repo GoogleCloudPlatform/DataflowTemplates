@@ -18,14 +18,18 @@ package com.google.cloud.teleport.v2.spanner.sourceddl;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -44,12 +48,16 @@ public class SQLServerInformationSchemaScannerTest {
   @Mock private ResultSet mockTablesRs;
   @Mock private ResultSet mockColsRs;
   @Mock private ResultSet mockPkRs;
+  @Mock private PreparedStatement mockCollationsStmt;
+  @Mock private ResultSet mockCollationsRs;
 
   @Before
   public void setUp() throws SQLException {
     MockitoAnnotations.openMocks(this);
     when(mockConnection.getMetaData()).thenReturn(mockMetaData);
     when(mockConnection.getSchema()).thenReturn("dbo");
+    when(mockConnection.prepareStatement(anyString())).thenReturn(mockCollationsStmt);
+    when(mockCollationsStmt.executeQuery()).thenReturn(mockCollationsRs);
   }
 
   @Test
@@ -57,6 +65,7 @@ public class SQLServerInformationSchemaScannerTest {
     when(mockMetaData.getTables(any(), eq("dbo"), eq("%"), eq(new String[] {"TABLE"})))
         .thenReturn(mockTablesRs);
     when(mockTablesRs.next()).thenReturn(true, false);
+    when(mockTablesRs.getString("TABLE_SCHEM")).thenReturn("dbo");
     when(mockTablesRs.getString("TABLE_NAME")).thenReturn("Users");
 
     when(mockMetaData.getColumns(any(), eq("dbo"), eq("Users"), eq("%"))).thenReturn(mockColsRs);
@@ -71,6 +80,16 @@ public class SQLServerInformationSchemaScannerTest {
     when(mockPkRs.next()).thenReturn(true, false);
     when(mockPkRs.getString("COLUMN_NAME")).thenReturn("UserId");
     when(mockPkRs.getInt("KEY_SEQ")).thenReturn(1);
+
+    // Collations of the character columns (sys.columns), with the code page of the collation.
+    when(mockCollationsRs.next()).thenReturn(true, true, true, false);
+    when(mockCollationsRs.getString(1)).thenReturn("dbo", "dbo", "dbo");
+    when(mockCollationsRs.getString(2)).thenReturn("Users", "Users", "Other");
+    when(mockCollationsRs.getString(3)).thenReturn("Name", "FullName", "Name");
+    when(mockCollationsRs.getString(4))
+        .thenReturn("Japanese_CI_AS", "Latin1_General_100_CI_AS_SC_UTF8", "Greek_CI_AS");
+    when(mockCollationsRs.getInt(5)).thenReturn(932, 0, 1253);
+    when(mockCollationsRs.wasNull()).thenReturn(false, true, false);
 
     SQLServerInformationSchemaScanner scanner =
         new SQLServerInformationSchemaScanner(mockConnection, "testdb");
@@ -95,6 +114,8 @@ public class SQLServerInformationSchemaScannerTest {
     assertFalse(col1.isNullable());
     assertFalse(col1.isGenerated());
     assertTrue(col1.isPrimaryKey());
+    assertNull(col1.collation());
+    assertNull(col1.codePage());
 
     SourceColumn col2 = table.columns().get(1);
     assertEquals("Name", col2.name());
@@ -102,6 +123,8 @@ public class SQLServerInformationSchemaScannerTest {
     assertTrue(col2.isNullable());
     assertFalse(col2.isGenerated());
     assertFalse(col2.isPrimaryKey());
+    assertEquals("Japanese_CI_AS", col2.collation());
+    assertEquals(Integer.valueOf(932), col2.codePage());
 
     SourceColumn col3 = table.columns().get(2);
     assertEquals("FullName", col3.name());
@@ -109,6 +132,50 @@ public class SQLServerInformationSchemaScannerTest {
     assertTrue(col3.isNullable());
     assertTrue(col3.isGenerated());
     assertFalse(col3.isPrimaryKey());
+    assertEquals("Latin1_General_100_CI_AS_SC_UTF8", col3.collation());
+    assertNull(col3.codePage());
+
+    verify(mockCollationsStmt).setString(1, "dbo");
+    verify(mockCollationsStmt).setString(2, "dbo");
+  }
+
+  @Test
+  public void testScanWithoutSchemaReadsCollationsOfAllSchemas() throws SQLException {
+    // Without a schema, getTables returns the tables of all schemas, so the collations are read
+    // for all schemas too and matched by schema and table.
+    when(mockConnection.getSchema()).thenReturn(null);
+    when(mockMetaData.getTables(any(), eq(null), eq("%"), eq(new String[] {"TABLE"})))
+        .thenReturn(mockTablesRs);
+    when(mockTablesRs.next()).thenReturn(true, false);
+    when(mockTablesRs.getString("TABLE_SCHEM")).thenReturn("sales");
+    when(mockTablesRs.getString("TABLE_NAME")).thenReturn("Users");
+
+    when(mockMetaData.getColumns(any(), eq(null), eq("Users"), eq("%"))).thenReturn(mockColsRs);
+    when(mockColsRs.next()).thenReturn(true, false);
+    when(mockColsRs.getString("COLUMN_NAME")).thenReturn("Name");
+    when(mockColsRs.getString("TYPE_NAME")).thenReturn("varchar");
+    when(mockColsRs.getString("IS_NULLABLE")).thenReturn("YES");
+    when(mockColsRs.getString("IS_GENERATEDCOLUMN")).thenReturn("NO");
+
+    when(mockMetaData.getPrimaryKeys(any(), eq(null), eq("Users"))).thenReturn(mockPkRs);
+    when(mockPkRs.next()).thenReturn(false);
+
+    // Users.Name exists in dbo and in sales with different collations.
+    when(mockCollationsRs.next()).thenReturn(true, true, false);
+    when(mockCollationsRs.getString(1)).thenReturn("dbo", "sales");
+    when(mockCollationsRs.getString(2)).thenReturn("Users", "Users");
+    when(mockCollationsRs.getString(3)).thenReturn("Name", "Name");
+    when(mockCollationsRs.getString(4)).thenReturn("Greek_CI_AS", "Japanese_CI_AS");
+    when(mockCollationsRs.getInt(5)).thenReturn(1253, 932);
+    when(mockCollationsRs.wasNull()).thenReturn(false, false);
+
+    SourceSchema schema = new SQLServerInformationSchemaScanner(mockConnection, "testdb").scan();
+
+    SourceColumn column = schema.table("Users").columns().get(0);
+    assertEquals("Japanese_CI_AS", column.collation());
+    assertEquals(Integer.valueOf(932), column.codePage());
+    verify(mockCollationsStmt).setString(1, null);
+    verify(mockCollationsStmt).setString(2, null);
   }
 
   @Test
@@ -116,6 +183,7 @@ public class SQLServerInformationSchemaScannerTest {
     when(mockMetaData.getTables(any(), eq("dbo"), eq("%"), eq(new String[] {"TABLE"})))
         .thenReturn(mockTablesRs);
     when(mockTablesRs.next()).thenReturn(true, false);
+    when(mockTablesRs.getString("TABLE_SCHEM")).thenReturn("dbo");
     when(mockTablesRs.getString("TABLE_NAME")).thenReturn("Orders");
 
     when(mockMetaData.getColumns(any(), eq("dbo"), eq("Orders"), eq("%"))).thenReturn(mockColsRs);

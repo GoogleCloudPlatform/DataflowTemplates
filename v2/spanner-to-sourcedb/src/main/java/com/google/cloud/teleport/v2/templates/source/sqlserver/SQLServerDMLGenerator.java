@@ -31,10 +31,13 @@ import com.google.cloud.teleport.v2.templates.exceptions.InvalidDMLGenerationExc
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorRequest;
 import com.google.cloud.teleport.v2.templates.models.DMLGeneratorResponse;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -45,7 +48,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONObject;
@@ -66,6 +71,8 @@ import org.json.JSONObject;
  *       N'...'} literals used before; all other strings are sent as {@code varchar}, like the
  *       {@code '...'} literals used before (the connector sets {@code
  *       sendStringParametersAsUnicode=false} on the writer connections unless the shard sets it).
+ *       Text that is not ASCII is sent as Unicode and converted with the collation of the column,
+ *       and rejected if the column cannot store it, see {@link #getStringBinding}.
  *   <li>Spanner {@code BYTES} values are bound as the decoded bytes, cast to text or {@code
  *       uniqueidentifier} for those columns as before.
  *   <li>{@code bit} columns receive booleans, binary columns receive bytes, and all other columns
@@ -127,6 +134,57 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
           "datetime2", "DATETIME2",
           "datetime", "DATETIME",
           "smalldatetime", "SMALLDATETIME");
+
+  /**
+   * Character types that store text in the code page of the collation of the column (unless it is a
+   * {@code _UTF8} collation).
+   */
+  private static final ImmutableSet<String> CODE_PAGE_TEXT_TYPES =
+      ImmutableSet.of("varchar", "char", "text");
+
+  /** {@code sysname} is {@code nvarchar(128)}. */
+  private static final String SYSNAME_TYPE = "sysname";
+
+  private static final Pattern COLLATION_NAME = Pattern.compile("\\w+");
+
+  /**
+   * Java charsets of the SQL Server code pages ({@code COLLATIONPROPERTY(collation, 'CodePage')})
+   * of non-Unicode text, without the charsets that this JVM does not support. A {@code _UTF8}
+   * collation (code page 65001) stores any text.
+   */
+  private static final ImmutableMap<Integer, Charset> CODE_PAGE_CHARSETS =
+      Stream.of(
+              Map.entry(437, "IBM437"),
+              Map.entry(850, "IBM850"),
+              Map.entry(874, "x-windows-874"),
+              Map.entry(932, "windows-31j"),
+              Map.entry(936, "x-mswin-936"),
+              Map.entry(949, "x-windows-949"),
+              Map.entry(950, "x-windows-950"),
+              Map.entry(1250, "windows-1250"),
+              Map.entry(1251, "windows-1251"),
+              Map.entry(1252, "windows-1252"),
+              Map.entry(1253, "windows-1253"),
+              Map.entry(1254, "windows-1254"),
+              Map.entry(1255, "windows-1255"),
+              Map.entry(1256, "windows-1256"),
+              Map.entry(1257, "windows-1257"),
+              Map.entry(1258, "windows-1258"))
+          .filter(e -> Charset.isSupported(e.getValue()))
+          .collect(
+              ImmutableMap.toImmutableMap(Map.Entry::getKey, e -> Charset.forName(e.getValue())));
+
+  private static final String XML_TYPE = "xml";
+
+  private static final String JSON_TYPE = "json";
+
+  /** SQL fragment converting bytes of an XML document to {@code xml}. */
+  @VisibleForTesting static final String XML_FROM_BYTES = "CAST(? AS XML)";
+
+  /** The encoding declared by the XML declaration at the start of a document, if any. */
+  private static final Pattern XML_ENCODING_DECLARATION =
+      Pattern.compile(
+          "^\\uFEFF?<\\?xml\\s[^>]*?\\bencoding\\s*=\\s*" + "([\"'])([A-Za-z][\\w.-]*)\\1");
 
   private static final ImmutableSet<String> BINARY_TYPES =
       ImmutableSet.of("binary", "varbinary", "image");
@@ -454,7 +512,7 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
       return getBytesBinding(sourceType, bytes);
     }
     String value = getSpannerValueText(colType, valuesJson, colName, sourceType);
-    return getTextBinding(sourceType, value, code, sourceDbTimezoneOffset);
+    return getTextBinding(sourceColDef, sourceType, value, code, sourceDbTimezoneOffset);
   }
 
   /**
@@ -484,12 +542,19 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
    * sourceType}.
    */
   private static ColumnBinding getTextBinding(
-      String sourceType, String value, Type.Code code, String sourceDbTimezoneOffset) {
+      SourceColumn sourceColDef,
+      String sourceType,
+      String value,
+      Type.Code code,
+      String sourceDbTimezoneOffset) {
     String cleaned = DMLGeneratorUtils.removeNullBytes(value);
     if (NATIONAL_TEXT_TYPES.contains(sourceType)) {
       return ColumnBinding.of(PreparedStatementValue.ofNString(cleaned));
     }
-    if (TEXT_TYPES.contains(sourceType) || UNIQUEIDENTIFIER_TYPE.equals(sourceType)) {
+    if (TEXT_TYPES.contains(sourceType)) {
+      return getStringBinding(sourceColDef, sourceType, cleaned);
+    }
+    if (UNIQUEIDENTIFIER_TYPE.equals(sourceType)) {
       return ColumnBinding.of(PreparedStatementValue.ofString(cleaned));
     }
     if (DATETIME_TYPES.containsKey(sourceType)) {
@@ -525,6 +590,111 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
       return ColumnBinding.of(toDoubleValue(value, number));
     }
     return ColumnBinding.of(number);
+  }
+
+  /**
+   * Binding of a string for a column of one of the {@link #TEXT_TYPES}. ASCII text, which all code
+   * pages store as is, is sent as {@code varchar}. The driver would convert other text to the code
+   * page of the database of the connection, so for {@code varchar} / {@code char} / {@code text}
+   * columns it is sent as Unicode and converted to {@code varchar} with the collation of the column
+   * ({@code CAST(? COLLATE <collation> AS VARCHAR(MAX))}, a {@code varchar} value, so a key column
+   * is still compared without converting the column). Text that the code page of the column cannot
+   * store is rejected: SQL Server would silently replace its characters (e.g. with {@code ?}).
+   * {@code sysname} ({@code nvarchar}) and {@code json} columns receive such text as Unicode, and
+   * {@code xml} columns as described in {@link #getXmlBinding}. Other types (date/time, ...)
+   * receive it as {@code varchar}, as before.
+   */
+  @VisibleForTesting
+  static ColumnBinding getStringBinding(
+      SourceColumn sourceColDef, String sourceType, String value) {
+    if (XML_TYPE.equals(sourceType)) {
+      return getXmlBinding(sourceColDef, value);
+    }
+    if (CharMatcher.ascii().matchesAllOf(value)) {
+      return ColumnBinding.of(PreparedStatementValue.ofString(value));
+    }
+    if (SYSNAME_TYPE.equals(sourceType) || JSON_TYPE.equals(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.ofNString(value));
+    }
+    if (!CODE_PAGE_TEXT_TYPES.contains(sourceType)) {
+      return ColumnBinding.of(PreparedStatementValue.ofString(value));
+    }
+    checkCodePage(sourceColDef, value);
+    String collation = sourceColDef.collation();
+    if (collation == null || !COLLATION_NAME.matcher(collation).matches()) {
+      // Unknown collation: SQL Server converts the value with the collation of the column.
+      return ColumnBinding.of(PreparedStatementValue.ofNString(value));
+    }
+    return ColumnBinding.of(
+        "CAST(? COLLATE " + collation + " AS VARCHAR(MAX))",
+        ImmutableList.of(PreparedStatementValue.ofNString(value)));
+  }
+
+  /**
+   * Binding of an XML document for an {@code xml} column. SQL Server parses a {@code varchar} or
+   * {@code nvarchar} document with the code page of the database or as UTF-16, and fails if the XML
+   * declaration names another encoding. ASCII text without an encoding declaration is sent as
+   * {@code varchar}, as before. Other documents are sent as bytes in the encoding of their
+   * declaration (UTF-8 without one), which SQL Server parses like an XML parser ({@code CAST(? AS
+   * XML)}). A document that its declared encoding cannot represent (SQL Server would silently
+   * replace its characters with {@code ?}) or with an encoding unknown to Java is rejected.
+   */
+  private static ColumnBinding getXmlBinding(SourceColumn sourceColDef, String value) {
+    Matcher declaration = XML_ENCODING_DECLARATION.matcher(value);
+    boolean hasEncoding = declaration.find();
+    if (!hasEncoding && CharMatcher.ascii().matchesAllOf(value)) {
+      return ColumnBinding.of(PreparedStatementValue.ofString(value));
+    }
+    Charset charset = StandardCharsets.UTF_8;
+    if (hasEncoding) {
+      String encoding = declaration.group(2);
+      if (encoding.equalsIgnoreCase("UCS-2") || encoding.equalsIgnoreCase("ISO-10646-UCS-2")) {
+        // SQL Server reads UCS-2 as UTF-16.
+        encoding = "UTF-16";
+      }
+      try {
+        charset = Charset.forName(encoding);
+      } catch (IllegalArgumentException e) {
+        throw new InvalidDMLGenerationException(
+            String.format(
+                "Cannot write '%s' to column %s: the encoding %s of its XML declaration is not"
+                    + " supported.",
+                StringUtils.abbreviate(value, 64), sourceColDef.name(), encoding),
+            e);
+      }
+    }
+    if (!charset.canEncode() || !charset.newEncoder().canEncode(value)) {
+      throw new InvalidDMLGenerationException(
+          String.format(
+              "Cannot write '%s' to column %s: the encoding %s of the XML document cannot represent"
+                  + " all of its characters, SQL Server would silently replace them (e.g. with"
+                  + " '?').",
+              StringUtils.abbreviate(value, 64), sourceColDef.name(), charset.name()));
+    }
+    return ColumnBinding.of(
+        XML_FROM_BYTES, ImmutableList.of(PreparedStatementValue.ofBytes(value.getBytes(charset))));
+  }
+
+  /**
+   * Rejects {@code value} if the code page of the collation of the column cannot store all of its
+   * characters. Code pages without a known Java charset are not checked.
+   */
+  private static void checkCodePage(SourceColumn sourceColDef, String value) {
+    Integer codePage = sourceColDef.codePage();
+    Charset charset = codePage == null ? null : CODE_PAGE_CHARSETS.get(codePage);
+    if (charset == null) {
+      return;
+    }
+    if (!charset.newEncoder().canEncode(value)) {
+      throw new InvalidDMLGenerationException(
+          String.format(
+              "Cannot write '%s' to column %s: its collation %s (code page %d) cannot store all of"
+                  + " its characters, SQL Server would silently replace them (e.g. with '?').",
+              StringUtils.abbreviate(value, 64),
+              sourceColDef.name(),
+              sourceColDef.collation(),
+              codePage));
+    }
   }
 
   /**
@@ -664,7 +834,8 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
   /**
    * Maps a custom transformation value of a source column to a {@link ColumnBinding}. The value is
    * written as returned: bound to a plain {@code ?} with the setter of its Java type, without any
-   * conversion. Strings for national character columns are sent as Unicode.
+   * conversion. Strings for national character columns are sent as Unicode, strings for other
+   * character columns as described in {@link #getStringBinding}.
    *
    * <p>SQL Server does not convert a string parameter to a binary column, so a {@code String} for a
    * {@code binary} / {@code varbinary} / {@code image} column is read as hexadecimal text (with or
@@ -682,6 +853,9 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
     String sourceType = DMLGeneratorUtils.normalizeSourceType(sourceColDef.type());
     if (customValue instanceof String && NATIONAL_TEXT_TYPES.contains(sourceType)) {
       return ColumnBinding.of(PreparedStatementValue.ofNString((String) customValue));
+    }
+    if (customValue instanceof String && TEXT_TYPES.contains(sourceType)) {
+      return getStringBinding(sourceColDef, sourceType, (String) customValue);
     }
     if (customValue instanceof String && BINARY_TYPES.contains(sourceType)) {
       return ColumnBinding.of(
