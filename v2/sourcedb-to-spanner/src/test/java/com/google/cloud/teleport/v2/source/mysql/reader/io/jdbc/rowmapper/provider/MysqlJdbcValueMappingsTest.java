@@ -16,15 +16,22 @@
 package com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.rowmapper.provider;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMapper;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueMapper;
+import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.DateTime;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
-import java.sql.Date;
+import java.sql.ResultSet;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.concurrent.TimeUnit;
+import org.apache.avro.generic.GenericRecord;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -139,39 +146,47 @@ public class MysqlJdbcValueMappingsTest {
   }
 
   @Test
-  public void testSqlDateToAvroTimestampMicros() throws Exception {
-    Field field = MysqlJdbcValueMappings.class.getDeclaredField("sqlDateToAvroTimestampMicros");
-    field.setAccessible(true);
-    @SuppressWarnings("unchecked")
-    ResultSetValueMapper<Date> mapper = (ResultSetValueMapper<Date>) field.get(null);
+  public void testLocalDateAndDateTimePre1582Mappings() throws Exception {
+    MysqlJdbcValueMappings mappings = new MysqlJdbcValueMappings();
+    ResultSet rs = mock(ResultSet.class);
+    JdbcValueMapper<?> dateMapper = mappings.getMappings().get("DATE");
+    JdbcValueMapper<?> dateTimeMapper = mappings.getMappings().get("DATETIME");
 
-    // Standard date
-    long epochMicros1 = TimeUnit.DAYS.toMicros(LocalDate.parse("2012-09-17").toEpochDay());
-    Date d1 = Date.valueOf("2012-09-17");
-    assertEquals(epochMicros1, (long) mapper.map(d1, null));
+    for (LocalDate d :
+        new LocalDate[] {
+          LocalDate.of(1000, 1, 1),
+          LocalDate.of(1582, 10, 4),
+          LocalDate.of(1582, 10, 14),
+          LocalDate.of(1970, 1, 1),
+          LocalDate.of(2000, 2, 29),
+          LocalDate.of(2012, 9, 17),
+          LocalDate.of(2024, 2, 29),
+          LocalDate.of(9999, 12, 31)
+        }) {
+      when(rs.getObject("d_col", LocalDate.class)).thenReturn(d);
+      assertEquals(
+          Long.valueOf(TimeUnit.DAYS.toMicros(d.toEpochDay())),
+          dateMapper.mapValue(rs, "d_col", null));
+    }
 
-    // Min date (1000-01-01)
-    long epochMicros2 = TimeUnit.DAYS.toMicros(LocalDate.parse("1000-01-01").toEpochDay());
-    Date d2 = Date.valueOf("1000-01-01");
-    assertEquals(epochMicros2, (long) mapper.map(d2, null));
+    for (LocalDateTime dt :
+        new LocalDateTime[] {
+          LocalDateTime.of(1000, 1, 1, 0, 0, 0),
+          LocalDateTime.of(1582, 10, 4, 12, 30, 45, 123_456_000),
+          LocalDateTime.of(1582, 10, 14, 0, 0, 0),
+          LocalDateTime.of(9999, 12, 31, 23, 59, 59, 999_999_000)
+        }) {
+      when(rs.getObject("dt_col", LocalDateTime.class)).thenReturn(dt);
+      GenericRecord rec = (GenericRecord) dateTimeMapper.mapValue(rs, "dt_col", null);
+      assertEquals((int) dt.toLocalDate().toEpochDay(), rec.get(DateTime.DATE_FIELD_NAME));
+      assertEquals(
+          TimeUnit.NANOSECONDS.toMicros(dt.toLocalTime().toNanoOfDay()),
+          rec.get(DateTime.TIME_FIELD_NAME));
+    }
 
-    // Max date (9999-12-31)
-    long epochMicros3 = TimeUnit.DAYS.toMicros(LocalDate.parse("9999-12-31").toEpochDay());
-    Date d3 = Date.valueOf("9999-12-31");
-    assertEquals(epochMicros3, (long) mapper.map(d3, null));
-
-    // Leap year (2000-02-29)
-    long epochMicros4 = TimeUnit.DAYS.toMicros(LocalDate.parse("2000-02-29").toEpochDay());
-    Date d4 = Date.valueOf("2000-02-29");
-    assertEquals(epochMicros4, (long) mapper.map(d4, null));
-
-    // Leap year (2024-02-29)
-    long epochMicros5 = TimeUnit.DAYS.toMicros(LocalDate.parse("2024-02-29").toEpochDay());
-    Date d5 = Date.valueOf("2024-02-29");
-    assertEquals(epochMicros5, (long) mapper.map(d5, null));
-
-    // Epoch day zero (1970-01-01)
-    Date d6 = Date.valueOf("1970-01-01");
-    assertEquals(0L, (long) mapper.map(d6, null));
+    when(rs.getObject("null_d", LocalDate.class)).thenReturn(null);
+    assertNull(dateMapper.mapValue(rs, "null_d", null));
+    when(rs.getObject("null_dt", LocalDateTime.class)).thenReturn(null);
+    assertNull(dateTimeMapper.mapValue(rs, "null_dt", null));
   }
 }

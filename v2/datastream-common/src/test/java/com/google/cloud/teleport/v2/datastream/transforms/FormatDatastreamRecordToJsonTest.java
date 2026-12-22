@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.apache.avro.LogicalTypes;
@@ -266,6 +267,61 @@ public class FormatDatastreamRecordToJsonTest {
     maxRecord.put("time", 86399999999L);
     UnifiedTypesFormatter.handleDatastreamRecordType("max", schema, maxRecord, jsonObject);
     assertEquals("9999-12-31T23:59:59.999999Z", jsonObject.get("max").asText());
+  }
+
+  @Test
+  public void testTimestampTzRecordFullRangeNoOverflow() {
+    Schema schema =
+        SchemaBuilder.builder()
+            .record("timestampTz")
+            .fields()
+            .requiredLong("timestamp")
+            .requiredInt("offset")
+            .endRecord();
+    ObjectNode jsonObject = new ObjectNode(new JsonNodeFactory(true));
+
+    // Post-2262 (would overflow signed 64-bit nanos if scaled directly via micros * 1000).
+    GenericData.Record maxRecord = new GenericData.Record(schema);
+    maxRecord.put(
+        "timestamp",
+        Instant.parse("9999-12-31T23:59:59Z").getEpochSecond() * 1_000_000L + 999_999L);
+    maxRecord.put("offset", 0);
+    UnifiedTypesFormatter.handleDatastreamRecordType("max", schema, maxRecord, jsonObject);
+    assertEquals("9999-12-31T23:59:59.999999Z", jsonObject.get("max").asText());
+
+    // Pre-1677 boundary.
+    GenericData.Record minRecord = new GenericData.Record(schema);
+    minRecord.put("timestamp", Instant.parse("0001-01-01T00:00:00Z").getEpochSecond() * 1_000_000L);
+    minRecord.put("offset", 0);
+    UnifiedTypesFormatter.handleDatastreamRecordType("min", schema, minRecord, jsonObject);
+    assertEquals("0001-01-01T00:00:00Z", jsonObject.get("min").asText());
+
+    // Pre-1970 negative fractional microseconds.
+    GenericData.Record preEpochRecord = new GenericData.Record(schema);
+    preEpochRecord.put("timestamp", -1_000_000L + 123_456L);
+    preEpochRecord.put("offset", 0);
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "pre_epoch", schema, preEpochRecord, jsonObject);
+    assertEquals("1969-12-31T23:59:59.123456Z", jsonObject.get("pre_epoch").asText());
+
+    // Non-zero offsets (+05:30 and -05:00) at boundary timestamps normalize back to the UTC
+    // instant.
+    GenericData.Record maxWithPositiveOffset = new GenericData.Record(schema);
+    maxWithPositiveOffset.put(
+        "timestamp",
+        Instant.parse("9999-12-31T23:59:59Z").getEpochSecond() * 1_000_000L + 999_999L);
+    maxWithPositiveOffset.put("offset", 19_800_000); // +05:30 in millis
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "max_pos_offset", schema, maxWithPositiveOffset, jsonObject);
+    assertEquals("9999-12-31T23:59:59.999999Z", jsonObject.get("max_pos_offset").asText());
+
+    GenericData.Record minWithNegativeOffset = new GenericData.Record(schema);
+    minWithNegativeOffset.put(
+        "timestamp", Instant.parse("0001-01-01T00:00:00Z").getEpochSecond() * 1_000_000L);
+    minWithNegativeOffset.put("offset", -18_000_000); // -05:00 in millis
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "min_neg_offset", schema, minWithNegativeOffset, jsonObject);
+    assertEquals("0001-01-01T00:00:00Z", jsonObject.get("min_neg_offset").asText());
   }
 
   @Test
