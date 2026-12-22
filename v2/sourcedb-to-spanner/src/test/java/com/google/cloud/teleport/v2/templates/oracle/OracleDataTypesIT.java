@@ -73,7 +73,7 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
    * records:
    *
    * <ul>
-   *   <li><b>Float/Real 32-bit Truncation Bounds</b>: While JDBC `ResultSet::getFloat()` limits
+   *   <li><b>BINARY_FLOAT 32-bit Truncation Bounds</b>: While JDBC `ResultSet::getFloat()` limits
    *       bounds to 32-bit extraction (e.g. `922337203685477L` becomes `9.2233718E14`), Gson
    *       serialization in Java can misrepresent native Double rounding boundaries (converting
    *       `9.2233718E14d` to `"9.2233718E14"`). Pipeline data validations actively assert against
@@ -497,95 +497,98 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "float_table",
         java.util.Arrays.asList(
-            Map.of("float_col", 9.2233718E14d, "id", 1L),
-            Map.of("float_col", -9.2233718E14d, "id", 2L),
+            Map.of("float_col", 922337203685477.0d, "id", 1L),
+            Map.of("float_col", -922337203685477.0d, "id", 2L),
             Map.of("float_col", 0.0d, "id", 3L),
-            Map.of("float_col", 1.0E8d, "id", 5L),
-            Map.of("float_col", -1.0E8d, "id", 6L),
+            Map.of("float_col", 99999999.99d, "id", 5L),
+            Map.of("float_col", -99999999.99d, "id", 6L),
             Map.of("float_col", 0.0d, "id", 7L),
-            Map.of("float_col", 1.0E8d, "id", 8L)));
+            Map.of("float_col", 99999999.99d, "id", 8L),
+            Map.of("float_col", 9007199254740992.0d, "id", 9L),
+            Map.of("float_col", 2.2250738585072014E-100d, "id", 10L),
+            Map.of("float_col", 1.7976931348623157E+100d, "id", 11L)));
     expectedData.put(
         "float_to_numeric_table",
         java.util.Arrays.asList(
-            Map.of("float_col", "922337180000000", "id", 1L),
-            Map.of("float_col", "-922337180000000", "id", 2L),
+            Map.of("float_col", "922337203685477", "id", 1L),
+            Map.of("float_col", "-922337203685477", "id", 2L),
             Map.of("float_col", "0", "id", 3L),
-            Map.of("float_col", "100000000", "id", 5L),
-            Map.of("float_col", "-100000000", "id", 6L),
+            Map.of("float_col", "99999999.99", "id", 5L),
+            Map.of("float_col", "-99999999.99", "id", 6L),
             Map.of("float_col", "0", "id", 7L),
-            Map.of("float_col", "100000000", "id", 8L)));
+            Map.of("float_col", "99999999.99", "id", 8L)));
     expectedData.put(
         "float_to_string_table",
         java.util.Arrays.asList(
-            Map.of("float_col", "9.2233718E14", "id", 1L),
-            Map.of("float_col", "-9.2233718E14", "id", 2L),
+            Map.of("float_col", "9.22337203685477E14", "id", 1L),
+            Map.of("float_col", "-9.22337203685477E14", "id", 2L),
             Map.of("float_col", "0.0", "id", 3L),
-            Map.of("float_col", "1.0E8", "id", 5L),
-            Map.of("float_col", "-1.0E8", "id", 6L),
+            Map.of("float_col", "9.999999999E7", "id", 5L),
+            Map.of("float_col", "-9.999999999E7", "id", 6L),
             Map.of("float_col", "0.0", "id", 7L),
-            Map.of("float_col", "1.0E8", "id", 8L)));
+            Map.of("float_col", "9.999999999E7", "id", 8L)));
     expectedData.put("float_to_int64_table", java.util.Arrays.asList());
     expectedData.put(
         "double_precision_table",
         java.util.Arrays.asList(
-            Map.of("id", 1L, "double_precision_col", 9.2233718E14d),
-            Map.of("id", 2L, "double_precision_col", -9.2233718E14d),
+            Map.of("id", 1L, "double_precision_col", 922337203685477.0d),
+            Map.of("id", 2L, "double_precision_col", -922337203685477.0d),
             Map.of("id", 3L, "double_precision_col", 0.0d),
-            Map.of("id", 5L, "double_precision_col", 1.0E8d),
-            Map.of("id", 6L, "double_precision_col", -1.0E8d),
+            Map.of("id", 5L, "double_precision_col", 99999999.99d),
+            Map.of("id", 6L, "double_precision_col", -99999999.99d),
             Map.of("id", 7L, "double_precision_col", 0.0d),
-            Map.of("id", 8L, "double_precision_col", 1.0E8d)));
+            Map.of("id", 8L, "double_precision_col", 99999999.99d)));
     expectedData.put(
         "double_precision_to_numeric_table",
         java.util.Arrays.asList(
-            Map.of("id", 1L, "double_precision_col", "922337180000000"),
-            Map.of("id", 2L, "double_precision_col", "-922337180000000"),
+            Map.of("id", 1L, "double_precision_col", "922337203685477"),
+            Map.of("id", 2L, "double_precision_col", "-922337203685477"),
             Map.of("id", 3L, "double_precision_col", "0"),
-            Map.of("id", 5L, "double_precision_col", "100000000"),
-            Map.of("id", 6L, "double_precision_col", "-100000000"),
+            Map.of("id", 5L, "double_precision_col", "99999999.99"),
+            Map.of("id", 6L, "double_precision_col", "-99999999.99"),
             Map.of("id", 7L, "double_precision_col", "0"),
-            Map.of("id", 8L, "double_precision_col", "100000000")));
+            Map.of("id", 8L, "double_precision_col", "99999999.99")));
     expectedData.put(
         "double_precision_to_string_table",
         java.util.Arrays.asList(
-            Map.of("id", 1L, "double_precision_col", "9.2233718E14"),
-            Map.of("id", 2L, "double_precision_col", "-9.2233718E14"),
+            Map.of("id", 1L, "double_precision_col", "9.22337203685477E14"),
+            Map.of("id", 2L, "double_precision_col", "-9.22337203685477E14"),
             Map.of("id", 3L, "double_precision_col", "0.0"),
-            Map.of("id", 5L, "double_precision_col", "1.0E8"),
-            Map.of("id", 6L, "double_precision_col", "-1.0E8"),
+            Map.of("id", 5L, "double_precision_col", "9.999999999E7"),
+            Map.of("id", 6L, "double_precision_col", "-9.999999999E7"),
             Map.of("id", 7L, "double_precision_col", "0.0"),
-            Map.of("id", 8L, "double_precision_col", "1.0E8")));
+            Map.of("id", 8L, "double_precision_col", "9.999999999E7")));
     expectedData.put("double_precision_to_int64_table", java.util.Arrays.asList());
     expectedData.put(
         "real_table",
         java.util.Arrays.asList(
-            Map.of("id", 1L, "real_col", 9.2233718E14d),
-            Map.of("id", 2L, "real_col", -9.2233718E14d),
+            Map.of("id", 1L, "real_col", 922337203685477.0d),
+            Map.of("id", 2L, "real_col", -922337203685477.0d),
             Map.of("id", 3L, "real_col", 0.0d),
-            Map.of("id", 5L, "real_col", 1.0E8d),
-            Map.of("id", 6L, "real_col", -1.0E8d),
+            Map.of("id", 5L, "real_col", 99999999.99d),
+            Map.of("id", 6L, "real_col", -99999999.99d),
             Map.of("id", 7L, "real_col", 0.0d),
-            Map.of("id", 8L, "real_col", 1.0E8d)));
+            Map.of("id", 8L, "real_col", 99999999.99d)));
     expectedData.put(
         "real_to_numeric_table",
         java.util.Arrays.asList(
-            Map.of("id", 1L, "real_col", "922337180000000"),
-            Map.of("id", 2L, "real_col", "-922337180000000"),
+            Map.of("id", 1L, "real_col", "922337203685477"),
+            Map.of("id", 2L, "real_col", "-922337203685477"),
             Map.of("id", 3L, "real_col", "0"),
-            Map.of("id", 5L, "real_col", "100000000"),
-            Map.of("id", 6L, "real_col", "-100000000"),
+            Map.of("id", 5L, "real_col", "99999999.99"),
+            Map.of("id", 6L, "real_col", "-99999999.99"),
             Map.of("id", 7L, "real_col", "0"),
-            Map.of("id", 8L, "real_col", "100000000")));
+            Map.of("id", 8L, "real_col", "99999999.99")));
     expectedData.put(
         "real_to_string_table",
         java.util.Arrays.asList(
-            Map.of("id", 1L, "real_col", "9.2233718E14"),
-            Map.of("id", 2L, "real_col", "-9.2233718E14"),
+            Map.of("id", 1L, "real_col", "9.22337203685477E14"),
+            Map.of("id", 2L, "real_col", "-9.22337203685477E14"),
             Map.of("id", 3L, "real_col", "0.0"),
-            Map.of("id", 5L, "real_col", "1.0E8"),
-            Map.of("id", 6L, "real_col", "-1.0E8"),
+            Map.of("id", 5L, "real_col", "9.999999999E7"),
+            Map.of("id", 6L, "real_col", "-9.999999999E7"),
             Map.of("id", 7L, "real_col", "0.0"),
-            Map.of("id", 8L, "real_col", "1.0E8")));
+            Map.of("id", 8L, "real_col", "9.999999999E7")));
     expectedData.put("real_to_int64_table", java.util.Arrays.asList());
     expectedData.put(
         "binary_float_table",
@@ -769,12 +772,27 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "interval_year_to_month_table",
         java.util.Arrays.asList(
-            Map.of("interval_year_to_month_col", "99-11", "id", 1L),
-            Map.of("interval_year_to_month_col", "-99-11", "id", 2L)));
+            Map.of("interval_year_to_month_col", "+99-11", "id", 1L),
+            Map.of("interval_year_to_month_col", "-99-11", "id", 2L),
+            Map.of("interval_year_to_month_col", "+01-02", "id", 3L),
+            Map.of("interval_year_to_month_col", "+00-05", "id", 4L),
+            Map.of("interval_year_to_month_col", "-00-06", "id", 5L)));
+    expectedData.put(
+        "interval_year4_to_month_table",
+        java.util.Arrays.asList(Map.of("interval_year4_to_month_col", "+0001-02", "id", 1L)));
     expectedData.put(
         "interval_day_to_second_table",
         java.util.Arrays.asList(
-            Map.of("interval_day_to_second_col", "99 23:59:59.999999", "id", 3L)));
+            Map.of("interval_day_to_second_col", "+99 23:59:59.999999", "id", 3L),
+            Map.of("interval_day_to_second_col", "+01 02:03:04.500000", "id", 4L)));
+    expectedData.put(
+        "interval_day3_to_second0_table",
+        java.util.Arrays.asList(Map.of("interval_day3_to_second0_col", "+001 02:03:04", "id", 1L)));
+    expectedData.put(
+        "interval_day2_to_second9_table",
+        java.util.Arrays.asList(
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.123456789", "id", 1L),
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.500000000", "id", 2L)));
     expectedData.put(
         "raw_table",
         java.util.Arrays.asList(

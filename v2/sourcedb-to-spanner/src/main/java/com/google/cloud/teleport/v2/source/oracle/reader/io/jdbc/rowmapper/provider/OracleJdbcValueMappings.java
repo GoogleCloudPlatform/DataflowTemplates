@@ -22,15 +22,19 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueExtra
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.ResultSetValueMapper;
 import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.CustomSchema.TimestampNano;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableMap;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.generic.GenericRecordBuilder;
 import org.slf4j.Logger;
@@ -69,6 +73,158 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
 
   private static final ResultSetValueMapper<ZonedDateTime> zonedDateTimeToAvroTimestampNano =
       (value, schema) -> toTimestampNano(value.toInstant());
+
+  private static final int DEFAULT_INTERVAL_LEADING_PRECISION = 2;
+  private static final int DEFAULT_INTERVAL_FRACTIONAL_SECONDS_PRECISION = 6;
+  private static final Pattern INTERVAL_YM_PATTERN = Pattern.compile("^([+-]?)(\\d+)-(\\d+)$");
+  private static final Pattern INTERVAL_DS_PATTERN =
+      Pattern.compile("^([+-]?)(\\d+)\\s+(\\d+):(\\d+):(\\d+)(?:\\.(\\d+))?$");
+
+  private static final ResultSetValueExtractor<String> intervalYearToMonthExtractor =
+      (rs, fieldName) -> {
+        String raw = rs.getString(fieldName);
+        if (raw == null) {
+          return null;
+        }
+        int yearPrecision = DEFAULT_INTERVAL_LEADING_PRECISION;
+        ResultSetMetaData meta = rs.getMetaData();
+        if (meta != null) {
+          int colIdx = rs.findColumn(fieldName);
+          if (colIdx > 0) {
+            int precision = meta.getPrecision(colIdx);
+            if (precision >= 0) {
+              yearPrecision = precision;
+            }
+          }
+        }
+        return formatIntervalYearToMonth(raw, yearPrecision);
+      };
+
+  private static final ResultSetValueExtractor<String> intervalDayToSecondExtractor =
+      (rs, fieldName) -> {
+        String raw = rs.getString(fieldName);
+        if (raw == null) {
+          return null;
+        }
+        int dayPrecision = DEFAULT_INTERVAL_LEADING_PRECISION;
+        int secondScale = DEFAULT_INTERVAL_FRACTIONAL_SECONDS_PRECISION;
+        ResultSetMetaData meta = rs.getMetaData();
+        if (meta != null) {
+          int colIdx = rs.findColumn(fieldName);
+          if (colIdx > 0) {
+            int precision = meta.getPrecision(colIdx);
+            if (precision >= 0) {
+              dayPrecision = precision;
+            }
+            int scale = meta.getScale(colIdx);
+            if (scale >= 0) {
+              secondScale = scale;
+            }
+          }
+        }
+        return formatIntervalDayToSecond(raw, dayPrecision, secondScale);
+      };
+
+  /**
+   * Formats an Oracle {@code INTERVAL YEAR TO MONTH} string from ojdbc (e.g. {@code "1-2"}, {@code
+   * "-1-2"}) into Oracle's canonical {@code TO_CHAR} representation with explicit sign and
+   * zero-padding (e.g. {@code "+01-02"}, {@code "-01-02"}).
+   */
+  @VisibleForTesting
+  static String formatIntervalYearToMonth(String raw, int yearPrecision) {
+    if (raw == null) {
+      return null;
+    }
+    Matcher matcher = INTERVAL_YM_PATTERN.matcher(raw.trim());
+    if (!matcher.matches()) {
+      return raw;
+    }
+    String years = matcher.group(2);
+    String months = matcher.group(3);
+    char sign =
+        ("-".equals(matcher.group(1)) && !(isAllZeroes(years) && isAllZeroes(months))) ? '-' : '+';
+    int effectivePrecision =
+        yearPrecision >= 0 ? yearPrecision : DEFAULT_INTERVAL_LEADING_PRECISION;
+    int yearWidth =
+        (effectivePrecision == 0 && !isAllZeroes(years))
+            ? DEFAULT_INTERVAL_LEADING_PRECISION
+            : Math.max(1, effectivePrecision);
+    return sign + padZeroes(years, yearWidth) + "-" + padZeroes(months, 2);
+  }
+
+  /**
+   * Formats an Oracle {@code INTERVAL DAY TO SECOND} string from ojdbc (e.g. {@code "1 2:3:4.5"})
+   * into Oracle's canonical {@code TO_CHAR} representation with explicit sign and zero-padding
+   * (e.g. {@code "+01 02:03:04.500000"}).
+   */
+  @VisibleForTesting
+  static String formatIntervalDayToSecond(String raw, int dayPrecision, int secondScale) {
+    if (raw == null) {
+      return null;
+    }
+    Matcher matcher = INTERVAL_DS_PATTERN.matcher(raw.trim());
+    if (!matcher.matches()) {
+      return raw;
+    }
+    String days = matcher.group(2);
+    String hours = matcher.group(3);
+    String minutes = matcher.group(4);
+    String seconds = matcher.group(5);
+    String frac = matcher.group(6);
+    boolean allZeroFrac = frac == null || isAllZeroes(frac);
+    boolean isZero =
+        isAllZeroes(days)
+            && isAllZeroes(hours)
+            && isAllZeroes(minutes)
+            && isAllZeroes(seconds)
+            && allZeroFrac;
+    char sign = ("-".equals(matcher.group(1)) && !isZero) ? '-' : '+';
+    int effectivePrecision = dayPrecision >= 0 ? dayPrecision : DEFAULT_INTERVAL_LEADING_PRECISION;
+    int dayWidth =
+        (effectivePrecision == 0 && !isAllZeroes(days))
+            ? DEFAULT_INTERVAL_LEADING_PRECISION
+            : Math.max(1, effectivePrecision);
+    String base =
+        sign
+            + padZeroes(days, dayWidth)
+            + " "
+            + padZeroes(hours, 2)
+            + ":"
+            + padZeroes(minutes, 2)
+            + ":"
+            + padZeroes(seconds, 2);
+    int effectiveScale =
+        secondScale >= 0 ? secondScale : DEFAULT_INTERVAL_FRACTIONAL_SECONDS_PRECISION;
+    if (effectiveScale == 0) {
+      return allZeroFrac ? base : base + "." + frac;
+    }
+    String fracDigits = frac == null ? "" : frac;
+    if (fracDigits.length() < effectiveScale) {
+      fracDigits = fracDigits + "0".repeat(effectiveScale - fracDigits.length());
+    }
+    return base + "." + fracDigits;
+  }
+
+  private static boolean isAllZeroes(String digits) {
+    for (int i = 0; i < digits.length(); i++) {
+      if (digits.charAt(i) != '0') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static String padZeroes(String digits, int minWidth) {
+    int i = 0;
+    while (i < digits.length() - 1 && digits.charAt(i) == '0') {
+      i++;
+    }
+    String normalized = digits.substring(i);
+    if (normalized.length() >= minWidth) {
+      return normalized;
+    }
+    return "0".repeat(minWidth - normalized.length()) + normalized;
+  }
 
   private static final ResultSetValueMapper<java.math.BigDecimal> bigDecimalToByteArray =
       (value, schema) -> {
@@ -182,9 +338,11 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
           .put("DECIMAL", ResultSet::getBigDecimal, bigDecimalToByteArray, 22)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-F579B4B8-0444-4CE0-B52F-73353E042EE7
-           * Oracle physical storage conceptual byte limit is 22 natively.
+           * Oracle FLOAT, FLOAT(p), DOUBLE PRECISION, and REAL all report TYPE_NAME="FLOAT" via
+           * JDBC metadata with up to 126 binary digits of precision; extract as double to preserve
+           * 64-bit precision. Oracle physical storage conceptual byte limit is 22 natively.
            */
-          .put("FLOAT", ResultSet::getFloat, valuePassThrough, 22)
+          .put("FLOAT", ResultSet::getDouble, valuePassThrough, 22)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-192EBCA6-95AE-4BE5-A473-F26DC63DB8DA
            * Oracle physical storage conceptual byte limit is 22 natively.
@@ -268,12 +426,12 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-85D757CB-AEE1-41C8-A392-AD31BE662059
            * Oracle standard structurally dictates exactly 11 natively physical bytes accurately.
            */
-          .put("INTERVAL YEAR TO MONTH", ResultSet::getString, valuePassThrough, 11)
+          .put("INTERVAL YEAR TO MONTH", intervalYearToMonthExtractor, valuePassThrough, 11)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-85D757CB-AEE1-41C8-A392-AD31BE662059
            * Oracle standard structurally dictates exactly 11 natively physical bytes accurately.
            */
-          .put("INTERVAL DAY TO SECOND", ResultSet::getString, valuePassThrough, 11)
+          .put("INTERVAL DAY TO SECOND", intervalDayToSecondExtractor, valuePassThrough, 11)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-561A85BE-7FB9-40FC-89DE-1CDEAED5E61B
            * Absolute physical maximum structurally limits beautifully clearly and properly rigidly explicitly to 2000.

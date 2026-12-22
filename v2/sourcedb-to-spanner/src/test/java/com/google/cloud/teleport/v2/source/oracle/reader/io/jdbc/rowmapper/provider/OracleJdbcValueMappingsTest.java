@@ -36,6 +36,7 @@ import com.google.cloud.teleport.v2.spanner.migrations.avro.GenericRecordTypeCon
 import com.google.cloud.teleport.v2.spanner.migrations.schema.IdentityMapper;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -229,5 +230,262 @@ public class OracleJdbcValueMappingsTest {
     assertThat(pgValues.get("id")).isEqualTo(Value.int64(1L));
     assertThat(pgValues.get("bfile_str")).isEqualTo(Value.string(null));
     assertThat(pgValues.get("bfile_bytes")).isEqualTo(Value.bytes(null));
+  }
+
+  @Test
+  public void testFloatExtractsDoublePrecisionWithout32BitNarrowing() throws Exception {
+    ResultSet rs = mock(ResultSet.class);
+    when(rs.getDouble("f_exact_int")).thenReturn(9007199254740992.0d);
+    when(rs.getDouble("f_tiny")).thenReturn(2.2250738585072014E-100d);
+    when(rs.getDouble("f_large")).thenReturn(1.7976931348623157E+100d);
+    when(rs.getDouble("f_dec")).thenReturn(99999999.99d);
+    when(rs.getDouble("f_null")).thenReturn(0.0d);
+    when(rs.wasNull()).thenReturn(false, false, false, false, true);
+
+    JdbcValueMapper<?> floatMapper = provider.getMappings().get("FLOAT");
+    assertThat(floatMapper.mapValue(rs, "f_exact_int", null)).isEqualTo(9007199254740992.0d);
+    assertThat(floatMapper.mapValue(rs, "f_tiny", null)).isEqualTo(2.2250738585072014E-100d);
+    assertThat(floatMapper.mapValue(rs, "f_large", null)).isEqualTo(1.7976931348623157E+100d);
+    assertThat(floatMapper.mapValue(rs, "f_dec", null)).isEqualTo(99999999.99d);
+    assertThat(floatMapper.mapValue(rs, "f_null", null)).isNull();
+  }
+
+  @Test
+  public void testFloatMapsEndToEndForGoogleSqlAndPostgresTargets() throws Exception {
+    OracleSrcToSpSourceConnector connector = new OracleSrcToSpSourceConnector();
+    SourceTableSchema tableSchema =
+        SourceTableSchema.builder(new UnifiedTypeMapper(connector.getTypeMapping()))
+            .setTableName("float_t")
+            .addSourceColumnNameToSourceColumnType(
+                "id", new SourceColumnType("NUMBER", new Long[] {5L, 0L}, null))
+            .addSourceColumnNameToSourceColumnType(
+                "f53_int", new SourceColumnType("FLOAT", new Long[] {53L}, null))
+            .addSourceColumnNameToSourceColumnType(
+                "f53_tiny", new SourceColumnType("FLOAT", new Long[] {53L}, null))
+            .addSourceColumnNameToSourceColumnType(
+                "f53_large", new SourceColumnType("FLOAT", new Long[] {53L}, null))
+            .setEstimatedRowSize(88L)
+            .build();
+
+    ResultSet rs = mock(ResultSet.class);
+    when(rs.getString("id")).thenReturn("1");
+    when(rs.getDouble("f53_int")).thenReturn(9007199254740992.0d);
+    when(rs.getDouble("f53_tiny")).thenReturn(2.2250738585072014E-100d);
+    when(rs.getDouble("f53_large")).thenReturn(1.7976931348623157E+100d);
+
+    JdbcSourceRowMapper rowMapper =
+        new JdbcSourceRowMapper(
+            provider,
+            SourceSchemaReference.ofJdbc(
+                JdbcSchemaReference.builder().setDbName("ORCLPDB1").build()),
+            tableSchema,
+            "shard1");
+    GenericRecord payload = rowMapper.mapRow(rs).getPayload();
+
+    Ddl gsqlDdl =
+        Ddl.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .createTable("float_t")
+            .column("id")
+            .int64()
+            .notNull()
+            .endColumn()
+            .column("f53_int")
+            .float64()
+            .endColumn()
+            .column("f53_tiny")
+            .float64()
+            .endColumn()
+            .column("f53_large")
+            .float64()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    Map<String, Value> gsqlValues =
+        new GenericRecordTypeConvertor(new IdentityMapper(gsqlDdl), "", "shard1", null)
+            .transformChangeEvent(payload, "float_t");
+    assertThat(gsqlValues.get("f53_int")).isEqualTo(Value.float64(9007199254740992.0d));
+    assertThat(gsqlValues.get("f53_tiny")).isEqualTo(Value.float64(2.2250738585072014E-100d));
+    assertThat(gsqlValues.get("f53_large")).isEqualTo(Value.float64(1.7976931348623157E+100d));
+
+    Ddl pgDdl =
+        Ddl.builder(Dialect.POSTGRESQL)
+            .createTable("float_t")
+            .column("id")
+            .pgInt8()
+            .notNull()
+            .endColumn()
+            .column("f53_int")
+            .pgFloat8()
+            .endColumn()
+            .column("f53_tiny")
+            .pgFloat8()
+            .endColumn()
+            .column("f53_large")
+            .pgFloat8()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    Map<String, Value> pgValues =
+        new GenericRecordTypeConvertor(new IdentityMapper(pgDdl), "", "shard1", null)
+            .transformChangeEvent(payload, "float_t");
+    assertThat(pgValues.get("f53_int")).isEqualTo(Value.float64(9007199254740992.0d));
+    assertThat(pgValues.get("f53_tiny")).isEqualTo(Value.float64(2.2250738585072014E-100d));
+    assertThat(pgValues.get("f53_large")).isEqualTo(Value.float64(1.7976931348623157E+100d));
+  }
+
+  @Test
+  public void testIntervalYearToMonthPreservesSignAndZeroPadding() throws Exception {
+    ResultSet rs = mock(ResultSet.class);
+    ResultSetMetaData meta = mock(ResultSetMetaData.class);
+    when(rs.getMetaData()).thenReturn(meta);
+
+    when(rs.getString("ym_pos")).thenReturn("1-2");
+    when(rs.findColumn("ym_pos")).thenReturn(1);
+    when(meta.getPrecision(1)).thenReturn(2);
+
+    when(rs.getString("ym_neg")).thenReturn("-1-2");
+    when(rs.findColumn("ym_neg")).thenReturn(2);
+    when(meta.getPrecision(2)).thenReturn(2);
+
+    when(rs.getString("ym_neg_months")).thenReturn("-0-5");
+    when(rs.findColumn("ym_neg_months")).thenReturn(3);
+    when(meta.getPrecision(3)).thenReturn(2);
+
+    when(rs.getString("ym_zero")).thenReturn("0-0");
+    when(rs.findColumn("ym_zero")).thenReturn(4);
+    when(meta.getPrecision(4)).thenReturn(2);
+
+    when(rs.getString("ym_p4")).thenReturn("1-2");
+    when(rs.findColumn("ym_p4")).thenReturn(5);
+    when(meta.getPrecision(5)).thenReturn(4);
+
+    when(rs.getString("ym_p0")).thenReturn("0-5");
+    when(rs.findColumn("ym_p0")).thenReturn(6);
+    when(meta.getPrecision(6)).thenReturn(0);
+
+    when(rs.getString("ym_null")).thenReturn(null);
+
+    JdbcValueMapper<?> mapper = provider.getMappings().get("INTERVAL YEAR TO MONTH");
+    assertThat(mapper.mapValue(rs, "ym_pos", null)).isEqualTo("+01-02");
+    assertThat(mapper.mapValue(rs, "ym_neg", null)).isEqualTo("-01-02");
+    assertThat(mapper.mapValue(rs, "ym_neg_months", null)).isEqualTo("-00-05");
+    assertThat(mapper.mapValue(rs, "ym_zero", null)).isEqualTo("+00-00");
+    assertThat(mapper.mapValue(rs, "ym_p4", null)).isEqualTo("+0001-02");
+    assertThat(mapper.mapValue(rs, "ym_p0", null)).isEqualTo("+0-05");
+    assertThat(mapper.mapValue(rs, "ym_null", null)).isNull();
+
+    // Falls back to Oracle's default year precision (2) when ResultSetMetaData is unavailable.
+    ResultSet rsNoMeta = mock(ResultSet.class);
+    when(rsNoMeta.getString("ym_default")).thenReturn("1-2");
+    assertThat(mapper.mapValue(rsNoMeta, "ym_default", null)).isEqualTo("+01-02");
+
+    // Already formatted, max precision, negative zero, null, negative precision, and unrecognized.
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth(null, 2)).isNull();
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("+01-02", 2)).isEqualTo("+01-02");
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("99-11", 2)).isEqualTo("+99-11");
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("-0-0", 2)).isEqualTo("+00-00");
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("1-2", 0)).isEqualTo("+01-02");
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("1-2", -1)).isEqualTo("+01-02");
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("123456789-11", 9))
+        .isEqualTo("+123456789-11");
+    assertThat(OracleJdbcValueMappings.formatIntervalYearToMonth("unexpected", 2))
+        .isEqualTo("unexpected");
+
+    // Non-positive column index or negative precision falls back to default (2).
+    when(rs.getString("ym_no_idx")).thenReturn("1-2");
+    when(rs.findColumn("ym_no_idx")).thenReturn(0);
+    assertThat(mapper.mapValue(rs, "ym_no_idx", null)).isEqualTo("+01-02");
+
+    when(rs.getString("ym_neg_prec")).thenReturn("1-2");
+    when(rs.findColumn("ym_neg_prec")).thenReturn(7);
+    when(meta.getPrecision(7)).thenReturn(-1);
+    assertThat(mapper.mapValue(rs, "ym_neg_prec", null)).isEqualTo("+01-02");
+  }
+
+  @Test
+  public void testIntervalDayToSecondPreservesSignAndZeroPadding() throws Exception {
+    ResultSet rs = mock(ResultSet.class);
+    ResultSetMetaData meta = mock(ResultSetMetaData.class);
+    when(rs.getMetaData()).thenReturn(meta);
+
+    when(rs.getString("ds_pos")).thenReturn("1 2:3:4.5");
+    when(rs.findColumn("ds_pos")).thenReturn(1);
+    when(meta.getPrecision(1)).thenReturn(2);
+    when(meta.getScale(1)).thenReturn(6);
+
+    when(rs.getString("ds_neg_tiny")).thenReturn("-0 0:0:0.000001");
+    when(rs.findColumn("ds_neg_tiny")).thenReturn(2);
+    when(meta.getPrecision(2)).thenReturn(2);
+    when(meta.getScale(2)).thenReturn(6);
+
+    when(rs.getString("ds_zero")).thenReturn("0 0:0:0.0");
+    when(rs.findColumn("ds_zero")).thenReturn(3);
+    when(meta.getPrecision(3)).thenReturn(2);
+    when(meta.getScale(3)).thenReturn(6);
+
+    when(rs.getString("ds_scale0")).thenReturn("1 2:3:4.0");
+    when(rs.findColumn("ds_scale0")).thenReturn(4);
+    when(meta.getPrecision(4)).thenReturn(2);
+    when(meta.getScale(4)).thenReturn(0);
+
+    when(rs.getString("ds_p9_s9")).thenReturn("1 0:0:0.123456789");
+    when(rs.findColumn("ds_p9_s9")).thenReturn(5);
+    when(meta.getPrecision(5)).thenReturn(9);
+    when(meta.getScale(5)).thenReturn(9);
+
+    when(rs.getString("ds_p0_s6")).thenReturn("0 2:3:4.5");
+    when(rs.findColumn("ds_p0_s6")).thenReturn(6);
+    when(meta.getPrecision(6)).thenReturn(0);
+    when(meta.getScale(6)).thenReturn(6);
+
+    when(rs.getString("ds_null")).thenReturn(null);
+
+    JdbcValueMapper<?> mapper = provider.getMappings().get("INTERVAL DAY TO SECOND");
+    assertThat(mapper.mapValue(rs, "ds_pos", null)).isEqualTo("+01 02:03:04.500000");
+    assertThat(mapper.mapValue(rs, "ds_neg_tiny", null)).isEqualTo("-00 00:00:00.000001");
+    assertThat(mapper.mapValue(rs, "ds_zero", null)).isEqualTo("+00 00:00:00.000000");
+    assertThat(mapper.mapValue(rs, "ds_scale0", null)).isEqualTo("+01 02:03:04");
+    assertThat(mapper.mapValue(rs, "ds_p9_s9", null)).isEqualTo("+000000001 00:00:00.123456789");
+    assertThat(mapper.mapValue(rs, "ds_p0_s6", null)).isEqualTo("+0 02:03:04.500000");
+    assertThat(mapper.mapValue(rs, "ds_null", null)).isNull();
+
+    // Falls back to Oracle's default DAY(2) TO SECOND(6) when ResultSetMetaData is unavailable.
+    ResultSet rsNoMeta = mock(ResultSet.class);
+    when(rsNoMeta.getString("ds_default")).thenReturn("99 23:59:59.999999");
+    assertThat(mapper.mapValue(rsNoMeta, "ds_default", null)).isEqualTo("+99 23:59:59.999999");
+
+    // Additional edge cases: null, negative zero, omitted/non-zero frac, negative precision/scale.
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond(null, 2, 6)).isNull();
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("-0 0:0:0.0", 2, 6))
+        .isEqualTo("+00 00:00:00.000000");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4", 2, 6))
+        .isEqualTo("+01 02:03:04.000000");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4", 2, 0))
+        .isEqualTo("+01 02:03:04");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4.5", 2, 0))
+        .isEqualTo("+01 02:03:04.5");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4.5", 0, -1))
+        .isEqualTo("+01 02:03:04.500000");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("1 2:3:4.5", -1, 6))
+        .isEqualTo("+01 02:03:04.500000");
+    assertThat(OracleJdbcValueMappings.formatIntervalDayToSecond("unexpected", 2, 6))
+        .isEqualTo("unexpected");
+
+    // Non-positive column index or negative metadata precision/scale falls back to defaults.
+    when(rs.getString("ds_no_idx")).thenReturn("1 2:3:4.5");
+    when(rs.findColumn("ds_no_idx")).thenReturn(0);
+    assertThat(mapper.mapValue(rs, "ds_no_idx", null)).isEqualTo("+01 02:03:04.500000");
+
+    when(rs.getString("ds_neg_meta")).thenReturn("1 2:3:4.5");
+    when(rs.findColumn("ds_neg_meta")).thenReturn(7);
+    when(meta.getPrecision(7)).thenReturn(-1);
+    when(meta.getScale(7)).thenReturn(-1);
+    assertThat(mapper.mapValue(rs, "ds_neg_meta", null)).isEqualTo("+01 02:03:04.500000");
   }
 }
