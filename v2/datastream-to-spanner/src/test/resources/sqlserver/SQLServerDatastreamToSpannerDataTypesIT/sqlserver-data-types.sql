@@ -615,7 +615,7 @@ INSERT INTO datetime2_pk_table VALUES ('2022-08-05 08:23:11.1234567', '2022-08-0
 -- TODO: FormatDatastreamRecordToJson ignores the offset of the timestampTz record (Datastream
 -- encodes the local wall-clock plus the offset), so a non-UTC DATETIMEOFFSET lands in Spanner
 -- shifted by its offset. Until that is fixed, UTC-offset (+00:00) values are used here (including
--- full range boundaries 0001-01-01 and 9999-12-31).
+-- full range boundaries 0001-01-01 and 9999-12-31);
 INSERT INTO datetimeoffset_table VALUES (1, '2022-08-05 08:23:11.1234567 +00:00'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +00:00'), (4, NULL);
 INSERT INTO datetimeoffset_to_string_table VALUES (1, '2022-08-05 08:23:11.1234567 +00:00'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +00:00'), (4, NULL);
 INSERT INTO datetimeoffset_pk_table VALUES ('2022-08-05 08:23:11.1234567 +00:00', '2022-08-05 08:23:11.1234567 +00:00'), ('0001-01-01 00:00:00.0000000 +00:00', '0001-01-01 00:00:00.0000000 +00:00'), ('9999-12-31 23:59:59.9999999 +00:00', '9999-12-31 23:59:59.9999999 +00:00');

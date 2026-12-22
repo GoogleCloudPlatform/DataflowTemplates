@@ -488,6 +488,15 @@ public class AvroToValueMapperTest {
     testCases.put("2020-12-30T12:12:12Z", "2020-12-30");
     testCases.put("2020-12-30T00:00:00", "2020-12-30");
     testCases.put("2020-12-30T12:12:12Z", "2020-12-30");
+    // Proleptic Gregorian pre-1582 boundaries and the 1582-10-05..1582-10-14 Gregorian cutover gap.
+    testCases.put("0001-01-01", "0001-01-01");
+    testCases.put("1582-10-04", "1582-10-04");
+    testCases.put("1582-10-05", "1582-10-05");
+    testCases.put("1582-10-10", "1582-10-10");
+    testCases.put("1582-10-14", "1582-10-14");
+    testCases.put("1582-10-15", "1582-10-15");
+    testCases.put("1582-10-10T12:30:00Z", "1582-10-10");
+    testCases.put("9999-12-31", "9999-12-31");
     Schema schema = SchemaBuilder.builder().stringType();
     for (String input : testCases.keySet()) {
       Date result = AvroToValueMapper.avroFieldToDate(input, schema);
