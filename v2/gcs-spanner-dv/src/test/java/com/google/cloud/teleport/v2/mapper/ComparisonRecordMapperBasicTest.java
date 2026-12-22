@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.mapper;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -25,8 +26,10 @@ import static org.mockito.Mockito.when;
 
 import com.google.cloud.spanner.Dialect;
 import com.google.cloud.spanner.Struct;
+import com.google.cloud.spanner.Value;
 import com.google.cloud.teleport.v2.constants.GCSSpannerDVConstants;
 import com.google.cloud.teleport.v2.dto.ComparisonRecord;
+import com.google.cloud.teleport.v2.spanner.ddl.Column;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
 import com.google.cloud.teleport.v2.spanner.ddl.IndexColumn;
 import com.google.cloud.teleport.v2.spanner.ddl.Table;
@@ -36,6 +39,7 @@ import com.google.cloud.teleport.v2.spanner.utils.ISpannerMigrationTransformer;
 import com.google.cloud.teleport.v2.spanner.utils.MigrationTransformationResponse;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.UUID;
 import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericRecord;
@@ -78,6 +82,8 @@ public class ComparisonRecordMapperBasicTest {
             .build();
 
     Table mockTable = mock(Table.class);
+
+    when(mockTable.columns()).thenReturn(com.google.common.collect.ImmutableList.of());
     when(mockDdl.table(cleanTableName)).thenReturn(mockTable);
 
     // Mock primary keys
@@ -112,6 +118,8 @@ public class ComparisonRecordMapperBasicTest {
             .build();
 
     Table mockTable = mock(Table.class);
+
+    when(mockTable.columns()).thenReturn(com.google.common.collect.ImmutableList.of());
     when(mockDdl.table(cleanTableName)).thenReturn(mockTable);
 
     when(mockSchemaMapper.isGeneratedColumn("", tableName, "id")).thenReturn(false);
@@ -198,6 +206,8 @@ public class ComparisonRecordMapperBasicTest {
         .thenReturn(true);
 
     Table mockTable = mock(Table.class);
+
+    when(mockTable.columns()).thenReturn(com.google.common.collect.ImmutableList.of());
     when(mockDdl.table(cleanTableName)).thenReturn(mockTable);
     IndexColumn pkCol = IndexColumn.create("id", IndexColumn.Order.ASC);
     when(mockTable.primaryKeys()).thenReturn(com.google.common.collect.ImmutableList.of(pkCol));
@@ -214,6 +224,197 @@ public class ComparisonRecordMapperBasicTest {
     assertEquals("public", record.getSchemaName());
     assertEquals("shard1", record.getShardId());
     assertNotNull(record.getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_uppercaseUuidStringMatchesSpannerUuid() throws Exception {
+    // SQL Server returns uniqueidentifier values as uppercase strings, while Spanner returns UUID
+    // values. Both must hash the same.
+    String uuid = "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11";
+    mockUuidTable(Type.uuid());
+
+    assertEquals(
+        spannerUuidRecord(Value.uuid(UUID.fromString(uuid))).getHash(),
+        mapper.mapFrom(createUuidAvroRecord(uuid)).getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_uppercasePgUuidStringMatchesSpannerUuid() throws Exception {
+    String uuid = "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11";
+    mockUuidTable(Type.pgUuid());
+
+    assertEquals(
+        spannerUuidRecord(Value.uuid(UUID.fromString(uuid))).getHash(),
+        mapper.mapFrom(createUuidAvroRecord(uuid)).getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_nullUuidMatchesSpannerNullUuid() throws Exception {
+    mockUuidTable(Type.uuid());
+
+    assertEquals(
+        spannerUuidRecord(Value.uuid(null)).getHash(),
+        mapper.mapFrom(createUuidAvroRecord(null)).getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_uuidStringInStringColumnIsNotNormalized() throws Exception {
+    // A uniqueidentifier mapped to a Spanner STRING column keeps its original case.
+    String uuid = "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11";
+    mockUuidTable(Type.string());
+
+    ComparisonRecord sourceRecord = mapper.mapFrom(createUuidAvroRecord(uuid));
+
+    assertEquals(spannerUuidRecord(Value.string(uuid)).getHash(), sourceRecord.getHash());
+    assertNotEquals(
+        spannerUuidRecord(Value.string(uuid.toLowerCase())).getHash(), sourceRecord.getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_invalidCanonicalLengthUuidStringIsReportedAsMismatch()
+      throws Exception {
+    mockUuidTable(Type.uuid());
+
+    assertNotEquals(
+        spannerUuidRecord(Value.uuid(UUID.fromString("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")))
+            .getHash(),
+        mapper.mapFrom(createUuidAvroRecord("ZZZZZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZZZZZZZZZ")).getHash());
+  }
+
+  @Test
+  public void testMapFromAvroRecord_nonCanonicalUuidStringsAreReportedAsMismatch()
+      throws Exception {
+    // UUID.fromString parses all of these as 00000001-0002-0003-0004-000000000005.
+    mockUuidTable(Type.uuid());
+    String spannerHash =
+        spannerUuidRecord(Value.uuid(UUID.fromString("00000001-0002-0003-0004-000000000005")))
+            .getHash();
+
+    for (String nonCanonical :
+        Arrays.asList(
+            "1-2-3-4-5",
+            "1000000001-2-3-4-0000000000000000005",
+            "00000001-00010002-3-4-00000000000005",
+            "+0000001-0002-0003-0004-000000000005")) {
+      assertNotEquals(
+          nonCanonical, spannerHash, mapper.mapFrom(createUuidAvroRecord(nonCanonical)).getHash());
+    }
+  }
+
+  @Test
+  public void testMapFromAvroRecord_lowercaseUuidStringHashIsUnchanged() throws Exception {
+    // Sources that already send lowercase canonical UUIDs must keep the same hash as when the value
+    // was hashed as a plain string.
+    String uuid = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+    mockUuidTable(Type.uuid());
+    String uuidColumnHash = mapper.mapFrom(createUuidAvroRecord(uuid)).getHash();
+
+    ComparisonRecordMapper stringColumnMapper =
+        new ComparisonRecordMapper(mockSchemaMapper, mockTransformer, mockDdl);
+    mockUuidTable(Type.string());
+
+    assertEquals(stringColumnMapper.mapFrom(createUuidAvroRecord(uuid)).getHash(), uuidColumnHash);
+  }
+
+  @Test
+  public void testMapFromAvroRecord_uppercaseUuidPrimaryKeyMatchesSpannerUuid() throws Exception {
+    String uuid = "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11";
+    mockUuidTable(Type.uuid());
+    Table table = mockDdl.table("Users");
+    IndexColumn pkCol = IndexColumn.create("uid", IndexColumn.Order.ASC);
+    when(table.primaryKeys()).thenReturn(com.google.common.collect.ImmutableList.of(pkCol));
+
+    ComparisonRecord sourceRecord = mapper.mapFrom(createUuidAvroRecord(uuid));
+    ComparisonRecord spannerRecord = spannerUuidRecord(Value.uuid(UUID.fromString(uuid)));
+
+    assertEquals(
+        spannerRecord.getPrimaryKeyColumns().get(0).getColValue(),
+        sourceRecord.getPrimaryKeyColumns().get(0).getColValue());
+    assertEquals(
+        "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+        sourceRecord.getPrimaryKeyColumns().get(0).getColValue());
+    assertEquals(spannerRecord.getHash(), sourceRecord.getHash());
+  }
+
+  private ComparisonRecord spannerUuidRecord(Value uid) {
+    return mapper.mapFrom(
+        Struct.newBuilder()
+            .set("id")
+            .to(1L)
+            .set("uid")
+            .to(uid)
+            .set(GCSSpannerDVConstants.TABLE_NAME_COLUMN)
+            .to("Users")
+            .build());
+  }
+
+  private GenericRecord createUuidAvroRecord(String uuid) {
+    Schema payloadSchema = Schema.createRecord("Payload", null, "ns", false);
+    payloadSchema.setFields(
+        Arrays.asList(
+            new Schema.Field("id", Schema.create(Schema.Type.LONG), null, null),
+            new Schema.Field(
+                "uid",
+                Schema.createUnion(
+                    Schema.create(Schema.Type.NULL), Schema.create(Schema.Type.STRING)),
+                null,
+                null)));
+    Schema avroSchema = Schema.createRecord("SourceRow", null, "ns", false);
+    avroSchema.setFields(
+        Arrays.asList(
+            new Schema.Field("tableName", Schema.create(Schema.Type.STRING), null, null),
+            new Schema.Field("shardId", Schema.create(Schema.Type.STRING), null, null),
+            new Schema.Field("payload", payloadSchema, null, null)));
+
+    GenericRecord payload = new GenericData.Record(payloadSchema);
+    payload.put("id", 1L);
+    payload.put("uid", uuid);
+    GenericRecord avroRecord = new GenericData.Record(avroSchema);
+    avroRecord.put("tableName", "Users");
+    avroRecord.put("shardId", "");
+    avroRecord.put("payload", payload);
+    return avroRecord;
+  }
+
+  /** Mocks a {@code Users(id INT64, uid <uidType>)} table, with the source column {@code uid}. */
+  private void mockUuidTable(Type uidType) throws Exception {
+    boolean postgres = uidType.getCode() == Type.Code.PG_UUID;
+    Type idType = postgres ? Type.pgInt8() : Type.int64();
+    when(mockSchemaMapper.getSpannerTableName(anyString(), anyString())).thenReturn("Users");
+    when(mockSchemaMapper.getSpannerColumnName(anyString(), anyString(), anyString()))
+        .thenAnswer(invocation -> invocation.getArgument(2));
+    when(mockSchemaMapper.getDialect())
+        .thenReturn(postgres ? Dialect.POSTGRESQL : Dialect.GOOGLE_STANDARD_SQL);
+    when(mockSchemaMapper.getSpannerColumns(anyString(), anyString()))
+        .thenReturn(Arrays.asList("id", "uid"));
+    when(mockSchemaMapper.getSourceColumnName(anyString(), anyString(), anyString()))
+        .thenAnswer(invocation -> invocation.getArgument(2));
+    when(mockSchemaMapper.getSpannerColumnType(
+            anyString(), anyString(), org.mockito.ArgumentMatchers.eq("id")))
+        .thenReturn(idType);
+    when(mockSchemaMapper.getSpannerColumnType(
+            anyString(), anyString(), org.mockito.ArgumentMatchers.eq("uid")))
+        .thenReturn(uidType);
+    when(mockSchemaMapper.colExistsAtSource(anyString(), anyString(), anyString()))
+        .thenReturn(true);
+
+    Column idColumn = mock(Column.class);
+    when(idColumn.name()).thenReturn("id");
+    when(idColumn.type()).thenReturn(idType);
+    Column uidColumn = mock(Column.class);
+    when(uidColumn.name()).thenReturn("uid");
+    when(uidColumn.type()).thenReturn(uidType);
+    Table mockTable = mock(Table.class);
+    when(mockTable.columns())
+        .thenReturn(com.google.common.collect.ImmutableList.of(idColumn, uidColumn));
+    when(mockDdl.table("Users")).thenReturn(mockTable);
+    IndexColumn pkCol = IndexColumn.create("id", IndexColumn.Order.ASC);
+    when(mockTable.primaryKeys()).thenReturn(com.google.common.collect.ImmutableList.of(pkCol));
+
+    MigrationTransformationResponse mockResponse = mock(MigrationTransformationResponse.class);
+    when(mockResponse.isEventFiltered()).thenReturn(false);
+    when(mockResponse.getResponseRow()).thenReturn(Collections.emptyMap());
+    when(mockTransformer.toSpannerRow(org.mockito.ArgumentMatchers.any())).thenReturn(mockResponse);
   }
 
   @Test
@@ -328,6 +529,8 @@ public class ComparisonRecordMapperBasicTest {
         .thenReturn(Type.string());
 
     Table mockTable = mock(Table.class);
+
+    when(mockTable.columns()).thenReturn(com.google.common.collect.ImmutableList.of());
     when(mockDdl.table(tableName)).thenReturn(mockTable);
     IndexColumn pkCol = IndexColumn.create("id", IndexColumn.Order.ASC);
     when(mockTable.primaryKeys()).thenReturn(com.google.common.collect.ImmutableList.of(pkCol));
@@ -389,6 +592,8 @@ public class ComparisonRecordMapperBasicTest {
         .thenReturn(true);
 
     Table mockTable = mock(Table.class);
+
+    when(mockTable.columns()).thenReturn(com.google.common.collect.ImmutableList.of());
     when(mockDdl.table(cleanTableName)).thenReturn(mockTable);
     IndexColumn pkCol = IndexColumn.create("id", IndexColumn.Order.ASC);
     when(mockTable.primaryKeys()).thenReturn(com.google.common.collect.ImmutableList.of(pkCol));

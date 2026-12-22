@@ -25,6 +25,7 @@ import com.google.cloud.teleport.v2.spanner.ddl.IndexColumn;
 import com.google.cloud.teleport.v2.spanner.ddl.Table;
 import com.google.cloud.teleport.v2.spanner.migrations.avro.GenericRecordTypeConvertor;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.ISchemaMapper;
+import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.cloud.teleport.v2.spanner.utils.ISpannerMigrationTransformer;
 import com.google.cloud.teleport.v2.visitor.IUnifiedVisitor;
 import com.google.cloud.teleport.v2.visitor.UnifiedHasherVisitor;
@@ -33,9 +34,14 @@ import com.google.common.hash.Hasher;
 import com.google.common.hash.Hashing;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.avro.generic.GenericRecord;
 import org.slf4j.Logger;
@@ -48,9 +54,11 @@ import org.slf4j.LoggerFactory;
 public class ComparisonRecordMapper implements Serializable {
 
   private static final Logger LOG = LoggerFactory.getLogger(ComparisonRecordMapper.class);
+  private static final int CANONICAL_UUID_LENGTH = 36;
   private final ISchemaMapper schemaMapper;
   private final ISpannerMigrationTransformer transformer;
   private final Ddl ddl;
+  private transient Map<Table, Set<String>> uuidColumnsByTable;
 
   public ComparisonRecordMapper(
       ISchemaMapper schemaMapper, ISpannerMigrationTransformer transformer, Ddl ddl) {
@@ -84,7 +92,9 @@ public class ComparisonRecordMapper implements Serializable {
       }
       List<String> pkNames =
           table.primaryKeys().stream().map(IndexColumn::name).collect(Collectors.toList());
-      return buildRecord(spannerTableName, new TreeMap<>(values), pkNames, shardId);
+      TreeMap<String, Value> sourceValues = new TreeMap<>(values);
+      normalizeUuidValues(table, sourceValues);
+      return buildRecord(spannerTableName, sourceValues, pkNames, shardId);
     } catch (Exception e) {
       throw new RuntimeException(
           "Error mapping GenericRecord to ComparisonRecord: " + e.getMessage(), e);
@@ -172,6 +182,71 @@ public class ComparisonRecordMapper implements Serializable {
         .setSchemaName(schemaName)
         .setShardId(shardId)
         .build();
+  }
+
+  /**
+   * Converts source values of Spanner UUID columns from strings to UUID values.
+   *
+   * <p>Source UUIDs reach the mapper as strings in the format of the source database (for example,
+   * SQL Server returns {@code uniqueidentifier} values in uppercase), while Spanner returns UUID
+   * values, which hash in the lowercase canonical form. Parsing the source string makes both sides
+   * hash the same value. Strings that are not canonical 36-character UUIDs are left unchanged, so
+   * that they are reported as mismatches.
+   */
+  private void normalizeUuidValues(Table table, Map<String, Value> values) {
+    Set<String> uuidColumns = getUuidColumns(table);
+    if (uuidColumns.isEmpty()) {
+      return;
+    }
+    for (Map.Entry<String, Value> entry : values.entrySet()) {
+      if (!uuidColumns.contains(entry.getKey().toLowerCase(Locale.ROOT))) {
+        continue;
+      }
+      Value value = entry.getValue();
+      if (value == null
+          || value.isNull()
+          || value.getType().getCode() != com.google.cloud.spanner.Type.Code.STRING) {
+        continue;
+      }
+      String uuid = value.getString();
+      // UUID.fromString also accepts short forms such as "1-2-3-4-5" and malformed 36-character
+      // strings with shifted hyphens or a leading '+', so only the canonical 8-4-4-4-12 form is
+      // converted.
+      if (uuid.length() != CANONICAL_UUID_LENGTH) {
+        continue;
+      }
+      try {
+        UUID parsed = UUID.fromString(uuid);
+        if (parsed.toString().equalsIgnoreCase(uuid)) {
+          entry.setValue(Value.uuid(parsed));
+        }
+      } catch (IllegalArgumentException e) {
+        LOG.debug("Source value of UUID column {} is not a valid UUID", entry.getKey(), e);
+      }
+    }
+  }
+
+  /**
+   * Returns the lowercase names of the Spanner UUID columns of the table. The result is cached per
+   * table, so that tables without UUID columns cost a single map lookup per row.
+   */
+  private Set<String> getUuidColumns(Table table) {
+    if (uuidColumnsByTable == null) {
+      uuidColumnsByTable = new IdentityHashMap<>();
+    }
+    return uuidColumnsByTable.computeIfAbsent(
+        table,
+        t -> {
+          Set<String> uuidColumns =
+              t.columns().stream()
+                  .filter(
+                      column ->
+                          column.type().getCode() == Type.Code.UUID
+                              || column.type().getCode() == Type.Code.PG_UUID)
+                  .map(column -> column.name().toLowerCase(Locale.ROOT))
+                  .collect(Collectors.toSet());
+          return uuidColumns.isEmpty() ? Collections.emptySet() : uuidColumns;
+        });
   }
 
   private static String getCleanTableName(String tableName) {
