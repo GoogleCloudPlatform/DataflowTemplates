@@ -98,6 +98,16 @@ public class DatastreamToSpannerExceptionClassifierTest {
           put(
               SpannerExceptionFactory.newSpannerException(
                   ErrorCode.FAILED_PRECONDITION,
+                  "io.grpc.StatusRuntimeException: FAILED_PRECONDITION: A potentially-new row in table bad_t does not specify a non-null value for these NOT NULL columns: SPANNER_ONLY."),
+              PERMANENT_ERROR);
+          put(
+              SpannerExceptionFactory.newSpannerException(
+                  ErrorCode.FAILED_PRECONDITION,
+                  "io.grpc.StatusRuntimeException: FAILED_PRECONDITION: New value exceeds the maximum size limit for this column in this database: NOTES.V, size: 20, limit: 5."),
+              PERMANENT_ERROR);
+          put(
+              SpannerExceptionFactory.newSpannerException(
+                  ErrorCode.FAILED_PRECONDITION,
                   "Cannot write into generated column `Books.titleUpperStored`"),
               PERMANENT_ERROR);
           put(
