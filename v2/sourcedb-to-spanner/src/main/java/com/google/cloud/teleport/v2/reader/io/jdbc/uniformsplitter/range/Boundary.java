@@ -213,6 +213,10 @@ public abstract class Boundary<T extends Serializable>
    * @return true if ranges are mergable.
    */
   public boolean isMergable(Boundary<?> other) {
+    if (this.partitionColumn().isPhysicalChunkColumn()
+        || other.partitionColumn().isPhysicalChunkColumn()) {
+      return false;
+    }
     return areValuesEqual(this.end(), other.start()) || areValuesEqual(this.start(), other.end());
   }
 

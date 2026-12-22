@@ -109,6 +109,61 @@ public abstract class Range implements Serializable, Comparable<Range> {
   }
 
   /**
+   * Creates a physical chunk range: the rows whose physical address is in {@code [start, end)}. A
+   * {@code null} start or end means the range is open on that side. Physical chunk ranges are
+   * planned once from the table's layout; they are never counted, split or merged.
+   *
+   * @param tableIdentifier table of the chunk.
+   * @param start first address of the chunk (inclusive), or null for the table's first chunk.
+   * @param end address after the chunk (exclusive), or null for the table's last chunk.
+   * @param index position of the chunk within the table, used to keep chunks in order when sorted.
+   * @return chunk range.
+   */
+  public static Range forPhysicalChunk(
+      TableIdentifier tableIdentifier, @Nullable String start, @Nullable String end, long index) {
+    Preconditions.checkArgument(index >= 0, "Chunk index must not be negative: %s", index);
+    Boundary<String> boundary =
+        Boundary.<String>builder()
+            .setTableIdentifier(tableIdentifier)
+            .setPartitionColumn(PartitionColumn.physicalChunkColumn())
+            .setStart(start)
+            .setEnd(end)
+            .setSplitIndex(String.format("%019d", index))
+            .setBoundarySplitter(NonSplittableBoundarySplitter.INSTANCE)
+            .build();
+    return Range.builder()
+        .setBoundary(boundary)
+        .setIsFirst(start == null)
+        .setIsLast(end == null)
+        .build();
+  }
+
+  /**
+   * @return true if this is a physical chunk range created by {@link #forPhysicalChunk}.
+   */
+  public boolean isPhysicalChunk() {
+    return boundary().partitionColumn().isPhysicalChunkColumn();
+  }
+
+  /**
+   * Splitter for physical chunk ranges. Returns the start so {@link Boundary#isSplittable} is
+   * always false.
+   */
+  private enum NonSplittableBoundarySplitter implements BoundarySplitter<String> {
+    INSTANCE;
+
+    @Override
+    public String getSplitPoint(
+        String start,
+        String end,
+        @Nullable PartitionColumn partitionColumn,
+        @Nullable BoundaryTypeMapper boundaryTypeMapper,
+        @Nullable ProcessContext processContext) {
+      return start;
+    }
+  }
+
+  /**
    * @return true if the range is not yet counted, or if the count query for this range has
    *     timedout.
    */
@@ -246,6 +301,9 @@ public abstract class Range implements Serializable, Comparable<Range> {
    * @return true if ranges are mergable.
    */
   public boolean isMergable(Range other) {
+    if (this.isPhysicalChunk() || other.isPhysicalChunk()) {
+      return false;
+    }
     if (this.hasChildRange() || other.hasChildRange()) {
       if (!this.baseEqual(other)) {
         // For merging children, for parent ranges start, end, columnName and height should be

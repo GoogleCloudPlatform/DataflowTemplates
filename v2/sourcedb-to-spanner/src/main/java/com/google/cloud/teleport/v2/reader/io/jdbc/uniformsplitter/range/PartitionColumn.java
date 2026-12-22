@@ -66,6 +66,33 @@ public abstract class PartitionColumn implements Serializable {
   /** Original database column type name (e.g. 'uuid'). Defaults to empty string. */
   public abstract String columnTypeName();
 
+  /**
+   * Column name used by the boundaries of physical chunk ranges (such as Oracle ROWID chunks). It
+   * is not a real table column.
+   */
+  static final String PHYSICAL_CHUNK_COLUMN_NAME = "__PHYSICAL_CHUNK__";
+
+  /** Column type name used by the boundaries of physical chunk ranges. */
+  static final String PHYSICAL_CHUNK_COLUMN_TYPE = "physical_chunk";
+
+  /**
+   * Pseudo column for physical chunk ranges whose bounds are physical row addresses. Values are
+   * never split or compared in Java, so string collation metadata is not required.
+   */
+  static PartitionColumn physicalChunkColumn() {
+    return builder()
+        .setColumnName(PHYSICAL_CHUNK_COLUMN_NAME)
+        .setColumnClass(String.class)
+        .setColumnTypeName(PHYSICAL_CHUNK_COLUMN_TYPE)
+        .build();
+  }
+
+  /** True if this is the pseudo column of a physical chunk range. */
+  boolean isPhysicalChunkColumn() {
+    return PHYSICAL_CHUNK_COLUMN_TYPE.equals(columnTypeName())
+        && PHYSICAL_CHUNK_COLUMN_NAME.equals(columnName());
+  }
+
   public static Builder builder() {
     return new AutoValue_PartitionColumn.Builder()
         .setStringCollation(null)
@@ -100,6 +127,9 @@ public abstract class PartitionColumn implements Serializable {
 
     public PartitionColumn build() {
       PartitionColumn partitionColumn = this.autoBuild();
+      if (partitionColumn.isPhysicalChunkColumn()) {
+        return partitionColumn;
+      }
 
       boolean isBit = BIT_TYPE.equalsIgnoreCase(partitionColumn.columnTypeName());
 

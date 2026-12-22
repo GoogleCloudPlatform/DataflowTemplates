@@ -75,6 +75,25 @@ public abstract class TableSplitSpecification implements Serializable {
   public abstract Range initialRange();
 
   /**
+   * How the table is split. Defaults to {@link SplitStrategy#COLUMN_RANGE}. Tables using other
+   * strategies skip the column-range splitting stages and are planned by their strategy planner.
+   */
+  public abstract SplitStrategy splitStrategy();
+
+  /**
+   * Strategy-specific metadata discovered for the table. {@code null} when {@link #splitStrategy()}
+   * is {@link SplitStrategy#COLUMN_RANGE}; non-null with a matching {@link
+   * SplitMetadata#splitStrategy()} otherwise.
+   */
+  @Nullable
+  public abstract SplitMetadata splitMetadata();
+
+  /** True if the table uses the default column-range splitting strategy. */
+  public boolean isColumnRange() {
+    return splitStrategy() == SplitStrategy.COLUMN_RANGE;
+  }
+
+  /**
    * Auto Inference of max partitions similar to <a
    * href=https://github.com/apache/beam/blob/b50ad0fe8fc168eaded62efb08f19cf2aea341e2/sdks/java/io/jdbc/src/main/java/org/apache/beam/sdk/io/jdbc/JdbcIO.java#L1398>JDBCIO#readWithPartitions</a>
    * We scale the square root of partitions to 20 instead of 10 as in the initial split we begin the
@@ -99,8 +118,17 @@ public abstract class TableSplitSpecification implements Serializable {
    * @return a new builder instance.
    */
   public static Builder builder() {
-    return new AutoValue_TableSplitSpecification.Builder();
+    return new AutoValue_TableSplitSpecification.Builder()
+        .setSplitStrategy(SplitStrategy.COLUMN_RANGE)
+        .setSplitMetadata(null);
   }
+
+  /**
+   * Returns a builder initialized with this specification's values.
+   *
+   * @return a builder.
+   */
+  public abstract Builder toBuilder();
 
   @AutoValue.Builder
   public abstract static class Builder {
@@ -129,18 +157,60 @@ public abstract class TableSplitSpecification implements Serializable {
     @Nullable
     abstract Range initialRange();
 
-    abstract ImmutableList<PartitionColumn> partitionColumns();
+    public abstract Builder setSplitStrategy(SplitStrategy value);
 
-    abstract Long approxRowCount();
+    abstract SplitStrategy splitStrategy();
+
+    public abstract Builder setSplitMetadata(@Nullable SplitMetadata value);
+
+    @Nullable
+    abstract SplitMetadata splitMetadata();
+
+    abstract Optional<ImmutableList<PartitionColumn>> partitionColumns();
+
+    abstract Optional<Long> approxRowCount();
 
     abstract TableSplitSpecification autoBuild();
 
     public TableSplitSpecification build() {
+      if (splitStrategy() == SplitStrategy.COLUMN_RANGE) {
+        Preconditions.checkState(
+            partitionColumns().isPresent(),
+            "Table %s is read by column ranges but has no partition columns",
+            tableIdentifier());
+        Preconditions.checkState(
+            approxRowCount().isPresent(),
+            "Table %s is read by column ranges but approxRowCount was not set",
+            tableIdentifier());
+        Preconditions.checkState(
+            splitMetadata() == null,
+            "Table %s is read by column ranges and can't have split metadata",
+            tableIdentifier());
+      } else {
+        Preconditions.checkState(
+            splitMetadata() != null && splitMetadata().splitStrategy() == splitStrategy(),
+            "Table %s uses split strategy %s but has incompatible split metadata: %s",
+            tableIdentifier(),
+            splitStrategy(),
+            splitMetadata());
+        Preconditions.checkState(
+            initialRange() == null,
+            "Table %s uses split strategy %s and can't have an initial range",
+            tableIdentifier(),
+            splitStrategy());
+        if (!partitionColumns().isPresent()) {
+          setPartitionColumns(ImmutableList.of());
+        }
+        if (!approxRowCount().isPresent()) {
+          setApproxRowCount(0L);
+        }
+      }
+
       long maxPartitionsHint;
       if (maxPartitionsHint().isPresent()) {
         maxPartitionsHint = maxPartitionsHint().get();
       } else {
-        maxPartitionsHint = inferMaxPartitions(approxRowCount());
+        maxPartitionsHint = inferMaxPartitions(approxRowCount().get());
         setMaxPartitionsHint(maxPartitionsHint);
       }
 
@@ -151,7 +221,7 @@ public abstract class TableSplitSpecification implements Serializable {
       if (!splitStagesCount().isPresent()) {
         setSplitStagesCount(
             logToBaseTwo(maxPartitionsHint)
-                + partitionColumns().size()
+                + partitionColumns().get().size()
                 + 1 /* For initial counts */);
       }
 
@@ -164,12 +234,12 @@ public abstract class TableSplitSpecification implements Serializable {
             "Initial range table identifier %s does not match table split specification identifier %s",
             curRange.tableIdentifier(),
             tableIdentifier());
-        for (PartitionColumn col : partitionColumns()) {
+        for (PartitionColumn col : partitionColumns().get()) {
           Preconditions.checkState(
               curRange.colName().equals(col.columnName()),
               "Initial range column path %s does not match partition columns %s",
               initialRange(),
-              partitionColumns());
+              partitionColumns().get());
           if (curRange.hasChildRange()) {
             curRange = curRange.childRange();
           } else {
