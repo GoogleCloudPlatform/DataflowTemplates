@@ -423,12 +423,14 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "date_table",
         java.util.Arrays.asList(
             Map.of("id", "1", "date_col", "0001-01-01T00:00:00Z"),
-            Map.of("id", "2", "date_col", "9999-12-31T23:59:59Z")));
+            Map.of("id", "2", "date_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", "4", "date_col", "1582-10-04T12:30:45Z")));
     expectedData.put(
         "date_to_date_table",
         java.util.Arrays.asList(
             Map.of("id", "1", "date_col", "0001-01-01"),
-            Map.of("id", "2", "date_col", "9999-12-31")));
+            Map.of("id", "2", "date_col", "9999-12-31"),
+            Map.of("id", "4", "date_col", "1582-10-04")));
     expectedData.put(
         "interval_day_to_second_table",
         java.util.Arrays.asList(
@@ -588,7 +590,8 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "date_to_varchar_table",
         java.util.Arrays.asList(
             Map.of("id", "1", "date_col", "0001-01-01T00:00:00Z"),
-            Map.of("id", "2", "date_col", "9999-12-31T23:59:59Z")));
+            Map.of("id", "2", "date_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", "4", "date_col", "1582-10-04T12:30:45Z")));
     expectedData.put(
         "varchar_table",
         java.util.Arrays.asList(

@@ -746,17 +746,20 @@ public class OracleDataTypesIT extends SourceDbToSpannerITBase {
         "date_table",
         java.util.Arrays.asList(
             Map.of("id", 1L, "date_col", "0001-01-01T00:00:00Z"),
-            Map.of("id", 2L, "date_col", "9999-12-31T23:59:59Z")));
+            Map.of("id", 2L, "date_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", 4L, "date_col", "1582-10-04T12:30:45Z")));
     expectedData.put(
         "date_to_date_table",
         java.util.Arrays.asList(
             Map.of("id", 1L, "date_col", "0001-01-01"),
-            Map.of("id", 2L, "date_col", "9999-12-31")));
+            Map.of("id", 2L, "date_col", "9999-12-31"),
+            Map.of("id", 4L, "date_col", "1582-10-04")));
     expectedData.put(
         "date_to_string_table",
         java.util.Arrays.asList(
             Map.of("id", 1L, "date_col", "0001-01-01T00:00:00Z"),
-            Map.of("id", 2L, "date_col", "9999-12-31T23:59:59Z")));
+            Map.of("id", 2L, "date_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", 4L, "date_col", "1582-10-04T12:30:45Z")));
     expectedData.put("date_to_int64_table", java.util.Arrays.asList());
     expectedData.put(
         "timestamp_table",

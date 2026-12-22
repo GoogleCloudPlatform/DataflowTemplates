@@ -284,9 +284,9 @@ public class OracleDatastreamToSpannerDataTypesIT extends DataStreamToSpannerITB
    *       above.
    * </ul>
    *
-   * <p><b>TIMESTAMP WITH TIME ZONE / WITH LOCAL TIME ZONE values are restricted</b> (all {@code
-   * timestamp_tz*} and {@code timestamp_ltz*} tables) to avoid two open bugs; the matrix edge cases
-   * that would hit them are not validated:
+   * <p><b>TIMESTAMP WITH TIME ZONE / WITH LOCAL TIME ZONE offsets are restricted</b> (all {@code
+   * timestamp_tz*} and {@code timestamp_ltz*} tables) to avoid an open bug; non-UTC matrix edge
+   * cases that would hit it are not validated:
    *
    * <ul>
    *   <li><b>Non-UTC offsets are stored as the wrong instant &mdash; open bug (b/579256484)</b>:
@@ -296,12 +296,6 @@ public class OracleDatastreamToSpannerDataTypesIT extends DataStreamToSpannerITB
    *       offset is ignored (e.g. {@code 10:30 +05:30} is stored as {@code 10:30Z} instead of
    *       {@code 05:00Z}). Only UTC values ({@code +00:00} / {@code UTC}) are validated; the test
    *       database and session time zone are {@code +00:00}.
-   *   <li><b>Values outside ~1677-09-21..2262-04-11 overflow &mdash; open bug (b/579256484)</b>:
-   *       <code>FormatDatastreamRecordToJson</code> converts the microseconds to nanoseconds in a
-   *       {@code long}, which overflows (e.g. {@code 0001-01-01} is stored as {@code
-   *       1754-08-30T22:43:41Z}). This affects every Datastream source that sends {@code
-   *       timestampTz}. The matrix extremes {@code 0001-01-01} / {@code 9999-12-31} are replaced by
-   *       {@code 1700-01-01} / {@code 2200-12-31}.
    * </ul>
    *
    * <p>Other behaviours that differ from the matrix but are asserted as expected:

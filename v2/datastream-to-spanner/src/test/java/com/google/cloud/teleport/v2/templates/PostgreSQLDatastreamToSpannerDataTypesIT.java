@@ -497,8 +497,10 @@ public class PostgreSQLDatastreamToSpannerDataTypesIT extends DataStreamToSpanne
     result.put("character_varying", createRows("testing character varying", "NULL"));
     result.put("character_varying_n", createRows("testing", "NULL"));
     result.put("cidr", createRows("192.168.100.128/25", "NULL"));
-    result.put("date", createRows("0001-01-01", "9999-12-31", "NULL"));
-    result.put("date_to_string", createRows("0001-01-01", "9999-12-31", "NULL"));
+    result.put("date", createRows("0001-01-01", "1582-10-04", "1582-10-10", "9999-12-31", "NULL"));
+    result.put(
+        "date_to_string",
+        createRows("0001-01-01", "1582-10-04", "1582-10-10", "9999-12-31", "NULL"));
     result.put("decimal_to_string", createRows("0.12", "NULL"));
     result.put(
         "double_precision",
@@ -640,24 +642,82 @@ public class PostgreSQLDatastreamToSpannerDataTypesIT extends DataStreamToSpanne
     result.put("time_without_time_zone", createRows("PT24H", "NULL"));
     result.put("time_with_time_zone", createRows("23:59:59+10:00", "24:00:00+10:00", "NULL"));
     result.put("timetz", createRows("23:59:59+10:00", "24:00:00+10:00", "NULL"));
-    result.put("timestamp", createRows("1970-01-02T03:04:05.123456Z", "NULL"));
-    result.put("timestamp_to_timestamp", createRows("1970-01-02T03:04:05.123456000Z", "NULL"));
+    result.put(
+        "timestamp",
+        createRows(
+            "1970-01-02T03:04:05.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
+    result.put(
+        "timestamp_to_timestamp",
+        createRows(
+            "1970-01-02T03:04:05.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456000Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put(
         "timestamptz",
-        createRows("1970-02-02T18:05:06.123456000Z", "1970-02-03T05:05:06.123456000Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456000Z",
+            "1970-02-03T05:05:06.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put(
         "timestamptz_to_string",
-        createRows("1970-02-02T18:05:06.123456Z", "1970-02-03T05:05:06.123456Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456Z",
+            "1970-02-03T05:05:06.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
     result.put(
         "timestamp_with_time_zone",
-        createRows("1970-02-02T18:05:06.123456000Z", "1970-02-03T05:05:06.123456000Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456000Z",
+            "1970-02-03T05:05:06.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put(
         "timestamp_with_timezone_to_string",
-        createRows("1970-02-02T18:05:06.123456Z", "1970-02-03T05:05:06.123456Z", "NULL"));
-    result.put("timestamp_without_time_zone", createRows("1970-01-02T03:04:05.123456Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456Z",
+            "1970-02-03T05:05:06.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
+    result.put(
+        "timestamp_without_time_zone",
+        createRows(
+            "1970-01-02T03:04:05.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
     result.put(
         "timestamp_without_time_zone_to_timestamp",
-        createRows("1970-01-02T03:04:05.123456000Z", "NULL"));
+        createRows(
+            "1970-01-02T03:04:05.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456000Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put("tsquery", createRows("'fat' & 'rat'", "NULL"));
     result.put("tsvector", createRows("'a' 'cat' 'fat' 'mat' 'on' 'sat'", "NULL"));
     result.put("txid_snapshot", createRows("10:20:10,14,15", "NULL"));
