@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.templates.endtoend;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.apache.beam.it.truthmatchers.PipelineAsserts.assertThatPipeline;
+import static org.apache.beam.it.truthmatchers.PipelineAsserts.assertThatResult;
 
 import com.google.cloud.teleport.metadata.SkipDirectRunnerTest;
 import com.google.cloud.teleport.metadata.TemplateIntegrationTest;
@@ -29,11 +30,13 @@ import java.util.Collections;
 import java.util.TimeZone;
 import org.apache.beam.it.common.PipelineLauncher.LaunchConfig;
 import org.apache.beam.it.common.PipelineLauncher.LaunchInfo;
+import org.apache.beam.it.common.PipelineOperator;
 import org.apache.beam.it.common.utils.ResourceManagerUtils;
-import org.apache.beam.it.gcp.cloudsql.CloudOracleResourceManager;
+import org.apache.beam.it.jdbc.OracleResourceManager;
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
-import org.junit.Ignore;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
@@ -66,7 +69,6 @@ import org.junit.runners.JUnit4;
  *   <li><b>Maximum Row:</b> Tests upper bounds, large text/blob limits, and maximum string sizes.
  * </ul>
  */
-@Ignore("Disabled until Oracle IT environment is available")
 @Category({TemplateIntegrationTest.class, SkipDirectRunnerTest.class})
 @RunWith(JUnit4.class)
 @TemplateIntegrationTest(GCSSpannerDV.class)
@@ -77,23 +79,26 @@ public class BulkMigrationAndValidationOracleAllDataTypesE2EIT extends EndToEndT
   private static final String ORACLE_DDL_RESOURCE =
       "BulkMigrationAndValidationOracleAllDataTypesE2EIT/oracle-schema.sql";
 
-  private CloudOracleResourceManager oracleResourceManager;
-  private TimeZone originalTimeZone;
+  private static TimeZone originalTimeZone;
+
+  private OracleResourceManager oracleResourceManager;
+
+  @BeforeClass
+  public static void setUpClass() {
+    originalTimeZone = TimeZone.getDefault();
+    TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+  }
+
+  @AfterClass
+  public static void tearDownClass() {
+    if (originalTimeZone != null) {
+      TimeZone.setDefault(originalTimeZone);
+    }
+  }
 
   @Before
   public void setUp() throws IOException {
-    originalTimeZone = TimeZone.getDefault();
-    TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
-    String password =
-        System.getProperty(
-            "cloudOraclePassword", System.getProperty("cloudOracleSysPassword", "oracle"));
-    String username = System.getProperty("cloudOracleUsername", "system");
-    oracleResourceManager =
-        (CloudOracleResourceManager)
-            CloudOracleResourceManager.builder(testName)
-                .setUsername(username)
-                .setPassword(password)
-                .build();
+    oracleResourceManager = OracleResourceManager.builder(testName).build();
     spannerResourceManager = setUpSpannerResourceManager();
     bigQueryResourceManager = setUpBigQueryResourceManager();
     bigQueryResourceManager.createDataset(REGION);
@@ -101,11 +106,8 @@ public class BulkMigrationAndValidationOracleAllDataTypesE2EIT extends EndToEndT
 
   @After
   public void tearDown() {
-    if (originalTimeZone != null) {
-      TimeZone.setDefault(originalTimeZone);
-    }
     ResourceManagerUtils.cleanResources(
-        oracleResourceManager, flexTemplateDataflowJobResourceManager);
+        flexTemplateDataflowJobResourceManager, oracleResourceManager);
     // Spanner and BigQuery are automatically cleaned up in tearDownBase()
   }
 
@@ -113,6 +115,11 @@ public class BulkMigrationAndValidationOracleAllDataTypesE2EIT extends EndToEndT
   public void allDataTypesE2E() throws Exception {
     /*
      * Creates a table and inserts 4 boundary testing rows (Standard, NULL, Minimum, Maximum).
+     *
+     * Known Exceptions:
+     * - number_col, numeric_col, and decimal_col mappings to Spanner NUMERIC are currently skipped
+     *   due to trailing-zero padding mismatches (b/544589449).
+     * - JSON non-empty values are skipped due to whitespace minification bugs (b/546487364).
      */
     executeSqlScript(oracleResourceManager, ORACLE_DDL_RESOURCE);
     createSpannerDDL(spannerResourceManager, SPANNER_DDL_RESOURCE);
@@ -120,12 +127,13 @@ public class BulkMigrationAndValidationOracleAllDataTypesE2EIT extends EndToEndT
     // 2. Launch Bulk Pipeline (SourceDbToSpanner)
     String gcsOutputDirectory = "gs://" + artifactBucketName + "/" + testId;
 
-    // Launch Bulk Pipeline (SourceDbToSpanner)
     LaunchInfo bulkJobInfo =
         launchBulkDataflowJob(
             testName, spannerResourceManager, gcsClient, oracleResourceManager, null, false);
     assertThatPipeline(bulkJobInfo).isRunning();
-    pipelineOperator().waitUntilDone(createConfig(bulkJobInfo));
+    PipelineOperator.Result bulkResult =
+        pipelineOperator().waitUntilDone(createConfig(bulkJobInfo));
+    assertThatResult(bulkResult).isLaunchFinished();
 
     // 3. Assert on spanner rows to verify the bulk job was actually successful
     assertThat(spannerResourceManager.getRowCount("AllDatatypes")).isEqualTo(4L);
@@ -148,7 +156,9 @@ public class BulkMigrationAndValidationOracleAllDataTypesE2EIT extends EndToEndT
             null);
 
     assertThatPipeline(validationJobInfo).isRunning();
-    pipelineOperator().waitUntilDone(createConfig(validationJobInfo));
+    PipelineOperator.Result validationResult =
+        pipelineOperator().waitUntilDone(createConfig(validationJobInfo));
+    assertThatResult(validationResult).isLaunchFinished();
 
     // 5. Assert BigQuery Validation Results (Expect PERFECT MATCH)
     GCSSpannerDVTestAsserts.assertValidationSummary(
