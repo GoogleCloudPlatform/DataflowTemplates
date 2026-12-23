@@ -118,6 +118,7 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
   private String datastreamSourceType;
 
   private Boolean applyReshuffle = true;
+  private Boolean checkNotificationPath = true;
 
   public DataStreamIO() {}
 
@@ -187,6 +188,20 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
   public DataStreamIO withoutDatastreamRecordsReshuffle() {
     this.applyReshuffle = false;
     return this;
+  }
+
+  /**
+   * Accept files from GCS notifications regardless of {@code inputFilePattern}, for pipelines where
+   * {@code inputFilePattern} is only a placeholder when a Pub/Sub subscription is used.
+   */
+  public DataStreamIO withoutNotificationPathCheck() {
+    this.checkNotificationPath = false;
+    return this;
+  }
+
+  /** Returns the pattern that notified files must fall under, or null to accept all files. */
+  String notificationPathPattern() {
+    return checkNotificationPath ? inputFilePattern : null;
   }
 
   public DataStreamIO withDatastreamSourceType(String datastreamSourceType) {
@@ -292,7 +307,7 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
           .apply(
               "ReadGcsPubSubSubscription",
               PubsubIO.readMessagesWithAttributes().fromSubscription(gcsNotificationSubscription))
-          .apply("ExtractGcsFilePath", ParDo.of(new ExtractGcsFile()))
+          .apply("ExtractGcsFilePath", ParDo.of(new ExtractGcsFile(notificationPathPattern())))
           .apply("ReadFiles", FileIO.readMatches());
     }
 
@@ -326,6 +341,32 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
   }
 
   static class ExtractGcsFile extends DoFn<PubsubMessage, Metadata> {
+    // Null when no inputFilePattern is configured, in which case every file is accepted.
+    private final String inputPrefix;
+
+    ExtractGcsFile(String inputFilePattern) {
+      this.inputPrefix =
+          Strings.isNullOrEmpty(inputFilePattern) ? null : literalDirectoryPrefix(inputFilePattern);
+    }
+
+    /**
+     * Returns the directory part of {@code filePattern} before its first glob character, ending
+     * with '/'. A pattern without globs is treated as a directory.
+     */
+    static String literalDirectoryPrefix(String filePattern) {
+      int globStart = filePattern.length();
+      for (char c : new char[] {'*', '?', '[', '{'}) {
+        int index = filePattern.indexOf(c);
+        if (index >= 0 && index < globStart) {
+          globStart = index;
+        }
+      }
+      if (globStart == filePattern.length()) {
+        return filePattern.endsWith("/") ? filePattern : filePattern + "/";
+      }
+      return filePattern.substring(0, filePattern.lastIndexOf('/', globStart) + 1);
+    }
+
     @ProcessElement
     public void process(ProcessContext context) throws IOException {
       PubsubMessage message = context.element();
@@ -346,6 +387,10 @@ public class DataStreamIO extends PTransform<PBegin, PCollection<FailsafeElement
 
       if ("OBJECT_FINALIZE".equals(eventType) && !objectId.endsWith("/")) {
         String fileName = "gs://" + bucketId + "/" + objectId;
+        if (inputPrefix != null && !fileName.startsWith(inputPrefix)) {
+          LOG.warn("Ignoring file {} outside of input location {}", fileName, inputPrefix);
+          return;
+        }
         try {
           Metadata fileMetadata = FileSystems.matchSingleFileSpec(fileName);
           context.output(fileMetadata);
