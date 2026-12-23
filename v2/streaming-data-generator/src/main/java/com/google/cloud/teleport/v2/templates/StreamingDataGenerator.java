@@ -106,10 +106,12 @@ public class StreamingDataGenerator {
 
     @TemplateParameter.Enum(
         order = 2,
-        enumOptions = {@TemplateEnumOption("GAME_EVENT")},
+        enumOptions = {@TemplateEnumOption("GAME_EVENT"), @TemplateEnumOption("LOG_ENTRY")},
         optional = true,
         description = "Schema template to generate fake data",
-        helpText = "Pre-existing schema template to use. The value must be one of: [GAME_EVENT]")
+        helpText =
+            "Pre-existing schema template to use. The value must be one of: [GAME_EVENT,"
+                + " LOG_ENTRY]")
     SchemaTemplate getSchemaTemplate();
 
     void setSchemaTemplate(SchemaTemplate value);
