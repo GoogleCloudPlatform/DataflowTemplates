@@ -165,12 +165,7 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "bigint_to_string", "40", "9223372036854775807", "-9223372036854775808", "NULL"));
     expectedData.put(
         "bigint_unsigned",
-        createRows(
-            "bigint_unsigned",
-            "42.000000000",
-            "0.000000000",
-            "18446744073709551615.000000000",
-            "NULL"));
+        createRows("bigint_unsigned", "42", "0", "18446744073709551615", "NULL"));
     expectedData.put(
         "binary",
         createRows("binary", "eDU4MD" + repeatString("A", 334), repeatString("/", 340), "NULL"));
@@ -231,9 +226,9 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "dec_to_numeric",
         createRows(
             "dec_to_numeric",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put(
         "dec_to_string",
@@ -247,9 +242,9 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "decimal",
         createRows(
             "decimal",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put(
         "decimal_to_string",
@@ -329,9 +324,9 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "numeric_to_numeric",
         createRows(
             "numeric_to_numeric",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put(
         "numeric_to_string",
