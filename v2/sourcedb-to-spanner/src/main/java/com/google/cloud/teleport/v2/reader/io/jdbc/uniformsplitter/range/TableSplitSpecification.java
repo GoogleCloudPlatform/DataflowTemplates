@@ -75,22 +75,23 @@ public abstract class TableSplitSpecification implements Serializable {
   public abstract Range initialRange();
 
   /**
-   * How the table is split. Defaults to {@link SplitStrategy#COLUMN_RANGE}. Tables using other
-   * strategies skip the column-range splitting stages and are planned by their strategy planner.
+   * How the table is partitioned. Defaults to {@link PartitionStrategy#PRIMARY_KEY}. Tables using
+   * other strategies skip the primary-key partitioning stages and are planned by their strategy
+   * planner.
    */
-  public abstract SplitStrategy splitStrategy();
+  public abstract PartitionStrategy partitionStrategy();
 
   /**
-   * Strategy-specific metadata discovered for the table. {@code null} when {@link #splitStrategy()}
-   * is {@link SplitStrategy#COLUMN_RANGE}; non-null with a matching {@link
-   * SplitMetadata#splitStrategy()} otherwise.
+   * Strategy-specific metadata discovered for the table. {@code null} when {@link
+   * #partitionStrategy()} is {@link PartitionStrategy#PRIMARY_KEY}; non-null with a matching {@link
+   * PartitionMetadata#partitionStrategy()} otherwise.
    */
   @Nullable
-  public abstract SplitMetadata splitMetadata();
+  public abstract PartitionMetadata partitionMetadata();
 
-  /** True if the table uses the default column-range splitting strategy. */
-  public boolean isColumnRange() {
-    return splitStrategy() == SplitStrategy.COLUMN_RANGE;
+  /** True if the table uses the default primary-key partitioning strategy. */
+  public boolean isPrimaryKeyPartitioning() {
+    return partitionStrategy() == PartitionStrategy.PRIMARY_KEY;
   }
 
   /**
@@ -119,8 +120,8 @@ public abstract class TableSplitSpecification implements Serializable {
    */
   public static Builder builder() {
     return new AutoValue_TableSplitSpecification.Builder()
-        .setSplitStrategy(SplitStrategy.COLUMN_RANGE)
-        .setSplitMetadata(null);
+        .setPartitionStrategy(PartitionStrategy.PRIMARY_KEY)
+        .setPartitionMetadata(null);
   }
 
   /**
@@ -157,14 +158,14 @@ public abstract class TableSplitSpecification implements Serializable {
     @Nullable
     abstract Range initialRange();
 
-    public abstract Builder setSplitStrategy(SplitStrategy value);
+    public abstract Builder setPartitionStrategy(PartitionStrategy value);
 
-    abstract SplitStrategy splitStrategy();
+    abstract PartitionStrategy partitionStrategy();
 
-    public abstract Builder setSplitMetadata(@Nullable SplitMetadata value);
+    public abstract Builder setPartitionMetadata(@Nullable PartitionMetadata value);
 
     @Nullable
-    abstract SplitMetadata splitMetadata();
+    abstract PartitionMetadata partitionMetadata();
 
     abstract Optional<ImmutableList<PartitionColumn>> partitionColumns();
 
@@ -173,31 +174,32 @@ public abstract class TableSplitSpecification implements Serializable {
     abstract TableSplitSpecification autoBuild();
 
     public TableSplitSpecification build() {
-      if (splitStrategy() == SplitStrategy.COLUMN_RANGE) {
+      if (partitionStrategy() == PartitionStrategy.PRIMARY_KEY) {
         Preconditions.checkState(
             partitionColumns().isPresent(),
-            "Table %s is read by column ranges but has no partition columns",
+            "Table %s is partitioned by primary key but has no partition columns",
             tableIdentifier());
         Preconditions.checkState(
             approxRowCount().isPresent(),
-            "Table %s is read by column ranges but approxRowCount was not set",
+            "Table %s is partitioned by primary key but approxRowCount was not set",
             tableIdentifier());
         Preconditions.checkState(
-            splitMetadata() == null,
-            "Table %s is read by column ranges and can't have split metadata",
+            partitionMetadata() == null,
+            "Table %s is partitioned by primary key and can't have partition metadata",
             tableIdentifier());
       } else {
         Preconditions.checkState(
-            splitMetadata() != null && splitMetadata().splitStrategy() == splitStrategy(),
-            "Table %s uses split strategy %s but has incompatible split metadata: %s",
+            partitionMetadata() != null
+                && partitionMetadata().partitionStrategy() == partitionStrategy(),
+            "Table %s uses partition strategy %s but has incompatible partition metadata: %s",
             tableIdentifier(),
-            splitStrategy(),
-            splitMetadata());
+            partitionStrategy(),
+            partitionMetadata());
         Preconditions.checkState(
             initialRange() == null,
-            "Table %s uses split strategy %s and can't have an initial range",
+            "Table %s uses partition strategy %s and can't have an initial range",
             tableIdentifier(),
-            splitStrategy());
+            partitionStrategy());
         if (!partitionColumns().isPresent()) {
           setPartitionColumns(ImmutableList.of());
         }

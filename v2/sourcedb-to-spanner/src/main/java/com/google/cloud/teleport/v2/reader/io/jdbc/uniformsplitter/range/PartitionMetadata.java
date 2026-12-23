@@ -19,22 +19,22 @@ import java.io.Serializable;
 import javax.annotation.Nullable;
 
 /**
- * Strategy-specific metadata discovered for a table that uses a {@link SplitStrategy} other than
- * the default {@link SplitStrategy#COLUMN_RANGE}.
+ * Strategy-specific metadata discovered for a table that uses a {@link PartitionStrategy} other
+ * than the default {@link PartitionStrategy#PRIMARY_KEY}.
  *
- * <p>Attached to {@link TableSplitSpecification#splitMetadata()} during discovery and consumed by
- * the dialect adapter when planning and reading ranges.
+ * <p>Attached to {@link TableSplitSpecification#partitionMetadata()} during discovery and consumed
+ * by the dialect adapter when planning and reading partitions.
  */
-public interface SplitMetadata extends Serializable {
+public interface PartitionMetadata extends Serializable {
 
-  /** The splitting strategy this metadata belongs to. */
-  SplitStrategy splitStrategy();
+  /** The partitioning strategy this metadata belongs to. */
+  PartitionStrategy partitionStrategy();
 
   /**
    * Returns a copy of this metadata with the pipeline's per-table {@code maxPartitions} hint
    * applied, if applicable to this strategy.
    */
-  default SplitMetadata withMaxPartitionsHint(@Nullable Long maxPartitions) {
+  default PartitionMetadata withMaxPartitionsHint(@Nullable Long maxPartitions) {
     return this;
   }
 }

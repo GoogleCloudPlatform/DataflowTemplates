@@ -109,23 +109,25 @@ public abstract class Range implements Serializable, Comparable<Range> {
   }
 
   /**
-   * Creates a physical chunk range: the rows whose physical address is in {@code [start, end)}. A
-   * {@code null} start or end means the range is open on that side. Physical chunk ranges are
-   * planned once from the table's layout; they are never counted, split or merged.
+   * Creates a physical partition range: the rows whose physical address is in {@code [start, end)}.
+   * A {@code null} start or end means the range is open on that side. Physical partition ranges are
+   * planned once from the table's layout; they are never counted, split, or merged.
    *
-   * @param tableIdentifier table of the chunk.
-   * @param start first address of the chunk (inclusive), or null for the table's first chunk.
-   * @param end address after the chunk (exclusive), or null for the table's last chunk.
-   * @param index position of the chunk within the table, used to keep chunks in order when sorted.
-   * @return chunk range.
+   * @param tableIdentifier table of the partition.
+   * @param start first address of the partition (inclusive), or null for the table's first
+   *     partition.
+   * @param end address after the partition (exclusive), or null for the table's last partition.
+   * @param index position of the partition within the table, used to keep partitions in order when
+   *     sorted.
+   * @return physical partition range.
    */
-  public static Range forPhysicalChunk(
+  public static Range forPhysicalPartition(
       TableIdentifier tableIdentifier, @Nullable String start, @Nullable String end, long index) {
-    Preconditions.checkArgument(index >= 0, "Chunk index must not be negative: %s", index);
+    Preconditions.checkArgument(index >= 0, "Partition index must not be negative: %s", index);
     Boundary<String> boundary =
         Boundary.<String>builder()
             .setTableIdentifier(tableIdentifier)
-            .setPartitionColumn(PartitionColumn.physicalChunkColumn())
+            .setPartitionColumn(PartitionColumn.physicalPartitionColumn())
             .setStart(start)
             .setEnd(end)
             .setSplitIndex(String.format("%019d", index))
@@ -139,14 +141,14 @@ public abstract class Range implements Serializable, Comparable<Range> {
   }
 
   /**
-   * @return true if this is a physical chunk range created by {@link #forPhysicalChunk}.
+   * @return true if this is a physical partition range created by {@link #forPhysicalPartition}.
    */
-  public boolean isPhysicalChunk() {
-    return boundary().partitionColumn().isPhysicalChunkColumn();
+  public boolean isPhysicalPartition() {
+    return boundary().partitionColumn().isPhysicalPartitionColumn();
   }
 
   /**
-   * Splitter for physical chunk ranges. Returns the start so {@link Boundary#isSplittable} is
+   * Splitter for physical partition ranges. Returns the start so {@link Boundary#isSplittable} is
    * always false.
    */
   private enum NonSplittableBoundarySplitter implements BoundarySplitter<String> {
@@ -301,7 +303,7 @@ public abstract class Range implements Serializable, Comparable<Range> {
    * @return true if ranges are mergable.
    */
   public boolean isMergable(Range other) {
-    if (this.isPhysicalChunk() || other.isPhysicalChunk()) {
+    if (this.isPhysicalPartition() || other.isPhysicalPartition()) {
       return false;
     }
     if (this.hasChildRange() || other.hasChildRange()) {

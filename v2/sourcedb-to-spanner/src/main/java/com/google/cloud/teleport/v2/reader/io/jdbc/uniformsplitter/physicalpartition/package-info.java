@@ -14,5 +14,5 @@
  * the License.
  */
 
-/** Model and sizing rules for physical chunk (row-address range) splitting. */
-package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk;
+/** Model and sizing rules for physical partition (row-address range) reading. */
+package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition;

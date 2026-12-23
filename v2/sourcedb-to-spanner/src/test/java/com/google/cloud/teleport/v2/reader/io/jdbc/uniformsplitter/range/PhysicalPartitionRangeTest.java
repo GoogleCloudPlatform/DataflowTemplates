@@ -18,9 +18,9 @@ package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range;
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk.PhysicalChunkMetadata;
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk.PhysicalChunkTable;
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk.PhysicalChunkTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
 import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,21 +30,24 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
-/** Tests for physical chunk ranges ({@link Range#forPhysicalChunk}) and their specifications. */
+/**
+ * Tests for physical partition ranges ({@link Range#forPhysicalPartition}) and their
+ * specifications.
+ */
 @RunWith(JUnit4.class)
-public class PhysicalChunkRangeTest {
+public class PhysicalPartitionRangeTest {
 
   private static final TableIdentifier TABLE =
       TableIdentifier.builder().setDataSourceId("ds").setTableName("\"T\"").build();
 
   @Test
-  public void testForPhysicalChunk() {
-    Range first = Range.forPhysicalChunk(TABLE, null, "B", 0);
-    Range middle = Range.forPhysicalChunk(TABLE, "B", "D", 1);
-    Range last = Range.forPhysicalChunk(TABLE, "D", null, 2);
-    Range only = Range.forPhysicalChunk(TABLE, null, null, 0);
+  public void testForPhysicalPartition() {
+    Range first = Range.forPhysicalPartition(TABLE, null, "B", 0);
+    Range middle = Range.forPhysicalPartition(TABLE, "B", "D", 1);
+    Range last = Range.forPhysicalPartition(TABLE, "D", null, 2);
+    Range only = Range.forPhysicalPartition(TABLE, null, null, 0);
 
-    assertThat(first.isPhysicalChunk()).isTrue();
+    assertThat(first.isPhysicalPartition()).isTrue();
     assertThat(first.tableIdentifier()).isEqualTo(TABLE);
     assertThat(first.start()).isNull();
     assertThat(first.end()).isEqualTo("B");
@@ -56,22 +59,22 @@ public class PhysicalChunkRangeTest {
     assertThat(last.isLast()).isTrue();
     assertThat(only.isFirst()).isTrue();
     assertThat(only.isLast()).isTrue();
-    assertThat(first.colName()).isEqualTo(PartitionColumn.PHYSICAL_CHUNK_COLUMN_NAME);
+    assertThat(first.colName()).isEqualTo(PartitionColumn.PHYSICAL_PARTITION_COLUMN_NAME);
     assertThat(first.hasChildRange()).isFalse();
     assertThat(first.isUncounted()).isTrue();
   }
 
   @Test
-  public void testPhysicalChunkIsNeverSplit() {
-    assertThat(Range.forPhysicalChunk(TABLE, "A", "Z", 0).isSplittable(null)).isFalse();
-    assertThat(Range.forPhysicalChunk(TABLE, null, null, 0).isSplittable(null)).isFalse();
+  public void testPhysicalPartitionIsNeverSplit() {
+    assertThat(Range.forPhysicalPartition(TABLE, "A", "Z", 0).isSplittable(null)).isFalse();
+    assertThat(Range.forPhysicalPartition(TABLE, null, null, 0).isSplittable(null)).isFalse();
   }
 
   @Test
-  public void testPhysicalChunkIsNeverMerged() {
-    Range first = Range.forPhysicalChunk(TABLE, null, "B", 0);
-    Range second = Range.forPhysicalChunk(TABLE, "B", "D", 1);
-    Range columnRange =
+  public void testPhysicalPartitionIsNeverMerged() {
+    Range first = Range.forPhysicalPartition(TABLE, null, "B", 0);
+    Range second = Range.forPhysicalPartition(TABLE, "B", "D", 1);
+    Range pkRange =
         Range.<Integer>builder()
             .setTableIdentifier(TABLE)
             .setColName("col1")
@@ -84,18 +87,18 @@ public class PhysicalChunkRangeTest {
 
     assertThat(first.isMergable(second)).isFalse();
     assertThat(second.isMergable(first)).isFalse();
-    assertThat(first.isMergable(columnRange)).isFalse();
-    assertThat(columnRange.isMergable(first)).isFalse();
+    assertThat(first.isMergable(pkRange)).isFalse();
+    assertThat(pkRange.isMergable(first)).isFalse();
     assertThrows(IllegalArgumentException.class, () -> first.mergeRange(second, null));
 
     assertThat(first.boundary().isMergable(second.boundary())).isFalse();
     assertThat(second.boundary().isMergable(first.boundary())).isFalse();
-    assertThat(columnRange.boundary().isMergable(first.boundary())).isFalse();
+    assertThat(pkRange.boundary().isMergable(first.boundary())).isFalse();
     assertThrows(IllegalArgumentException.class, () -> first.boundary().merge(second.boundary()));
   }
 
   @Test
-  public void testColumnRangeIsNotPhysicalChunk() {
+  public void testPrimaryKeyRangeIsNotPhysicalPartition() {
     Range range =
         Range.<Integer>builder()
             .setTableIdentifier(TABLE)
@@ -107,47 +110,47 @@ public class PhysicalChunkRangeTest {
             .setBoundarySplitter(BoundarySplitterFactory.create(Integer.class))
             .build();
 
-    assertThat(range.isPhysicalChunk()).isFalse();
+    assertThat(range.isPhysicalPartition()).isFalse();
   }
 
   @Test
-  public void testChunksSortByIndex() {
-    List<Range> chunks = new ArrayList<>();
+  public void testPhysicalPartitionsSortByIndex() {
+    List<Range> partitions = new ArrayList<>();
     for (int i = 0; i < 12; i++) {
-      chunks.add(
-          Range.forPhysicalChunk(
+      partitions.add(
+          Range.forPhysicalPartition(
               TABLE, i == 0 ? null : "S" + i, i == 11 ? null : "S" + (i + 1), i));
     }
-    List<Range> shuffled = new ArrayList<>(chunks);
+    List<Range> shuffled = new ArrayList<>(partitions);
     Collections.reverse(shuffled);
 
     Collections.sort(shuffled);
 
-    assertThat(shuffled).containsExactlyElementsIn(chunks).inOrder();
+    assertThat(shuffled).containsExactlyElementsIn(partitions).inOrder();
   }
 
   @Test
   public void testSerializationKeepsEquality() {
-    Range chunk = Range.forPhysicalChunk(TABLE, "B", "D", 1);
+    Range partition = Range.forPhysicalPartition(TABLE, "B", "D", 1);
 
-    Range copy = SerializableUtils.clone(chunk);
+    Range copy = SerializableUtils.clone(partition);
 
-    assertThat(copy).isEqualTo(chunk);
-    assertThat(copy.hashCode()).isEqualTo(chunk.hashCode());
-    assertThat(copy.isPhysicalChunk()).isTrue();
+    assertThat(copy).isEqualTo(partition);
+    assertThat(copy.hashCode()).isEqualTo(partition.hashCode());
+    assertThat(copy.isPhysicalPartition()).isTrue();
   }
 
   @Test
   public void testNegativeIndexThrows() {
     assertThrows(
-        IllegalArgumentException.class, () -> Range.forPhysicalChunk(TABLE, null, null, -1));
+        IllegalArgumentException.class, () -> Range.forPhysicalPartition(TABLE, null, null, -1));
   }
 
   @Test
-  public void testPhysicalChunkColumnNeedsNoCollation() {
-    PartitionColumn column = PartitionColumn.physicalChunkColumn();
+  public void testPhysicalPartitionColumnNeedsNoCollation() {
+    PartitionColumn column = PartitionColumn.physicalPartitionColumn();
 
-    assertThat(column.isPhysicalChunkColumn()).isTrue();
+    assertThat(column.isPhysicalPartitionColumn()).isTrue();
     assertThat(column.stringCollation()).isNull();
     // A real string column with the same type name still requires collation.
     assertThrows(
@@ -156,49 +159,54 @@ public class PhysicalChunkRangeTest {
             PartitionColumn.builder()
                 .setColumnName("name")
                 .setColumnClass(String.class)
-                .setColumnTypeName(PartitionColumn.PHYSICAL_CHUNK_COLUMN_TYPE)
+                .setColumnTypeName(PartitionColumn.PHYSICAL_PARTITION_COLUMN_TYPE)
                 .build());
   }
 
-  private static PhysicalChunkTarget sampleSourceTarget() {
-    return PhysicalChunkTarget.builder()
-        .setMinChunkBytes(1024L * 1024)
-        .setTargetChunkBytes(32L * 1024 * 1024)
-        .setMaxChunkBytes(256L * 1024 * 1024)
+  private static PhysicalPartitionTarget sampleSourceTarget() {
+    return PhysicalPartitionTarget.builder()
+        .setMinPartitionBytes(1024L * 1024)
+        .setTargetPartitionBytes(32L * 1024 * 1024)
+        .setMaxPartitionBytes(256L * 1024 * 1024)
         .build();
   }
 
   @Test
-  public void testTableSplitSpecification_physicalChunk() {
-    PhysicalChunkTable table =
-        PhysicalChunkTable.builder().setOwner("HR").setTableName("T").setApproxBytes(42L).build();
-    PhysicalChunkMetadata metadata = PhysicalChunkMetadata.create(table, sampleSourceTarget());
+  public void testTableSplitSpecification_physicalPartition() {
+    PhysicalPartitionTable table =
+        PhysicalPartitionTable.builder()
+            .setOwner("HR")
+            .setTableName("T")
+            .setApproxTableBytes(42L)
+            .build();
+    PhysicalPartitionMetadata metadata =
+        PhysicalPartitionMetadata.create(table, sampleSourceTarget());
 
-    // Non-column-range tables do not need partitionColumns or approxRowCount.
+    // Non-primary-key tables do not need partitionColumns or approxRowCount.
     TableSplitSpecification spec =
         TableSplitSpecification.builder()
             .setTableIdentifier(TABLE)
-            .setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK)
-            .setSplitMetadata(metadata)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(metadata)
             .build();
 
-    assertThat(spec.isColumnRange()).isFalse();
-    assertThat(spec.splitStrategy()).isEqualTo(SplitStrategy.PHYSICAL_CHUNK);
+    assertThat(spec.isPrimaryKeyPartitioning()).isFalse();
+    assertThat(spec.partitionStrategy()).isEqualTo(PartitionStrategy.PHYSICAL_PARTITION);
     assertThat(spec.partitionColumns()).isEmpty();
     assertThat(spec.approxRowCount()).isEqualTo(0L);
-    assertThat(spec.splitMetadata()).isEqualTo(metadata);
+    assertThat(spec.partitionMetadata()).isEqualTo(metadata);
 
-    PhysicalChunkMetadata customMetadata =
-        PhysicalChunkMetadata.create(table, sampleSourceTarget().withPipelineLimits(16L));
+    PhysicalPartitionMetadata customMetadata =
+        PhysicalPartitionMetadata.create(table, sampleSourceTarget().withPipelineLimits(16L));
     TableSplitSpecification specWithTarget =
-        spec.toBuilder().setSplitMetadata(customMetadata).build();
-    assertThat(specWithTarget.splitMetadata()).isEqualTo(customMetadata);
+        spec.toBuilder().setPartitionMetadata(customMetadata).build();
+    assertThat(specWithTarget.partitionMetadata()).isEqualTo(customMetadata);
 
     TableSplitSpecification specWithExplicitFields =
         TableSplitSpecification.builder()
             .setTableIdentifier(TABLE)
-            .setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK)
-            .setSplitMetadata(metadata)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(metadata)
             .setPartitionColumns(ImmutableList.of())
             .setApproxRowCount(100L)
             .build();
@@ -207,20 +215,21 @@ public class PhysicalChunkRangeTest {
   }
 
   @Test
-  public void testTableSplitSpecification_defaultsToColumnRange() {
-    TableSplitSpecification spec = columnRangeSpecBuilder().build();
+  public void testTableSplitSpecification_defaultsToPrimaryKey() {
+    TableSplitSpecification spec = primaryKeySpecBuilder().build();
 
-    assertThat(spec.splitStrategy()).isEqualTo(SplitStrategy.COLUMN_RANGE);
-    assertThat(spec.isColumnRange()).isTrue();
-    assertThat(spec.splitMetadata()).isNull();
+    assertThat(spec.partitionStrategy()).isEqualTo(PartitionStrategy.PRIMARY_KEY);
+    assertThat(spec.isPrimaryKeyPartitioning()).isTrue();
+    assertThat(spec.partitionMetadata()).isNull();
   }
 
   @Test
   public void testTableSplitSpecification_validation() {
-    PhysicalChunkTable table =
-        PhysicalChunkTable.builder().setOwner("HR").setTableName("T").build();
-    PhysicalChunkMetadata metadata = PhysicalChunkMetadata.create(table, sampleSourceTarget());
-    SplitMetadata mismatchedMetadata = () -> SplitStrategy.COLUMN_RANGE;
+    PhysicalPartitionTable table =
+        PhysicalPartitionTable.builder().setOwner("HR").setTableName("T").build();
+    PhysicalPartitionMetadata metadata =
+        PhysicalPartitionMetadata.create(table, sampleSourceTarget());
+    PartitionMetadata mismatchedMetadata = () -> PartitionStrategy.PRIMARY_KEY;
     Range initialRange =
         Range.<Long>builder()
             .setTableIdentifier(TABLE)
@@ -232,18 +241,12 @@ public class PhysicalChunkRangeTest {
             .setBoundarySplitter(BoundarySplitterFactory.create(Long.class))
             .build();
 
-    // Non-column-range tables need matching split metadata and can't have an initial range.
-    assertThrows(
-        IllegalStateException.class,
-        () -> columnRangeSpecBuilder().setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK).build());
+    // Non-primary-key tables need matching partition metadata and can't have an initial range.
     assertThrows(
         IllegalStateException.class,
         () ->
-            TableSplitSpecification.builder()
-                .setTableIdentifier(TABLE)
-                .setApproxRowCount(100L)
-                .setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK)
-                .setSplitMetadata(mismatchedMetadata)
+            primaryKeySpecBuilder()
+                .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
                 .build());
     assertThrows(
         IllegalStateException.class,
@@ -251,11 +254,20 @@ public class PhysicalChunkRangeTest {
             TableSplitSpecification.builder()
                 .setTableIdentifier(TABLE)
                 .setApproxRowCount(100L)
-                .setSplitStrategy(SplitStrategy.PHYSICAL_CHUNK)
-                .setSplitMetadata(metadata)
+                .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+                .setPartitionMetadata(mismatchedMetadata)
+                .build());
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            TableSplitSpecification.builder()
+                .setTableIdentifier(TABLE)
+                .setApproxRowCount(100L)
+                .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+                .setPartitionMetadata(metadata)
                 .setInitialRange(initialRange)
                 .build());
-    // Column range tables need partition columns, approxRowCount, and can't have split metadata.
+    // Primary-key tables need partition columns, approxRowCount, and can't have partition metadata.
     assertThrows(
         IllegalStateException.class,
         () ->
@@ -278,10 +290,10 @@ public class PhysicalChunkRangeTest {
                 .build());
     assertThrows(
         IllegalStateException.class,
-        () -> columnRangeSpecBuilder().setSplitMetadata(metadata).build());
+        () -> primaryKeySpecBuilder().setPartitionMetadata(metadata).build());
   }
 
-  private static TableSplitSpecification.Builder columnRangeSpecBuilder() {
+  private static TableSplitSpecification.Builder primaryKeySpecBuilder() {
     return TableSplitSpecification.builder()
         .setTableIdentifier(TABLE)
         .setApproxRowCount(100L)

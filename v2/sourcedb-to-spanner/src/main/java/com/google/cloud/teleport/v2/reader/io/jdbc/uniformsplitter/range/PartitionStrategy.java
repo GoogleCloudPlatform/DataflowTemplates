@@ -15,18 +15,19 @@
  */
 package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range;
 
-/** How a table is split into ranges before it is read. */
-public enum SplitStrategy {
+/** How a table is partitioned into ranges before it is read. */
+public enum PartitionStrategy {
   /**
-   * Split the key space of the partition columns (usually the primary key) by repeatedly halving
-   * it, counting rows in each range. This is the default.
+   * Partition the key space of the partition columns (primary key by default) by repeatedly halving
+   * it and counting rows in each range. This is the default.
    */
-  COLUMN_RANGE,
+  PRIMARY_KEY,
 
   /**
-   * Split the table into ranges of physical row addresses (for example Oracle ROWID), planned once
-   * from the table's storage layout. Each range covers a fixed amount of allocated storage and is
-   * read with a single range query. Used only for tables the dialect adapter reports as eligible.
+   * Partition the table into ranges of physical row addresses (for example Oracle ROWID), planned
+   * once from the table's storage layout. Each partition covers a fixed amount of allocated storage
+   * and is read with a single range query. Used only for tables the dialect adapter reports as
+   * eligible.
    */
-  PHYSICAL_CHUNK
+  PHYSICAL_PARTITION
 }

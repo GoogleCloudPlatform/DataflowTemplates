@@ -21,7 +21,7 @@ import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcValueMappingsProvider;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.SplitMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionMetadata;
 import com.google.cloud.teleport.v2.reader.io.schema.RetriableSchemaDiscovery;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceSchemaReference;
@@ -128,12 +128,12 @@ public interface DialectAdapter extends RetriableSchemaDiscovery, UniformSplitte
 
   /**
    * Discover tables that should use a non-default {@link
-   * com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.SplitStrategy} (for example
-   * physical chunks instead of primary key ranges). Tables not present in the returned map keep
-   * {@link
-   * com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.SplitStrategy#COLUMN_RANGE}.
-   * The default returns an empty map so dialects that only support column-range splitting behave as
-   * before.
+   * com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy} (for
+   * example physical partitions instead of primary key ranges). Tables not present in the returned
+   * map keep {@link
+   * com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy#PRIMARY_KEY}.
+   * The default returns an empty map so dialects that only support primary-key partitioning behave
+   * as before.
    *
    * <p>Implementations should return only eligible tables, throw a {@link SchemaDiscoveryException}
    * naming any missing permission if a strategy applies but cannot be queried, and throw a {@link
@@ -142,9 +142,9 @@ public interface DialectAdapter extends RetriableSchemaDiscovery, UniformSplitte
    * @param dataSource Provider for JDBC connection.
    * @param sourceSchemaReference Source database name and (optionally namespace)
    * @param tables Tables to migrate.
-   * @return strategy metadata for eligible tables, keyed by table name as given in {@code tables}.
+   * @return partition metadata for eligible tables, keyed by table name as given in {@code tables}.
    */
-  default ImmutableMap<String, SplitMetadata> discoverSplitMetadata(
+  default ImmutableMap<String, PartitionMetadata> discoverPartitionMetadata(
       javax.sql.DataSource dataSource,
       JdbcSchemaReference sourceSchemaReference,
       ImmutableList<String> tables)

@@ -67,30 +67,30 @@ public abstract class PartitionColumn implements Serializable {
   public abstract String columnTypeName();
 
   /**
-   * Column name used by the boundaries of physical chunk ranges (such as Oracle ROWID chunks). It
-   * is not a real table column.
+   * Column name used by the boundaries of physical partition ranges (such as Oracle ROWID
+   * partitions). It is not a real table column.
    */
-  static final String PHYSICAL_CHUNK_COLUMN_NAME = "__PHYSICAL_CHUNK__";
+  static final String PHYSICAL_PARTITION_COLUMN_NAME = "__PHYSICAL_PARTITION__";
 
-  /** Column type name used by the boundaries of physical chunk ranges. */
-  static final String PHYSICAL_CHUNK_COLUMN_TYPE = "physical_chunk";
+  /** Column type name used by the boundaries of physical partition ranges. */
+  static final String PHYSICAL_PARTITION_COLUMN_TYPE = "physical_partition";
 
   /**
-   * Pseudo column for physical chunk ranges whose bounds are physical row addresses. Values are
+   * Pseudo column for physical partition ranges whose bounds are physical row addresses. Values are
    * never split or compared in Java, so string collation metadata is not required.
    */
-  static PartitionColumn physicalChunkColumn() {
+  static PartitionColumn physicalPartitionColumn() {
     return builder()
-        .setColumnName(PHYSICAL_CHUNK_COLUMN_NAME)
+        .setColumnName(PHYSICAL_PARTITION_COLUMN_NAME)
         .setColumnClass(String.class)
-        .setColumnTypeName(PHYSICAL_CHUNK_COLUMN_TYPE)
+        .setColumnTypeName(PHYSICAL_PARTITION_COLUMN_TYPE)
         .build();
   }
 
-  /** True if this is the pseudo column of a physical chunk range. */
-  boolean isPhysicalChunkColumn() {
-    return PHYSICAL_CHUNK_COLUMN_TYPE.equals(columnTypeName())
-        && PHYSICAL_CHUNK_COLUMN_NAME.equals(columnName());
+  /** True if this is the pseudo column of a physical partition range. */
+  boolean isPhysicalPartitionColumn() {
+    return PHYSICAL_PARTITION_COLUMN_TYPE.equals(columnTypeName())
+        && PHYSICAL_PARTITION_COLUMN_NAME.equals(columnName());
   }
 
   public static Builder builder() {
@@ -127,7 +127,7 @@ public abstract class PartitionColumn implements Serializable {
 
     public PartitionColumn build() {
       PartitionColumn partitionColumn = this.autoBuild();
-      if (partitionColumn.isPhysicalChunkColumn()) {
+      if (partitionColumn.isPhysicalPartitionColumn()) {
         return partitionColumn;
       }
 

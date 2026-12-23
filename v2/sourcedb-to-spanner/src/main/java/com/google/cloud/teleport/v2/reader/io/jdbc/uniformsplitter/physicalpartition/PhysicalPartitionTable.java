@@ -13,17 +13,17 @@
  * License for the specific language governing permissions and limitations under
  * the License.
  */
-package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalchunk;
+package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition;
 
 import com.google.auto.value.AutoValue;
 import java.io.Serializable;
 
 /**
- * What discovery found about a table that can be read by physical chunks. Passed back to the
- * dialect adapter when its chunks are planned.
+ * What discovery found about a table that can be read by physical partitions. Passed back to the
+ * dialect adapter when its partitions are planned.
  */
 @AutoValue
-public abstract class PhysicalChunkTable implements Serializable {
+public abstract class PhysicalPartitionTable implements Serializable {
 
   /** Owner (schema) of the table, exactly as stored in the database's metadata (not quoted). */
   public abstract String owner();
@@ -32,21 +32,21 @@ public abstract class PhysicalChunkTable implements Serializable {
   public abstract String tableName();
 
   /** Approximate size of the table's data in bytes from statistics, or 0 if unknown. */
-  public abstract long approxBytes();
+  public abstract long approxTableBytes();
 
   public static Builder builder() {
-    return new AutoValue_PhysicalChunkTable.Builder().setApproxBytes(0L);
+    return new AutoValue_PhysicalPartitionTable.Builder().setApproxTableBytes(0L);
   }
 
-  /** Builder for {@link PhysicalChunkTable}. */
+  /** Builder for {@link PhysicalPartitionTable}. */
   @AutoValue.Builder
   public abstract static class Builder {
     public abstract Builder setOwner(String value);
 
     public abstract Builder setTableName(String value);
 
-    public abstract Builder setApproxBytes(long value);
+    public abstract Builder setApproxTableBytes(long value);
 
-    public abstract PhysicalChunkTable build();
+    public abstract PhysicalPartitionTable build();
   }
 }
