@@ -71,4 +71,8 @@ public class BqQueryToRow extends PTransform<PBegin, PCollection<Row>> {
             MapElements.into(TypeDescriptor.of(Row.class)).via(sourceRows.getToRowFunction()))
         .setCoder(rowCoder);
   }
+
+  BigQuerySpec getQuerySpec() {
+    return bqQuerySpec;
+  }
 }
