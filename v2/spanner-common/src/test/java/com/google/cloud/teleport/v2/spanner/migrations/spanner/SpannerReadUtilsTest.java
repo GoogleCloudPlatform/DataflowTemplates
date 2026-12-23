@@ -242,4 +242,42 @@ public class SpannerReadUtilsTest {
     assertEquals(Value.timestamp(timestampValue), params.get("timestamp_field"));
     assertEquals(Value.date(dateValue), params.get("date_field"));
   }
+
+  @Test
+  public void testGenerateReadSQLPostgresPgNumericStringAndNullKeyParts() {
+    Ddl pgDdl =
+        Ddl.builder(com.google.cloud.spanner.Dialect.POSTGRESQL)
+            .createTable(SHADOW_TABLE)
+            .column("numeric_field")
+            .pgNumeric()
+            .endColumn()
+            .column("version")
+            .pgInt8()
+            .endColumn()
+            .primaryKey()
+            .asc("numeric_field")
+            .end()
+            .endTable()
+            .build();
+
+    List<String> readCols = Arrays.asList("numeric_field", "version");
+    String[] stringKeyValues = {
+      "99999999999999999999999999999999999999",
+      "-99999999999999999999999999999999999999",
+      "0.123456789012345",
+      "NaN"
+    };
+
+    for (String numericVal : stringKeyValues) {
+      Statement stmt =
+          SpannerReadUtils.generateReadSQLWithExclusiveLock(
+              SHADOW_TABLE, readCols, Key.of(numericVal), pgDdl);
+      assertEquals(Value.pgNumeric(numericVal), stmt.getParameters().get("p1"));
+    }
+
+    Statement nullStmt =
+        SpannerReadUtils.generateReadSQLWithExclusiveLock(
+            SHADOW_TABLE, readCols, Key.of((String) null), pgDdl);
+    assertEquals(Value.pgNumeric(null), nullStmt.getParameters().get("p1"));
+  }
 }

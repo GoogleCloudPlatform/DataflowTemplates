@@ -52,6 +52,8 @@ public class ChangeEventTypeConvertor {
   private static final DateTimeFormatter DATASTREAM_DATE_FORMATTER =
       DateTimeFormatter.ISO_LOCAL_DATE;
   private static final Pattern NUMERIC_PATTERN = Pattern.compile("-?\\d+(\\.\\d+)?");
+  private static final int PG_NUMERIC_MAX_WHOLE_DIGITS = 131_072;
+  private static final int PG_NUMERIC_MAX_FRACTIONAL_DIGITS = 16_383;
 
   public static Value toValue(
       JsonNode changeEvent, Type columnType, String key, boolean requiredField)
@@ -321,10 +323,17 @@ public class ChangeEventTypeConvertor {
       return "NaN";
     }
     try {
-      return new BigDecimal(trimmed).toPlainString();
+      BigDecimal bd = new BigDecimal(trimmed);
+      if (bd.scale() > PG_NUMERIC_MAX_FRACTIONAL_DIGITS
+          || bd.scale() < -PG_NUMERIC_MAX_WHOLE_DIGITS
+          || (bd.signum() != 0
+              && (long) bd.precision() - bd.scale() > PG_NUMERIC_MAX_WHOLE_DIGITS)) {
+        throw new ChangeEventConvertorException("Field " + key + " exceeds PG Numeric bounds");
+      }
+      return bd.toPlainString();
     } catch (NumberFormatException e) {
       throw new ChangeEventConvertorException(
-          "Unable to convert field " + key + " to PG Numeric: " + value, e);
+          "Unable to convert field " + key + " to PG Numeric", e);
     }
   }
 

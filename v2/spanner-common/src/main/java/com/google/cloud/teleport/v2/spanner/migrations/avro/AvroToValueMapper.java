@@ -82,6 +82,9 @@ public class AvroToValueMapper {
     T extract(Object recordValue, Schema fieldSchema);
   }
 
+  private static final int PG_NUMERIC_MAX_WHOLE_DIGITS = 131_072;
+  private static final int PG_NUMERIC_MAX_FRACTIONAL_DIGITS = 16_383;
+
   static final Map<Dialect, Map<Type, AvroToValueFunction>> CONVERTOR_MAP = initConvertorMap();
 
   public static Map<Dialect, Map<Type, AvroToValueFunction>> convertorMap() {
@@ -380,7 +383,14 @@ public class AvroToValueMapper {
       if ("NaN".equalsIgnoreCase(value)) {
         return "NaN";
       }
-      return new BigDecimal(value).toPlainString();
+      BigDecimal bd = new BigDecimal(value);
+      if (bd.scale() > PG_NUMERIC_MAX_FRACTIONAL_DIGITS
+          || bd.scale() < -PG_NUMERIC_MAX_WHOLE_DIGITS
+          || (bd.signum() != 0
+              && (long) bd.precision() - bd.scale() > PG_NUMERIC_MAX_WHOLE_DIGITS)) {
+        throw new NumberFormatException("Value exceeds PostgreSQL numeric precision/scale limits");
+      }
+      return bd.toPlainString();
     } catch (Exception e) {
       throw new AvroTypeConvertorException(
           "Unable to convert "

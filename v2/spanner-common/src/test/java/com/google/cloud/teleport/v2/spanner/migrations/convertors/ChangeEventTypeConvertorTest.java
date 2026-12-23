@@ -16,7 +16,9 @@
 package com.google.cloud.teleport.v2.spanner.migrations.convertors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -848,9 +850,35 @@ public final class ChangeEventTypeConvertorTest {
         ChangeEventTypeConvertor.toValue(ce, pgNumericType, "null_str", false));
   }
 
-  @Test(expected = ChangeEventConvertorException.class)
-  public void cannotConvertInvalidStringToPgNumeric() throws Exception {
+  @Test
+  public void cannotConvertInvalidStringToPgNumeric() {
     JsonNode ce = getJsonNode("{\"bad_num\": \"asd123\"}");
-    ChangeEventTypeConvertor.toPgNumeric(ce, "bad_num", true);
+    ChangeEventConvertorException ex =
+        assertThrows(
+            ChangeEventConvertorException.class,
+            () -> ChangeEventTypeConvertor.toPgNumeric(ce, "bad_num", true));
+    assertEquals("Unable to convert field bad_num to PG Numeric", ex.getMessage());
+    assertFalse(ex.getMessage().contains("asd123"));
+  }
+
+  @Test
+  public void cannotConvertOutOfBoundsExponentToPgNumeric() throws Exception {
+    String[] outOfBoundsValues = {
+      "1E999999999", "1E-999999999", "0E999999999", "1E131072", "1E-16384"
+    };
+    for (String val : outOfBoundsValues) {
+      JsonNode ce = getJsonNode("{\"num\": \"" + val + "\"}");
+      assertThrows(
+          "Expected ChangeEventConvertorException for " + val,
+          ChangeEventConvertorException.class,
+          () -> ChangeEventTypeConvertor.toPgNumeric(ce, "num", true));
+    }
+
+    // Exact Spanner PG numeric boundaries are accepted
+    JsonNode maxWhole = getJsonNode("{\"num\": \"1E131071\"}");
+    assertEquals(131_072, ChangeEventTypeConvertor.toPgNumeric(maxWhole, "num", true).length());
+
+    JsonNode maxScale = getJsonNode("{\"num\": \"1E-16383\"}");
+    assertEquals(16_385, ChangeEventTypeConvertor.toPgNumeric(maxScale, "num", true).length());
   }
 }

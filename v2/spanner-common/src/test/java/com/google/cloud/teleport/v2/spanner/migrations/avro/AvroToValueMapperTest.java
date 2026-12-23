@@ -990,5 +990,28 @@ public class AvroToValueMapperTest {
     assertThrows(
         AvroTypeConvertorException.class,
         () -> getPgMap().get(Type.pgNumeric()).apply("Infinity", schema));
+
+    // Extreme exponents / values exceeding Spanner PG numeric bounds throw instead of OOM
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E999999999", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E-999999999", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("0E999999999", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E131072", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E-16384", schema));
+
+    // Exact Spanner PG numeric boundaries are accepted
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("1E131071", schema).getString())
+        .hasLength(131_072);
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("1E-16383", schema).getString())
+        .hasLength(16_385);
   }
 }
