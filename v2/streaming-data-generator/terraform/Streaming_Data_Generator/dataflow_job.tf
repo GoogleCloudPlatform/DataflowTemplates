@@ -41,7 +41,7 @@ variable "qps" {
 
 variable "schemaTemplate" {
   type        = string
-  description = "Pre-existing schema template to use. The value must be one of: [GAME_EVENT]"
+  description = "Pre-existing schema template to use. The value must be one of: [GAME_EVENT, LOG_ENTRY]"
   default     = null
 }
 

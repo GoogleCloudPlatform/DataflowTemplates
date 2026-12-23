@@ -21,7 +21,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 
 ### Optional parameters
 
-* **schemaTemplate**: Pre-existing schema template to use. The value must be one of: [GAME_EVENT].
+* **schemaTemplate**: Pre-existing schema template to use. The value must be one of: [GAME_EVENT, LOG_ENTRY].
 * **schemaLocation**: Cloud Storage path of schema location. For example, `gs://<bucket-name>/prefix`.
 * **topic**: The name of the topic to which the pipeline should publish data. For example, `projects/<project-id>/topics/<topic-name>`.
 * **messagesLimit**: Indicates maximum number of output messages to be generated. 0 means unlimited. Defaults to: 0.
