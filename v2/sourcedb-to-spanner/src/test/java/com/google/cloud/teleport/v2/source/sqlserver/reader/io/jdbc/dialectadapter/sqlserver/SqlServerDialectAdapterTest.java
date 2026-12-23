@@ -21,10 +21,20 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundarySplitterFactory;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
@@ -53,6 +63,36 @@ public class SqlServerDialectAdapterTest {
 
   private JdbcSchemaReference sourceSchemaReference;
   private SqlServerDialectAdapter adapter;
+
+  private static PhysicalPartitionTarget samplePhysicalPartitionTarget() {
+    return PhysicalPartitionTarget.builder()
+        .setMinPartitionBytes(1024L * 1024L)
+        .setTargetPartitionBytes(32L * 1024L * 1024L)
+        .setMaxPartitionBytes(256L * 1024L * 1024L)
+        .build();
+  }
+
+  private static PartitionColumn partitionCol(String colName) {
+    return PartitionColumn.builder()
+        .setColumnName(colName)
+        .setColumnClass(Long.class)
+        .setColumnTypeName("bigint")
+        .build();
+  }
+
+  private static TableSplitSpecification primaryKeySpec(
+      String tableName, ImmutableList<String> columnNames) {
+    ImmutableList<PartitionColumn> columns =
+        columnNames.stream()
+            .map(SqlServerDialectAdapterTest::partitionCol)
+            .collect(ImmutableList.toImmutableList());
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(
+            TableIdentifier.builder().setDataSourceId("ds").setTableName(tableName).build())
+        .setPartitionColumns(columns)
+        .setApproxRowCount(100L)
+        .build();
+  }
 
   @Before
   public void setUp() {
@@ -135,7 +175,10 @@ public class SqlServerDialectAdapterTest {
     // Verify BIT column discovered in discoverTableSchema triggers custom CAST(... AS BIGINT) in
     // getBoundaryQuery
     String boundaryQueryBit =
-        adapter.getBoundaryQuery("table1", ImmutableList.of("col_varchar"), "col_bit");
+        adapter
+            .getBoundaryQuery(
+                primaryKeySpec("table1", ImmutableList.of("col_varchar")), partitionCol("col_bit"))
+            .sql();
     assertThat(boundaryQueryBit).contains("CAST(col_bit AS BIGINT)");
   }
 
@@ -239,15 +282,31 @@ public class SqlServerDialectAdapterTest {
     assertEquals(IndexType.BINARY, infoList.get(8).indexType());
     assertEquals(IndexType.OTHER, infoList.get(9).indexType());
 
-    String boundaryQueryRegular = adapter.getBoundaryQuery("table1", ImmutableList.of(), "col_str");
+    TableSplitSpecification table1Spec = primaryKeySpec("table1", ImmutableList.of());
+    String boundaryQueryRegular =
+        adapter.getBoundaryQuery(table1Spec, partitionCol("col_str")).sql();
     assertEquals("SELECT MIN(col_str), MAX(col_str) FROM table1", boundaryQueryRegular);
 
     String boundaryQueryOtherTable =
-        adapter.getBoundaryQuery("other_table", ImmutableList.of(), "other_col");
+        adapter
+            .getBoundaryQuery(
+                primaryKeySpec("other_table", ImmutableList.of()), partitionCol("other_col"))
+            .sql();
     assertEquals("SELECT MIN(other_col), MAX(other_col) FROM other_table", boundaryQueryOtherTable);
 
-    String boundaryQueryNull = adapter.getBoundaryQuery(null, ImmutableList.of(), null);
-    assertEquals("SELECT MIN(null), MAX(null) FROM null", boundaryQueryNull);
+    PhysicalPartitionMetadata metadata =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("dbo").setTableName("table1").build(),
+            samplePhysicalPartitionTarget());
+    TableSplitSpecification physicalSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(table1Spec.tableIdentifier())
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(metadata)
+            .build();
+    assertThrows(
+        UnsupportedOperationException.class, () -> adapter.getBoundaryQuery(physicalSpec, null));
+    assertThrows(IllegalArgumentException.class, () -> adapter.getBoundaryQuery(table1Spec, null));
   }
 
   @Test
@@ -263,12 +322,66 @@ public class SqlServerDialectAdapterTest {
 
   @Test
   public void testGetReadAndCountQueries() {
-    assertEquals("SELECT * FROM table1", adapter.getReadQuery("table1", ImmutableList.of()));
-    assertThat(adapter.getReadQuery("table1", ImmutableList.of("id"))).contains("WHERE");
+    TableSplitSpecification emptyColsSpec = primaryKeySpec("table1", ImmutableList.of());
+    TableSplitSpecification withIdSpec = primaryKeySpec("table1", ImmutableList.of("id"));
+    assertEquals("SELECT * FROM table1", adapter.getReadQuery(emptyColsSpec, null));
+    assertThat(adapter.getReadQuery(withIdSpec, null)).contains("WHERE");
+
+    TableSplitSpecification physicalSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(emptyColsSpec.tableIdentifier())
+            .setApproxRowCount(100L)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(
+                PhysicalPartitionMetadata.create(
+                    PhysicalPartitionTable.builder().setOwner("dbo").setTableName("table1").build(),
+                    samplePhysicalPartitionTarget()))
+            .build();
+    assertThrows(
+        UnsupportedOperationException.class, () -> adapter.getReadQuery(physicalSpec, null));
 
     assertEquals(
         "SELECT COUNT(*) FROM table1", adapter.getCountQuery("table1", ImmutableList.of(), 1000L));
     assertThat(adapter.getCountQuery("table1", ImmutableList.of("id"), 1000L)).contains("WHERE");
+  }
+
+  @Test
+  public void testSetRangeQueryParameters() throws SQLException {
+    TableSplitSpecification pkSpec = primaryKeySpec("table1", ImmutableList.of("id"));
+    Range pkRange =
+        Range.<Long>builder()
+            .setTableIdentifier(pkSpec.tableIdentifier())
+            .setColName("id")
+            .setColClass(Long.class)
+            .setColumnTypeName("bigint")
+            .setStart(1L)
+            .setEnd(10L)
+            .setIsLast(true)
+            .setBoundarySplitter(BoundarySplitterFactory.create(Long.class))
+            .build();
+
+    adapter.setRangeQueryParameters(pkSpec, pkRange, mockPreparedStatement);
+
+    verify(mockPreparedStatement).setObject(1, true);
+    verify(mockPreparedStatement).setObject(2, 1L);
+    verify(mockPreparedStatement).setObject(3, 10L);
+    verify(mockPreparedStatement).setObject(4, true);
+    verify(mockPreparedStatement).setObject(5, 10L);
+
+    PhysicalPartitionMetadata metadata =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("dbo").setTableName("table1").build(),
+            samplePhysicalPartitionTarget());
+    TableSplitSpecification physicalSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(pkSpec.tableIdentifier())
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(metadata)
+            .build();
+    Range physicalRange = Range.forPhysicalPartition(pkSpec.tableIdentifier(), "A", "B", 0);
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> adapter.setRangeQueryParameters(physicalSpec, physicalRange, mockPreparedStatement));
   }
 
   @Test

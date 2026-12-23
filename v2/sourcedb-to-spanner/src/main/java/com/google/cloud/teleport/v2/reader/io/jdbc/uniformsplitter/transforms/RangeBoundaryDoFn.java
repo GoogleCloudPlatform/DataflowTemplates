@@ -102,14 +102,9 @@ final class RangeBoundaryDoFn extends DoFn<ColumnForBoundaryQuery, Range> implem
       @Element ColumnForBoundaryQuery input, OutputReceiver<Range> out, ProcessContext c)
       throws SQLException {
     TableSplitSpecification tableSplitSpecification =
-        this.tableSplitSpecificationMap.get(input.tableIdentifier());
+        checkStateNotNull(this.tableSplitSpecificationMap.get(input.tableIdentifier()));
     String boundaryQuery =
-        dbAdapter.getBoundaryQuery(
-            checkStateNotNull(tableSplitSpecification).tableIdentifier().tableName(),
-            tableSplitSpecification.partitionColumns().stream()
-                .map(pc -> pc.columnName())
-                .collect(ImmutableList.toImmutableList()),
-            input.columnName());
+        dbAdapter.getBoundaryQuery(tableSplitSpecification, input.partitionColumn()).sql();
     DataSource dataSource = dataSourceManager.getDatasource(input.tableIdentifier().dataSourceId());
     try (Connection conn = dataSource.getConnection()) {
       PreparedStatement stmt =

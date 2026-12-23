@@ -458,27 +458,28 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
             .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
             .setTableName("test_table_column_boundary")
             .build();
+    TableSplitSpecification tableSplitSpecification =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(
+                ImmutableList.of(
+                    PartitionColumn.builder()
+                        .setColumnTypeName("dummy")
+                        .setColumnName("col1")
+                        .setColumnClass(Integer.class)
+                        .build(),
+                    PartitionColumn.builder()
+                        .setColumnTypeName("dummy")
+                        .setColumnName("col2")
+                        .setColumnClass(Integer.class)
+                        .build()))
+            .setApproxRowCount(1L)
+            .setSplitStagesCount(1L)
+            .setInitialSplitHeight(1L)
+            .build();
     ColumnForBoundaryQueryPreparedStatementSetter setter =
         new ColumnForBoundaryQueryPreparedStatementSetter(
-            ImmutableList.of(
-                TableSplitSpecification.builder()
-                    .setTableIdentifier(tableId)
-                    .setPartitionColumns(
-                        ImmutableList.of(
-                            PartitionColumn.builder()
-                                .setColumnTypeName("dummy")
-                                .setColumnName("col1")
-                                .setColumnClass(Integer.class)
-                                .build(),
-                            PartitionColumn.builder()
-                                .setColumnTypeName("dummy")
-                                .setColumnName("col2")
-                                .setColumnClass(Integer.class)
-                                .build()))
-                    .setApproxRowCount(1L)
-                    .setSplitStagesCount(1L)
-                    .setInitialSplitHeight(1L)
-                    .build()),
+            ImmutableList.of(tableSplitSpecification),
             new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     ColumnForBoundaryQuery initialColumn =
         ColumnForBoundaryQuery.builder()
@@ -490,8 +491,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
 
     String boundaryQueryCol1 =
         new MysqlDialectAdapter(MySqlVersion.DEFAULT)
-            .getBoundaryQuery(
-                "test_table_column_boundary", ImmutableList.of("col1", "col2"), "col1");
+            .getBoundaryQuery(tableSplitSpecification, initialColumn.partitionColumn())
+            .sql();
     try (PreparedStatement boundaryStmtCol1 = connection.prepareStatement(boundaryQueryCol1)) {
       setter.setParameters(initialColumn, boundaryStmtCol1);
       try (ResultSet rs = boundaryStmtCol1.executeQuery()) {
@@ -523,8 +524,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
 
     String boundaryQueryCol2 =
         new MysqlDialectAdapter(MySqlVersion.DEFAULT)
-            .getBoundaryQuery(
-                "test_table_column_boundary", ImmutableList.of("col1", "col2"), "col2");
+            .getBoundaryQuery(tableSplitSpecification, columnWithinRange.partitionColumn())
+            .sql();
     try (PreparedStatement boundaryStmtCol2 = connection.prepareStatement(boundaryQueryCol2)) {
       setter.setParameters(columnWithinRange, boundaryStmtCol2);
       try (ResultSet rs = boundaryStmtCol2.executeQuery()) {

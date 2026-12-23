@@ -21,35 +21,36 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.transforms.MultiTableReadAll.QueryProvider;
-import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Implementation of {@link QueryProvider} that maintains a mapping from {@link TableIdentifier} to
- * the appropriate SQL read query.
+ * Implementation of {@link QueryProvider} that resolves the SQL read query for any {@link Range}
+ * via {@link UniformSplitterDBAdapter#getReadQuery(TableSplitSpecification, Range)}.
  *
- * <p>This allows the {@link MultiTableReadFn} to dynamically look up the correct query for any
- * given {@link Range} during the data extraction phase.
+ * <p>This allows {@link MultiTableReadFn} to dynamically look up the correct query for any table
+ * and partition strategy during the data extraction phase.
  */
 @AutoValue
 public abstract class QueryProviderImpl implements QueryProvider<Range> {
   private static final Logger logger = LoggerFactory.getLogger(QueryProviderImpl.class);
 
-  abstract ImmutableMap<TableIdentifier, String> queryMap();
+  abstract ImmutableMap<TableIdentifier, TableSplitSpecification> tableSplitSpecificationMap();
+
+  abstract UniformSplitterDBAdapter dbAdapter();
 
   @Override
   public String getQuery(Range element) throws Exception {
-    if (!queryMap().containsKey(element.tableIdentifier())) {
-
+    TableSplitSpecification spec = tableSplitSpecificationMap().get(element.tableIdentifier());
+    if (spec == null) {
       logger.error(
-          "Got Range {} for unknown tableIdentifier. Known Identifiers are {} and {}",
+          "Got Range {} for unknown tableIdentifier. Known Identifiers are {}",
           element,
-          queryMap());
+          tableSplitSpecificationMap().keySet());
       throw new RuntimeException("Invalid Range");
     }
-    return queryMap().get(element.tableIdentifier());
+    return dbAdapter().getReadQuery(spec, element);
   }
 
   public static Builder builder() {
@@ -58,19 +59,18 @@ public abstract class QueryProviderImpl implements QueryProvider<Range> {
 
   @AutoValue.Builder
   public abstract static class Builder {
-    public abstract ImmutableMap.Builder<TableIdentifier, String> queryMapBuilder();
+    public abstract ImmutableMap.Builder<TableIdentifier, TableSplitSpecification>
+        tableSplitSpecificationMapBuilder();
+
+    public abstract Builder setDbAdapter(UniformSplitterDBAdapter value);
 
     public Builder setTableSplitSpecifications(
         Iterable<TableSplitSpecification> tableSplitSpecifications,
         UniformSplitterDBAdapter dbAdapter) {
+      setDbAdapter(dbAdapter);
       for (TableSplitSpecification tableSplitSpecification : tableSplitSpecifications) {
-        String query =
-            dbAdapter.getReadQuery(
-                tableSplitSpecification.tableIdentifier().tableName(),
-                tableSplitSpecification.partitionColumns().stream()
-                    .map(c -> c.columnName())
-                    .collect(ImmutableList.toImmutableList()));
-        queryMapBuilder().put(tableSplitSpecification.tableIdentifier(), query);
+        tableSplitSpecificationMapBuilder()
+            .put(tableSplitSpecification.tableIdentifier(), tableSplitSpecification);
       }
       return this;
     }

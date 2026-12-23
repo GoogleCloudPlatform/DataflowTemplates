@@ -16,7 +16,7 @@
 package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
-import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.sql.PreparedStatement;
@@ -29,12 +29,12 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Implement {@link PreparedStatementSetter} to set {@link PreparedStatement} parameters for getting
- * a count of, and reading a {@link Range}.
+ * a count of, and reading a {@link Range}, delegating strategy-specific parameter binding to {@link
+ * UniformSplitterDBAdapter#setRangeQueryParameters}.
  */
 public class RangePreparedStatementSetter implements PreparedStatementSetter<Range> {
 
-  private final ImmutableMap<TableIdentifier, Long> numColumnsMap;
-  private final ImmutableMap<TableIdentifier, ImmutableList<PartitionColumn>> partitionColumnsMap;
+  private final ImmutableMap<TableIdentifier, TableSplitSpecification> tableSplitSpecificationMap;
   private final UniformSplitterDBAdapter dbAdapter;
   private static final Logger logger = LoggerFactory.getLogger(PreparedStatementSetter.class);
 
@@ -42,81 +42,32 @@ public class RangePreparedStatementSetter implements PreparedStatementSetter<Ran
    * Construct {@link RangePreparedStatementSetter}.
    *
    * @param tableSplitSpecifications list of table split specifications.
-   * @param dbAdapter dialect adapter that converts boundary values before they are bound.
+   * @param dbAdapter dialect adapter that binds range query parameters for each partition strategy.
    */
   public RangePreparedStatementSetter(
       ImmutableList<TableSplitSpecification> tableSplitSpecifications,
       UniformSplitterDBAdapter dbAdapter) {
     this.dbAdapter = dbAdapter;
-    this.numColumnsMap =
+    this.tableSplitSpecificationMap =
         tableSplitSpecifications.stream()
             .collect(
                 ImmutableMap.toImmutableMap(
-                    specification -> specification.tableIdentifier(), // Key Mapper
-                    specification -> (long) specification.partitionColumns().size() // Value Mapper
-                    ));
-    this.partitionColumnsMap =
-        tableSplitSpecifications.stream()
-            .collect(
-                ImmutableMap.toImmutableMap(
-                    specification -> specification.tableIdentifier(),
-                    specification -> specification.partitionColumns()));
-  }
-
-  /**
-   * Set range parameters for the {@link PreparedStatement}.
-   *
-   * @param element Range for which parameters are set.
-   * @param preparedStatement the prepared statement.
-   * @param startParameterIdx initial parameter index in case of chaining.
-   * @throws Exception coming form jdbc. Since this is in run-time, beam will retry the exception.
-   * @see MysqlDialectAdapter#getReadQuery(String, ImmutableList)
-   * @see MysqlDialectAdapter#getCountQuery(String, ImmutableList, long)
-   */
-  private void setRangeParameters(
-      Range element,
-      @UnknownKeyFor @NonNull @Initialized PreparedStatement preparedStatement,
-      int startParameterIdx)
-      throws @UnknownKeyFor @NonNull @Initialized Exception {
-
-    long rangeColumns = element.height() + 1;
-    if (!numColumnsMap.containsKey(element.tableIdentifier())) {
-      logger.error(
-          "Got Range {} for unknown tableIdentifier. Known Identifiers are {} and {}",
-          element,
-          numColumnsMap);
-      throw new RuntimeException("Invalid Range");
-    }
-    long numColumns = numColumnsMap.get(element.tableIdentifier());
-    ImmutableList<PartitionColumn> partitionColumns =
-        partitionColumnsMap.get(element.tableIdentifier());
-    long extraColumns = numColumns - rangeColumns;
-    Range range = element;
-    for (long i = 0; i < rangeColumns; i++) {
-      PartitionColumn pc = partitionColumns.get((int) i);
-      Object start = dbAdapter.toQueryParameter(range.start(), pc);
-      Object end = dbAdapter.toQueryParameter(range.end(), pc);
-      preparedStatement.setObject(startParameterIdx++, true /* include column */);
-      preparedStatement.setObject(startParameterIdx++, start);
-      preparedStatement.setObject(startParameterIdx++, end);
-      preparedStatement.setObject(startParameterIdx++, range.isLast());
-      preparedStatement.setObject(startParameterIdx++, end);
-      range = range.childRange();
-    }
-    for (long i = 0; i < extraColumns; i++) {
-      preparedStatement.setObject(startParameterIdx++, false /* include column */);
-      preparedStatement.setObject(startParameterIdx++, null);
-      preparedStatement.setObject(startParameterIdx++, null);
-      preparedStatement.setObject(startParameterIdx++, false);
-      preparedStatement.setObject(startParameterIdx++, null);
-    }
+                    TableSplitSpecification::tableIdentifier, specification -> specification));
   }
 
   @Override
   public void setParameters(
       Range element, @UnknownKeyFor @NonNull @Initialized PreparedStatement preparedStatement)
       throws @UnknownKeyFor @NonNull @Initialized Exception {
-    com.google.common.base.Preconditions.checkNotNull(element, "Range element cannot be null");
-    setRangeParameters(element, preparedStatement, 1);
+    Preconditions.checkNotNull(element, "Range element cannot be null");
+    TableSplitSpecification spec = tableSplitSpecificationMap.get(element.tableIdentifier());
+    if (spec == null) {
+      logger.error(
+          "Got Range {} for unknown tableIdentifier. Known Identifiers are {}",
+          element,
+          tableSplitSpecificationMap.keySet());
+      throw new RuntimeException("Invalid Range");
+    }
+    dbAdapter.setRangeQueryParameters(spec, element, preparedStatement);
   }
 }

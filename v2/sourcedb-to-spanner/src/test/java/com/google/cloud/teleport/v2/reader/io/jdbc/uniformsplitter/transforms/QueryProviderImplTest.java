@@ -17,14 +17,16 @@ package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.transforms;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundarySplitterFactory;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
@@ -46,7 +48,6 @@ public class QueryProviderImplTest {
     String query = "SELECT * FROM knownTable";
 
     UniformSplitterDBAdapter mockAdapter = mock(UniformSplitterDBAdapter.class);
-    when(mockAdapter.getReadQuery(eq("knownTable"), any())).thenReturn(query);
 
     TableSplitSpecification spec =
         TableSplitSpecification.builder()
@@ -78,7 +79,49 @@ public class QueryProviderImplTest {
             .setIsLast(false)
             .build();
 
+    when(mockAdapter.getReadQuery(spec, knownTableRange)).thenReturn(query);
+
     assertThat(queryProvider.getQuery(knownTableRange)).isEqualTo(query);
+  }
+
+  @Test
+  public void testGetQuery_delegatesPhysicalPartitionToAdapter() throws Exception {
+    TableIdentifier tableId =
+        TableIdentifier.builder()
+            .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
+            .setTableName("\"partitionTable\"")
+            .build();
+    TableSplitSpecification spec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setApproxRowCount(100L)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(
+                PhysicalPartitionMetadata.create(
+                    PhysicalPartitionTable.builder()
+                        .setOwner("HR")
+                        .setTableName("partitionTable")
+                        .build(),
+                    PhysicalPartitionTarget.builder()
+                        .setMinPartitionBytes(1024L * 1024)
+                        .setTargetPartitionBytes(32L * 1024 * 1024)
+                        .setMaxPartitionBytes(256L * 1024 * 1024)
+                        .build()))
+            .build();
+    Range partition = Range.forPhysicalPartition(tableId, "A", "B", 1);
+
+    UniformSplitterDBAdapter mockAdapter = mock(UniformSplitterDBAdapter.class);
+    String expected =
+        "SELECT * FROM \"partitionTable\" WHERE ROWID >= CHARTOROWID(?) AND ROWID <"
+            + " CHARTOROWID(?)";
+    when(mockAdapter.getReadQuery(spec, partition)).thenReturn(expected);
+
+    QueryProviderImpl queryProvider =
+        QueryProviderImpl.builder()
+            .setTableSplitSpecifications(ImmutableList.of(spec), mockAdapter)
+            .build();
+
+    assertThat(queryProvider.getQuery(partition)).isEqualTo(expected);
   }
 
   @Test
@@ -89,7 +132,6 @@ public class QueryProviderImplTest {
             .setTableName("knownTable")
             .build();
     UniformSplitterDBAdapter mockAdapter = mock(UniformSplitterDBAdapter.class);
-    when(mockAdapter.getReadQuery(eq("knownTable"), any())).thenReturn("SELECT * FROM knownTable");
 
     TableSplitSpecification spec =
         TableSplitSpecification.builder()
@@ -149,14 +191,13 @@ public class QueryProviderImplTest {
             .build();
 
     UniformSplitterDBAdapter mockAdapter = mock(UniformSplitterDBAdapter.class);
-    String expectedQuery = "SELECT col1 FROM testTable";
-    when(mockAdapter.getReadQuery(eq("testTable"), any())).thenReturn(expectedQuery);
 
     QueryProviderImpl queryProvider =
         QueryProviderImpl.builder()
             .setTableSplitSpecifications(ImmutableList.of(spec), mockAdapter)
             .build();
 
-    assertThat(queryProvider.queryMap()).containsEntry(tableId, expectedQuery);
+    assertThat(queryProvider.tableSplitSpecificationMap()).containsEntry(tableId, spec);
+    assertThat(queryProvider.dbAdapter()).isSameInstanceAs(mockAdapter);
   }
 }

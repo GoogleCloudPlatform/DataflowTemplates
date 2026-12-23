@@ -16,12 +16,22 @@
 package com.google.cloud.teleport.v2.source.oracle.reader.io.jdbc.dialectadapter.oracle;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundarySplitterFactory;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
@@ -29,6 +39,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import javax.sql.DataSource;
 import org.junit.Before;
@@ -55,8 +66,8 @@ public class OracleDialectAdapterTest {
     sourceSchemaReference =
         JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("TESTUSER").build();
     adapter = new OracleDialectAdapter();
-    when(mockDataSource.getConnection()).thenReturn(mockConnection);
-    when(mockConnection.getMetaData()).thenReturn(mockMetaData);
+    lenient().when(mockDataSource.getConnection()).thenReturn(mockConnection);
+    lenient().when(mockConnection.getMetaData()).thenReturn(mockMetaData);
   }
 
   private void stubSinglePkColumn(
@@ -374,5 +385,151 @@ public class OracleDialectAdapterTest {
         JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("").build();
     assertThat(adapter.discoverTables(mockDataSource, emptyNsRef)).containsExactly("CUSTOMERS");
     verify(mockMetaData).getTables(null, "APP_SCHEMA", null, new String[] {"TABLE"});
+  }
+
+  private static PhysicalPartitionTarget samplePhysicalPartitionTarget() {
+    return PhysicalPartitionTarget.builder()
+        .setMinPartitionBytes(1024L * 1024L)
+        .setTargetPartitionBytes(32L * 1024L * 1024L)
+        .setMaxPartitionBytes(256L * 1024L * 1024L)
+        .build();
+  }
+
+  @Test
+  public void testGetReadQuery() {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("ds").setTableName("CUSTOMERS").build();
+    TableSplitSpecification spec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(
+                ImmutableList.of(
+                    PartitionColumn.builder()
+                        .setColumnName("ID")
+                        .setColumnClass(Long.class)
+                        .setColumnTypeName("NUMBER")
+                        .build()))
+            .setApproxRowCount(100L)
+            .build();
+    assertThat(adapter.getReadQuery(spec, null))
+        .isEqualTo(
+            "SELECT * FROM \"CUSTOMERS\" WHERE ((TO_CHAR(?) IN ('0', 'false', 'FALSE')) OR"
+                + " (\"ID\" >= ? AND (\"ID\" < ? OR (TO_CHAR(?) IN ('1', 'true', 'TRUE') AND"
+                + " \"ID\" = ?))))");
+
+    TableSplitSpecification physicalSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setApproxRowCount(100L)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(
+                PhysicalPartitionMetadata.create(
+                    PhysicalPartitionTable.builder()
+                        .setOwner("TESTUSER")
+                        .setTableName("CUSTOMERS")
+                        .build(),
+                    samplePhysicalPartitionTarget()))
+            .build();
+    assertThrows(
+        UnsupportedOperationException.class, () -> adapter.getReadQuery(physicalSpec, null));
+  }
+
+  @Test
+  public void testGetBoundaryQuery() {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("ds").setTableName("CUSTOMERS").build();
+    PartitionColumn idCol =
+        PartitionColumn.builder()
+            .setColumnName("ID")
+            .setColumnClass(Long.class)
+            .setColumnTypeName("NUMBER")
+            .build();
+    TableSplitSpecification emptyColsSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of())
+            .setApproxRowCount(100L)
+            .build();
+    TableSplitSpecification withIdSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of(idCol))
+            .setApproxRowCount(100L)
+            .build();
+
+    assertThat(adapter.getBoundaryQuery(emptyColsSpec, idCol).sql())
+        .isEqualTo("SELECT MIN(\"ID\"), MAX(\"ID\") FROM \"CUSTOMERS\"");
+    assertThat(adapter.getBoundaryQuery(withIdSpec, idCol).sql())
+        .isEqualTo(
+            "SELECT MIN(\"ID\"), MAX(\"ID\") FROM \"CUSTOMERS\" WHERE ((TO_CHAR(?) IN ('0',"
+                + " 'false', 'FALSE')) OR (\"ID\" >= ? AND (\"ID\" < ? OR (TO_CHAR(?) IN ('1',"
+                + " 'true', 'TRUE') AND \"ID\" = ?))))");
+
+    PhysicalPartitionMetadata metadata =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("TESTUSER").setTableName("CUSTOMERS").build(),
+            samplePhysicalPartitionTarget());
+    TableSplitSpecification physicalSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(metadata)
+            .build();
+    assertThrows(
+        UnsupportedOperationException.class, () -> adapter.getBoundaryQuery(physicalSpec, null));
+    assertThrows(IllegalArgumentException.class, () -> adapter.getBoundaryQuery(withIdSpec, null));
+  }
+
+  @Test
+  public void testSetRangeQueryParameters() throws Exception {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("ds").setTableName("CUSTOMERS").build();
+    PartitionColumn idCol =
+        PartitionColumn.builder()
+            .setColumnName("ID")
+            .setColumnClass(Long.class)
+            .setColumnTypeName("NUMBER")
+            .build();
+    TableSplitSpecification pkSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of(idCol))
+            .setApproxRowCount(100L)
+            .build();
+    Range pkRange =
+        Range.<Long>builder()
+            .setTableIdentifier(tableId)
+            .setColName("ID")
+            .setColClass(Long.class)
+            .setColumnTypeName("NUMBER")
+            .setStart(1L)
+            .setEnd(10L)
+            .setIsLast(true)
+            .setBoundarySplitter(BoundarySplitterFactory.create(Long.class))
+            .build();
+    PreparedStatement stmt = mock(PreparedStatement.class);
+
+    adapter.setRangeQueryParameters(pkSpec, pkRange, stmt);
+
+    verify(stmt).setObject(1, true);
+    verify(stmt).setObject(2, 1L);
+    verify(stmt).setObject(3, 10L);
+    verify(stmt).setObject(4, true);
+    verify(stmt).setObject(5, 10L);
+
+    PhysicalPartitionMetadata metadata =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("TESTUSER").setTableName("CUSTOMERS").build(),
+            samplePhysicalPartitionTarget());
+    TableSplitSpecification physicalSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(metadata)
+            .build();
+    Range physicalRange = Range.forPhysicalPartition(tableId, "A", "B", 0);
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> adapter.setRangeQueryParameters(physicalSpec, physicalRange, stmt));
   }
 }

@@ -16,10 +16,15 @@
 package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryExtractorFactory;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryQuery;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationOrderRow;
 import com.google.common.collect.ImmutableList;
 import java.io.Serializable;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -32,13 +37,18 @@ import javax.annotation.Nullable;
 public interface UniformSplitterDBAdapter extends Serializable {
 
   /**
-   * Get query for the prepared statement to read columns within a range.
+   * Returns the SQL query to read a single {@link Range} according to the table's {@link
+   * TableSplitSpecification#partitionStrategy()}.
    *
-   * @param tableName name of the table to read
-   * @param partitionColumns partition columns.
-   * @return Query Statement.
+   * <p>Implementations must support {@link PartitionStrategy#PRIMARY_KEY} and throw {@link
+   * UnsupportedOperationException} for strategies they do not support.
+   *
+   * @param tableSplitSpecification specification for the range's table.
+   * @param range range to read, or {@code null} when the strategy does not depend on individual
+   *     range bounds (such as {@link PartitionStrategy#PRIMARY_KEY}).
+   * @return SQL read query for {@code range}.
    */
-  String getReadQuery(String tableName, ImmutableList<String> partitionColumns);
+  String getReadQuery(TableSplitSpecification tableSplitSpecification, @Nullable Range range);
 
   /**
    * Get query for the prepared statement to count a given range.
@@ -52,13 +62,22 @@ public interface UniformSplitterDBAdapter extends Serializable {
       String tableName, ImmutableList<String> partitionColumns, long timeoutMillis);
 
   /**
-   * Get query for the prepared statement to get min and max of a given column, optionally in the
-   * context of a parent range.
+   * Returns the query to compute boundaries or partition points for a table according to its {@link
+   * TableSplitSpecification#partitionStrategy()}.
    *
-   * @param tableName name of the table to read.
-   * @param partitionColumns partition columns.
+   * <p>Implementations must support {@link PartitionStrategy#PRIMARY_KEY} (where {@code
+   * partitionColumn} is the column whose min/max bounds are queried) and throw {@link
+   * UnsupportedOperationException} for strategies they do not support.
+   *
+   * @param tableSplitSpecification specification for the table.
+   * @param partitionColumn target partition column for {@link PartitionStrategy#PRIMARY_KEY}, or
+   *     {@code null} for strategies whose boundary query does not target a single column (such as
+   *     {@link PartitionStrategy#PHYSICAL_PARTITION}, which uses {@link
+   *     TableSplitSpecification#partitionMetadata()}).
+   * @return boundary query (SQL plus optional static bind values and non-empty probe SQL).
    */
-  String getBoundaryQuery(String tableName, ImmutableList<String> partitionColumns, String colName);
+  BoundaryQuery getBoundaryQuery(
+      TableSplitSpecification tableSplitSpecification, @Nullable PartitionColumn partitionColumn);
 
   /**
    * Check if a given {@link SQLException} is a timeout. The implementation needs to check for
@@ -105,6 +124,25 @@ public interface UniformSplitterDBAdapter extends Serializable {
     }
     return list;
   }
+
+  /**
+   * Binds {@link PreparedStatement} parameters for a range query (read or count) according to the
+   * table's {@link TableSplitSpecification#partitionStrategy()}.
+   *
+   * <p>Implementations must support {@link PartitionStrategy#PRIMARY_KEY} (for example by
+   * delegating to {@link UniformSplitterAdapterUtils#setPrimaryKeyRangeParameters}) and throw
+   * {@link UnsupportedOperationException} for strategies they do not support.
+   *
+   * @param tableSplitSpecification specification for the range's table.
+   * @param range range whose parameters are bound.
+   * @param preparedStatement prepared statement to bind parameters on.
+   * @throws SQLException if binding fails.
+   */
+  void setRangeQueryParameters(
+      TableSplitSpecification tableSplitSpecification,
+      Range range,
+      PreparedStatement preparedStatement)
+      throws SQLException;
 
   default LocalTime extractBoundaryLocalTime(ResultSet rs, int index) throws SQLException {
     return BoundaryExtractorFactory.parseTimeStringToLocalTime(rs.getString(index));
