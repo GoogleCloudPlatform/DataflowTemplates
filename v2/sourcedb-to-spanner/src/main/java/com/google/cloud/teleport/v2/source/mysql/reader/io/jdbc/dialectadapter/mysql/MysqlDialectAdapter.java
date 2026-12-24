@@ -28,8 +28,6 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterAdapterUtils;
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryQuery;
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationOrderRow;
@@ -747,7 +745,8 @@ public final class MysqlDialectAdapter implements DialectAdapter {
   public String getReadQuery(
       TableSplitSpecification tableSplitSpecification, @Nullable Range range) {
     ImmutableList<String> partitionColumns =
-        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(tableSplitSpecification, range);
+        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(
+            this, tableSplitSpecification, range);
     return addWhereClause(
         "select * from " + tableSplitSpecification.tableIdentifier().tableName(), partitionColumns);
   }
@@ -773,39 +772,21 @@ public final class MysqlDialectAdapter implements DialectAdapter {
    * Get query for the prepared statement to get min and max of a given column, optionally in the
    * context of a parent range.
    *
-   * @param tableSplitSpecification specification for the table to read.
-   * @param partitionColumn target partition column for primary-key partitioning.
+   * @param tableName name of the table to read.
+   * @param partitionColumns if not-empty, partition columns. Set empty for first column of
+   *     partitioning.
    */
   @Override
-  public BoundaryQuery getBoundaryQuery(
-      TableSplitSpecification tableSplitSpecification, @Nullable PartitionColumn partitionColumn) {
-    PartitionColumn targetColumn =
-        UniformSplitterAdapterUtils.requirePrimaryKeyBoundaryColumn(
-            tableSplitSpecification, partitionColumn);
-    ImmutableList<String> partitionColumns =
-        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(tableSplitSpecification, null);
-    String tableName = tableSplitSpecification.tableIdentifier().tableName();
-    String colName = targetColumn.columnName();
+  public String getBoundaryQuery(
+      String tableName, ImmutableList<String> partitionColumns, String colName) {
     if (customBoundaryQueryColumnKeys.contains(new ColumnKey(tableName, colName))) {
-      return BoundaryQuery.ofSql(
-          addWhereClause(
-              String.format("select MIN(%s + 0),MAX(%s + 0) from %s", colName, colName, tableName),
-              partitionColumns));
+      return addWhereClause(
+          String.format("select MIN(%s + 0),MAX(%s + 0) from %s", colName, colName, tableName),
+          partitionColumns);
     }
-    return BoundaryQuery.ofSql(
-        addWhereClause(
-            String.format("select MIN(%s),MAX(%s) from %s", colName, colName, tableName),
-            partitionColumns));
-  }
-
-  @Override
-  public void setRangeQueryParameters(
-      TableSplitSpecification tableSplitSpecification,
-      Range range,
-      PreparedStatement preparedStatement)
-      throws SQLException {
-    UniformSplitterAdapterUtils.setPrimaryKeyRangeParameters(
-        this, tableSplitSpecification, range, preparedStatement);
+    return addWhereClause(
+        String.format("select MIN(%s),MAX(%s) from %s", colName, colName, tableName),
+        partitionColumns);
   }
 
   /**

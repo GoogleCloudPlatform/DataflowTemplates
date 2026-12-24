@@ -22,8 +22,6 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterAdapterUtils;
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryQuery;
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationReference;
@@ -33,7 +31,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLNonTransientConnectionException;
@@ -90,7 +87,8 @@ public class OracleDialectAdapter implements DialectAdapter {
   public String getReadQuery(
       TableSplitSpecification tableSplitSpecification, @Nullable Range range) {
     ImmutableList<String> partitionColumns =
-        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(tableSplitSpecification, range);
+        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(
+            this, tableSplitSpecification, range);
     return addWhereClause(
         "SELECT * FROM " + quote(tableSplitSpecification.tableIdentifier().tableName()),
         partitionColumns);
@@ -103,34 +101,11 @@ public class OracleDialectAdapter implements DialectAdapter {
   }
 
   @Override
-  public BoundaryQuery getBoundaryQuery(
-      TableSplitSpecification tableSplitSpecification, @Nullable PartitionColumn partitionColumn) {
-    PartitionColumn targetColumn =
-        UniformSplitterAdapterUtils.requirePrimaryKeyBoundaryColumn(
-            tableSplitSpecification, partitionColumn);
-    ImmutableList<String> partitionColumns =
-        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(tableSplitSpecification, null);
-    String tableName = tableSplitSpecification.tableIdentifier().tableName();
-    String colName = targetColumn.columnName();
-    return BoundaryQuery.ofSql(
-        addWhereClause(
-            "SELECT MIN("
-                + quote(colName)
-                + "), MAX("
-                + quote(colName)
-                + ") FROM "
-                + quote(tableName),
-            partitionColumns));
-  }
-
-  @Override
-  public void setRangeQueryParameters(
-      TableSplitSpecification tableSplitSpecification,
-      Range range,
-      PreparedStatement preparedStatement)
-      throws SQLException {
-    UniformSplitterAdapterUtils.setPrimaryKeyRangeParameters(
-        this, tableSplitSpecification, range, preparedStatement);
+  public String getBoundaryQuery(
+      String tableName, ImmutableList<String> partitionColumns, String colName) {
+    return addWhereClause(
+        "SELECT MIN(" + quote(colName) + "), MAX(" + quote(colName) + ") FROM " + quote(tableName),
+        partitionColumns);
   }
 
   @Override

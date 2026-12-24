@@ -17,10 +17,11 @@ package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterAdapterUtils;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
@@ -137,9 +138,9 @@ public class RangePreparedStatementSetterTest {
             .setPartitionColumns(ImmutableList.of(column))
             .setApproxRowCount(1L)
             .build();
-    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class);
-    org.mockito.Mockito.when(adapter.toQueryParameter(10, column)).thenReturn("ten");
-    org.mockito.Mockito.when(adapter.toQueryParameter(20, column)).thenReturn("twenty");
+    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class, CALLS_REAL_METHODS);
+    doReturn("ten").when(adapter).toQueryParameter(10, column);
+    doReturn("twenty").when(adapter).toQueryParameter(20, column);
     Range range =
         Range.<Integer>builder()
             .setColumnTypeName("dummy")
@@ -152,7 +153,8 @@ public class RangePreparedStatementSetterTest {
             .build();
     PreparedStatement statement = mock(PreparedStatement.class);
 
-    UniformSplitterAdapterUtils.setPrimaryKeyRangeParameters(adapter, spec, range, statement);
+    new RangePreparedStatementSetter(ImmutableList.of(spec), adapter)
+        .setParameters(range, statement);
 
     verify(statement).setObject(2, "ten");
     verify(statement).setObject(3, "twenty");

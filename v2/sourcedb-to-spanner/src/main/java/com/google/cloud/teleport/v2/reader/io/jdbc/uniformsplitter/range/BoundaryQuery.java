@@ -20,26 +20,49 @@ import com.google.common.collect.ImmutableList;
 import javax.annotation.Nullable;
 
 /**
- * Query returned by {@link
- * com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter#getBoundaryQuery}
- * to compute boundaries or partition points for a table.
+ * Queries returned by {@link
+ * com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter#getPhysicalPartitionBoundaryQuery}
+ * to plan physical partition boundaries for a table.
+ *
+ * <p>Instances are ephemeral — constructed and executed within the split-planning DoFn rather than
+ * serialized across Beam {@code PCollection}s — so this class is intentionally not {@link
+ * java.io.Serializable}.
  */
 @AutoValue
 public abstract class BoundaryQuery {
 
-  /** SQL query returning the boundary or partition points. */
+  /**
+   * Parameterized SQL query returning the table's ordered physical partition boundary points.
+   *
+   * <p>The query must return at least one row with two columns:
+   *
+   * <ol>
+   *   <li>Column 1 ({@code String}, nullable): a physical row-address boundary point, or {@code
+   *       NULL} when no interior split points exist (for example, a single-partition or empty
+   *       table). Non-null boundary points must be distinct and ordered as the source database
+   *       compares physical addresses; partition {@code i} covers {@code [boundary(i-1),
+   *       boundary(i))}, with open ends for the first and last partition.
+   *   <li>Column 2 ({@code long} / numeric, nullable): the table's total allocated storage bytes in
+   *       the layout, identical on every row (used to size partitions according to {@link
+   *       com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget#partitionBytes(long)}).
+   *       {@code NULL} or {@code <= 0} indicates the layout shows no storage for the table.
+   * </ol>
+   */
   public abstract String sql();
 
   /**
-   * Static bind values for {@link #sql()}, in order. Empty when parameters are bound dynamically
-   * from a parent range (as in {@link PartitionStrategy#PRIMARY_KEY}).
+   * Ordered static positional ({@code ?}) bind values for {@link #sql()}. Backed by {@link
+   * ImmutableList}, so {@code null} elements are not permitted; empty when {@link #sql()} has no
+   * parameters.
    */
   public abstract ImmutableList<Object> bindValues();
 
   /**
-   * Optional query returning a row if the table has any rows and no rows otherwise. Used by
-   * layout-based strategies (such as {@link PartitionStrategy#PHYSICAL_PARTITION}) when the layout
-   * shows no storage so that a non-empty table is never read as a single partition by mistake.
+   * Optional zero-parameter SQL query returning at least one row if the table has any rows and zero
+   * rows otherwise. Executed only when {@link #sql()} reports no allocated storage (total bytes
+   * {@code NULL} or {@code <= 0}), so that a table containing data is not silently read as a single
+   * partition by mistake (for example, if the layout query matched the wrong object). When {@code
+   * null}, no empty-table verification probe is run.
    */
   @Nullable
   public abstract String nonEmptyProbeSql();

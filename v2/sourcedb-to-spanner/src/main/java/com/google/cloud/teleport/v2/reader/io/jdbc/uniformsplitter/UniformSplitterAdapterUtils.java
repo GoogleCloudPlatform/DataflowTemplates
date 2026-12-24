@@ -33,12 +33,16 @@ public final class UniformSplitterAdapterUtils {
 
   private UniformSplitterAdapterUtils() {}
 
-  private static void requirePrimaryKeyStrategy(TableSplitSpecification tableSplitSpecification) {
-    if (tableSplitSpecification.partitionStrategy() != PartitionStrategy.PRIMARY_KEY) {
+  private static void requirePrimaryKeyStrategy(
+      UniformSplitterDBAdapter dbAdapter, TableSplitSpecification tableSplitSpecification) {
+    if (!tableSplitSpecification.isPrimaryKeyPartitioning()) {
       throw new UnsupportedOperationException(
           "Partition strategy "
               + tableSplitSpecification.partitionStrategy()
-              + " is not supported by this dialect");
+              + " is not supported by "
+              + dbAdapter.getClass().getSimpleName()
+              + " for table "
+              + tableSplitSpecification.tableIdentifier());
     }
   }
 
@@ -48,8 +52,10 @@ public final class UniformSplitterAdapterUtils {
    * column names.
    */
   public static ImmutableList<String> getPrimaryKeyPartitionColumns(
-      TableSplitSpecification tableSplitSpecification, @Nullable Range range) {
-    requirePrimaryKeyStrategy(tableSplitSpecification);
+      UniformSplitterDBAdapter dbAdapter,
+      TableSplitSpecification tableSplitSpecification,
+      @Nullable Range range) {
+    requirePrimaryKeyStrategy(dbAdapter, tableSplitSpecification);
     if (range != null) {
       Preconditions.checkArgument(
           !range.isPhysicalPartition(),
@@ -64,20 +70,6 @@ public final class UniformSplitterAdapterUtils {
 
   /**
    * Validates that {@code tableSplitSpecification} uses {@link PartitionStrategy#PRIMARY_KEY} and
-   * that {@code partitionColumn} is non-null, returning {@code partitionColumn}.
-   */
-  public static PartitionColumn requirePrimaryKeyBoundaryColumn(
-      TableSplitSpecification tableSplitSpecification, @Nullable PartitionColumn partitionColumn) {
-    requirePrimaryKeyStrategy(tableSplitSpecification);
-    Preconditions.checkArgument(
-        partitionColumn != null,
-        "PartitionColumn is required for primary-key boundary query on table %s",
-        tableSplitSpecification.tableIdentifier());
-    return partitionColumn;
-  }
-
-  /**
-   * Validates that {@code tableSplitSpecification} uses {@link PartitionStrategy#PRIMARY_KEY} and
    * that {@code range} is not a physical partition, then binds the 5 prepared-statement parameters
    * per partition column (converting boundary values via {@link
    * UniformSplitterDBAdapter#toQueryParameter}).
@@ -88,7 +80,7 @@ public final class UniformSplitterAdapterUtils {
       Range range,
       PreparedStatement preparedStatement)
       throws SQLException {
-    requirePrimaryKeyStrategy(tableSplitSpecification);
+    requirePrimaryKeyStrategy(dbAdapter, tableSplitSpecification);
     Preconditions.checkArgument(
         !range.isPhysicalPartition(),
         "Got physical partition range %s for primary-key table %s",
@@ -97,6 +89,12 @@ public final class UniformSplitterAdapterUtils {
     ImmutableList<PartitionColumn> partitionColumns = tableSplitSpecification.partitionColumns();
     long rangeColumns = range.height() + 1;
     long extraColumns = partitionColumns.size() - rangeColumns;
+    Preconditions.checkArgument(
+        extraColumns >= 0,
+        "Range depth (%s) exceeds partition column count (%s) for table %s",
+        rangeColumns,
+        partitionColumns.size(),
+        tableSplitSpecification.tableIdentifier());
     int parameterIdx = 1;
     Range current = range;
     for (long i = 0; i < rangeColumns; i++) {
