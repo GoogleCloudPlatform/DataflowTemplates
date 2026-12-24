@@ -47,7 +47,12 @@ pipeline:
       config:
         url: "{{ jdbcUrl }}"
         username: "{{ username }}"
-        password: "{{ password }}"
+        {% if password %}
+        password: {{ password | tojson }}
+        {% endif %}
+        {% if secretManager %}
+        secret_manager: "{{ secretManager }}"
+        {% endif %}
         query: {{ query }}
         connection_properties: {{ connectionProperties }}
         table: {{ alloydbTable }}
