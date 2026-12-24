@@ -461,6 +461,73 @@ public final class SQLServerDMLGeneratorTest {
   }
 
   @Test
+  public void testUpsertStatementWithIdentityColumn() {
+    Map<String, ColumnBinding> allColumns = new LinkedHashMap<>();
+    allColumns.put("id", binding(PreparedStatementValue.ofLong(10L)));
+    allColumns.put("v", binding(PreparedStatementValue.ofString("first")));
+    DMLGeneratorResponse merge =
+        SQLServerDMLGenerator.getUpsertStatement("items", allColumns, Set.of("id"), Set.of("id"));
+
+    DMLGeneratorResponse response =
+        SQLServerDMLGenerator.getUpsertStatement(
+            "items", allColumns, Set.of("id"), Set.of("id"), Set.of("id"));
+
+    // The MERGE writes the identity column, so IDENTITY_INSERT is turned on around it and turned
+    // off again whether or not the MERGE fails.
+    assertEquals(
+        "SET NOCOUNT ON; SET IDENTITY_INSERT [items] ON; BEGIN TRY "
+            + merge.getDmlStatement()
+            + " END TRY BEGIN CATCH SET IDENTITY_INSERT [items] OFF; SET NOCOUNT OFF; THROW;"
+            + " END CATCH; SET IDENTITY_INSERT [items] OFF; SET NOCOUNT OFF;",
+        response.getDmlStatement());
+    assertEquals(merge.getPreparedStatementParameters(), response.getPreparedStatementParameters());
+  }
+
+  @Test
+  public void testUpsertStatementWithNonKeyIdentityColumn() {
+    Map<String, ColumnBinding> allColumns = new LinkedHashMap<>();
+    allColumns.put("id", binding(PreparedStatementValue.ofLong(1L)));
+    allColumns.put("seq", binding(PreparedStatementValue.ofLong(7L)));
+
+    String sql =
+        SQLServerDMLGenerator.getUpsertStatement(
+                "my]table", allColumns, Set.of("id"), Set.of("id"), Set.of("seq"))
+            .getDmlStatement();
+
+    // A non-key identity column is inserted but never updated: SQL Server rejects an UPDATE of
+    // an identity column with error 8102, even with IDENTITY_INSERT ON.
+    assertEquals(
+        "SET NOCOUNT ON; SET IDENTITY_INSERT [my]]table] ON; BEGIN TRY MERGE INTO [my]]table] WITH"
+            + " (HOLDLOCK, UPDLOCK) AS target USING (SELECT ? AS [id], ? AS [seq]) AS source ON"
+            + " (target.[id] = source.[id]) WHEN NOT MATCHED THEN INSERT ([id], [seq]) VALUES"
+            + " (source.[id], source.[seq]); END TRY BEGIN CATCH SET IDENTITY_INSERT [my]]table]"
+            + " OFF; SET NOCOUNT OFF; THROW; END CATCH; SET IDENTITY_INSERT [my]]table] OFF; SET"
+            + " NOCOUNT OFF;",
+        sql);
+  }
+
+  @Test
+  public void testUpsertStatementWithIdentityColumnNotWritten() {
+    // IDENTITY_INSERT ON with the identity column missing from the INSERT list fails with error
+    // 545, so the MERGE is left unchanged when the identity column is not written.
+    Map<String, ColumnBinding> allColumns = new LinkedHashMap<>();
+    allColumns.put("code", binding(PreparedStatementValue.ofString("a")));
+    allColumns.put("v", binding(PreparedStatementValue.ofString("b")));
+
+    String sql =
+        SQLServerDMLGenerator.getUpsertStatement(
+                "items", allColumns, Set.of("code"), Set.of("code"), Set.of("id"))
+            .getDmlStatement();
+
+    assertEquals(
+        SQLServerDMLGenerator.getUpsertStatement(
+                "items", allColumns, Set.of("code"), Set.of("code"))
+            .getDmlStatement(),
+        sql);
+    assertTrue(sql.startsWith("MERGE INTO [items]"));
+  }
+
+  @Test
   public void testDeleteStatementWithSpecialIdentifierCharacters() {
     DMLGeneratorResponse response =
         SQLServerDMLGenerator.getDeleteStatement(
@@ -1130,6 +1197,80 @@ public final class SQLServerDMLGeneratorTest {
     assertEquals(
         List.of(PreparedStatementValue.ofLong(10L), VARCHAR_NULL),
         response.getPreparedStatementParameters());
+  }
+
+  @Test
+  public void testGetDMLStatementWithIdentityColumnFromSourceSchema() {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("items")
+            .column("id")
+            .type(Type.int64())
+            .endColumn()
+            .column("seq")
+            .type(Type.int64())
+            .endColumn()
+            .column("v")
+            .type(Type.string())
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    SourceTable sourceTable =
+        SourceTable.builder(SourceDatabaseType.SQLSERVER)
+            .name("items")
+            .columns(
+                ImmutableList.of(
+                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
+                        .name("id")
+                        .type("int")
+                        .isIdentity(true)
+                        .build(),
+                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
+                        .name("seq")
+                        .type("int")
+                        .build(),
+                    SourceColumn.builder(SourceDatabaseType.SQLSERVER)
+                        .name("v")
+                        .type("varchar")
+                        .build()))
+            .primaryKeyColumns(ImmutableList.of("id"))
+            .build();
+    SourceSchema sourceSchema =
+        SourceSchema.builder(SourceDatabaseType.SQLSERVER)
+            .databaseName("test")
+            .tables(ImmutableMap.of("items", sourceTable))
+            .build();
+    SQLServerDMLGenerator generator = new SQLServerDMLGenerator();
+
+    for (String modType : new String[] {"INSERT", "UPDATE"}) {
+      DMLGeneratorResponse response =
+          generator.getDMLStatement(
+              new DMLGeneratorRequest.Builder(
+                      modType,
+                      "items",
+                      new JSONObject("{\"seq\":\"7\",\"v\":\"first\"}"),
+                      new JSONObject("{\"id\":\"1\"}"),
+                      "+00:00")
+                  .setSchemaMapper(new IdentityMapper(ddl))
+                  .setDdl(ddl)
+                  .setSourceSchema(sourceSchema)
+                  .build());
+      String sql = response.getDmlStatement();
+
+      // The identity flag comes from the scanned source schema.
+      assertTrue(sql, sql.startsWith("SET NOCOUNT ON; SET IDENTITY_INSERT [items] ON; BEGIN TRY"));
+      assertTrue(
+          sql,
+          sql.contains(
+              "WHEN MATCHED THEN UPDATE SET target.[seq] = source.[seq], target.[v] = source.[v]"));
+      assertTrue(sql, sql.endsWith("SET IDENTITY_INSERT [items] OFF; SET NOCOUNT OFF;"));
+      // The identity key is still bound as an integer.
+      assertEquals(
+          PreparedStatementValue.ofLong(1L), response.getPreparedStatementParameters().get(0));
+    }
   }
 
   @Test

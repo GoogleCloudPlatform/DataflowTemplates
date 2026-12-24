@@ -63,12 +63,19 @@ public abstract class SourceColumn implements Serializable {
   @Nullable
   public abstract Integer codePage();
 
+  /**
+   * Whether the column is an identity (auto-increment) column, e.g. SQL Server IDENTITY. Only the
+   * SQL Server scanner sets this today; other sources leave it false.
+   */
+  public abstract boolean isIdentity();
+
   public static Builder builder(SourceDatabaseType sourceType) {
     return new AutoValue_SourceColumn.Builder()
         .sourceType(sourceType)
         .isNullable(true)
         .isPrimaryKey(false)
         .isGenerated(false)
+        .isIdentity(false)
         .columnOptions(ImmutableList.of());
   }
 
@@ -86,6 +93,8 @@ public abstract class SourceColumn implements Serializable {
     public abstract Builder isPrimaryKey(boolean isPrimaryKey);
 
     public abstract Builder isGenerated(boolean isGenerated);
+
+    public abstract Builder isIdentity(boolean isIdentity);
 
     public abstract Builder size(Long size);
 

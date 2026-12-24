@@ -50,6 +50,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import org.apache.commons.lang3.StringUtils;
@@ -349,6 +350,43 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
       Map<String, ColumnBinding> allColumnBindings,
       Set<String> onConditionColumns,
       Set<String> primaryKeyColumns) {
+    return getUpsertStatement(
+        tableName, allColumnBindings, onConditionColumns, primaryKeyColumns, ImmutableSet.of());
+  }
+
+  /**
+   * Same as {@link #getUpsertStatement(String, Map, Set, Set)}, for a table whose identity columns
+   * are {@code identityColumns}.
+   *
+   * <p>SQL Server rejects an explicit value for an identity column with error 544 unless {@code
+   * IDENTITY_INSERT} is ON for the table, and it checks this when the MERGE is compiled, so even a
+   * MERGE that only updates an existing row fails. When the INSERT branch writes an identity
+   * column, the MERGE is wrapped as {@code SET NOCOUNT ON; SET IDENTITY_INSERT [t] ON; BEGIN TRY
+   * MERGE ... END TRY BEGIN CATCH SET IDENTITY_INSERT [t] OFF; SET NOCOUNT OFF; THROW; END CATCH;
+   * SET IDENTITY_INSERT [t] OFF; SET NOCOUNT OFF;}. Identity columns are never in the {@code UPDATE
+   * SET} list: SQL Server does not allow updating an identity column (error 8102), even with {@code
+   * IDENTITY_INSERT} ON.
+   *
+   * <ul>
+   *   <li>The CATCH block turns the settings off again when the MERGE fails, so {@code
+   *       IDENTITY_INSERT} is not left ON for the next table written on the pooled connection
+   *       (error 8107) when the statement runs as a plain batch.
+   *   <li>{@code THROW} re-raises the original error (e.g. 547, 245), so it is classified as
+   *       before. {@code SET NOCOUNT ON} is needed for the JDBC driver to report that error on the
+   *       plain batch path: with row counts on, {@code executeUpdate} returns after the first count
+   *       and the error is never raised.
+   *   <li>{@code SET IDENTITY_INSERT} requires ALTER permission on the table (error 1088 without
+   *       it). When the statement runs as a prepared statement, SQL Server restores {@code NOCOUNT}
+   *       when the statement ends, so a failed {@code SET IDENTITY_INSERT} does not leave it ON.
+   * </ul>
+   */
+  @VisibleForTesting
+  static DMLGeneratorResponse getUpsertStatement(
+      String tableName,
+      Map<String, ColumnBinding> allColumnBindings,
+      Set<String> onConditionColumns,
+      Set<String> primaryKeyColumns,
+      Set<String> identityColumns) {
     if (allColumnBindings.isEmpty()) {
       throw new InvalidDMLGenerationException(
           String.format("No columns to write for table %s", tableName));
@@ -368,7 +406,7 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
       params.addAll(binding.getParams());
       insertColumns.add(quotedColumn);
       insertValues.add("source." + quotedColumn);
-      if (!primaryKeyColumns.contains(colName)) {
+      if (!primaryKeyColumns.contains(colName) && !identityColumns.contains(colName)) {
         // target.[col_name] = source.[col_name]
         updates.add("target." + quotedColumn + " = source." + quotedColumn);
       }
@@ -410,6 +448,15 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
         .append(") VALUES (")
         .append(String.join(", ", insertValues))
         .append(");");
+    if (allColumnBindings.keySet().stream().anyMatch(identityColumns::contains)) {
+      String identityInsert = "SET IDENTITY_INSERT " + quoteIdentifier(tableName);
+      sql.insert(0, "SET NOCOUNT ON; " + identityInsert + " ON; BEGIN TRY ")
+          .append(" END TRY BEGIN CATCH ")
+          .append(identityInsert)
+          .append(" OFF; SET NOCOUNT OFF; THROW; END CATCH; ")
+          .append(identityInsert)
+          .append(" OFF; SET NOCOUNT OFF;");
+    }
     return newResponse(tableName, sql.toString(), params);
   }
 
@@ -488,7 +535,11 @@ public class SQLServerDMLGenerator implements IDMLGenerator {
         sourceTable.name(),
         allColumnBindings,
         pkColumnBindings.keySet(),
-        new HashSet<>(sourceTable.primaryKeyColumns()));
+        new HashSet<>(sourceTable.primaryKeyColumns()),
+        sourceTable.columns().stream()
+            .filter(SourceColumn::isIdentity)
+            .map(SourceColumn::name)
+            .collect(Collectors.toSet()));
   }
 
   /**
