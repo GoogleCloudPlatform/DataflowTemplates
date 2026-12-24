@@ -26,7 +26,14 @@ import com.google.pubsub.v1.SubscriptionName;
 import com.google.pubsub.v1.TopicName;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.text.ParseException;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -42,10 +49,13 @@ import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.TemplateLoadTestBase;
 import org.apache.beam.it.gcp.TestConstants;
 import org.apache.beam.it.gcp.artifacts.utils.ArtifactUtils;
+import org.apache.beam.it.gcp.cloudsql.CloudSqlServerResourceManager;
 import org.apache.beam.it.gcp.pubsub.PubsubResourceManager;
 import org.apache.beam.it.gcp.spanner.SpannerResourceManager;
 import org.apache.beam.it.gcp.storage.GcsResourceManager;
+import org.apache.beam.it.jdbc.AbstractJDBCResourceManager;
 import org.apache.beam.it.jdbc.JDBCResourceManager;
+import org.apache.beam.it.jdbc.MSSQLResourceManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -65,6 +75,14 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
   public GcsResourceManager gcsResourceManager;
   protected PubsubResourceManager pubsubResourceManager;
   protected SubscriptionName subscriptionName;
+
+  // mcr.microsoft.com/mssql/server:2025-latest intermittently dies a few seconds after boot with a
+  // SQLPAL assertion ("ASSERT: Expression=(!currentWorker->IsPreemptiveOnEntry())").
+  private static final int MSSQL_STARTUP_ATTEMPTS = 3;
+
+  /** Databases this test created on an external SQL Server (-DsqlServerHost). */
+  private final List<CloudSqlServerResourceManager> externalSqlServerResourceManagers =
+      new ArrayList<>();
 
   public void setupResourceManagers(String spannerDdlResource, String sessionFileResource)
       throws IOException {
@@ -93,6 +111,105 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
     createAndUploadShardConfigToGcs(gcsResourceManager, jdbcResourceManagers);
   }
 
+  /**
+   * Sets up SQL Server shards and uploads the shard config.
+   *
+   * <p>By default each shard is a SQL Server container on the test host, which Dataflow workers
+   * reach through {@code -DhostIp} (like the MySQL container). If {@code -DsqlServerHost} is set,
+   * each shard is a new database named {@code databasePrefix + <timestamp>_<shard>} on that server
+   * instead ({@code -DsqlServerPort} (default 1433), {@code -DsqlServerUsername} and {@code
+   * -DsqlServerPassword}), which is dropped in {@link #cleanupResourceManagers()}.
+   */
+  public void setupMSSQLResourceManager(int numShards, String databasePrefix) throws IOException {
+    String host = System.getProperty("sqlServerHost");
+    String suffix =
+        ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+    for (int i = 0; i < numShards; ++i) {
+      if (host == null || host.isEmpty()) {
+        jdbcResourceManagers.add(startMSSQLContainer());
+      } else {
+        int port = Integer.parseInt(System.getProperty("sqlServerPort", "1433"));
+        String username = getRequiredSqlServerProperty("sqlServerUsername");
+        String password = getRequiredSqlServerProperty("sqlServerPassword");
+        String databaseName = databasePrefix + suffix + "_" + i;
+        runSqlServerUpdate(
+            host, port, username, password, "CREATE DATABASE [" + databaseName + "]");
+        LOG.info("Created SQL Server database {}", databaseName);
+        // A custom (pre-created) database: the resource manager neither creates it nor enables CDC.
+        CloudSqlServerResourceManager resourceManager =
+            (CloudSqlServerResourceManager)
+                CloudSqlServerResourceManager.builder(testName)
+                    .maybeUseStaticInstance(host, port, username, password)
+                    .setDatabaseName(databaseName)
+                    .build();
+        externalSqlServerResourceManagers.add(resourceManager);
+        jdbcResourceManagers.add(resourceManager);
+      }
+    }
+
+    createAndUploadShardConfigToGcs(gcsResourceManager, jdbcResourceManagers);
+  }
+
+  private static String getRequiredSqlServerProperty(String name) {
+    String value = System.getProperty(name);
+    if (value == null || value.isEmpty()) {
+      throw new IllegalArgumentException("-D" + name + " is required when -DsqlServerHost is set");
+    }
+    return value;
+  }
+
+  private MSSQLResourceManager startMSSQLContainer() {
+    RuntimeException lastFailure = null;
+    for (int attempt = 1; attempt <= MSSQL_STARTUP_ATTEMPTS; attempt++) {
+      try {
+        MSSQLResourceManager.Builder builder = MSSQLResourceManager.builder(testName);
+        builder.setContainerImageName("mcr.microsoft.com/mssql/server");
+        builder.setContainerImageTag("2025-latest");
+        return builder.build();
+      } catch (RuntimeException e) {
+        lastFailure = e;
+        LOG.warn(
+            "SQL Server container failed to start (attempt {}/{})",
+            attempt,
+            MSSQL_STARTUP_ATTEMPTS,
+            e);
+      }
+    }
+    throw new IllegalStateException(
+        "SQL Server container failed to start after " + MSSQL_STARTUP_ATTEMPTS + " attempts",
+        lastFailure);
+  }
+
+  private static void runSqlServerUpdate(
+      String host, int port, String username, String password, String sql) {
+    String url =
+        String.format(
+            "jdbc:sqlserver://%s:%d;encrypt=true;trustServerCertificate=true;", host, port);
+    try (Connection connection = DriverManager.getConnection(url, username, password);
+        Statement statement = connection.createStatement()) {
+      statement.executeUpdate(sql);
+    } catch (SQLException e) {
+      throw new RuntimeException("Error running SQL Server statement: " + sql, e);
+    }
+  }
+
+  private static void dropExternalSqlServerDatabase(CloudSqlServerResourceManager resourceManager) {
+    try {
+      runSqlServerUpdate(
+          resourceManager.getHost(),
+          resourceManager.getPort(),
+          resourceManager.getUsername(),
+          resourceManager.getPassword(),
+          // The template job may still hold connections, so close them first.
+          String.format(
+              "ALTER DATABASE [%1$s] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [%1$s]",
+              resourceManager.getDatabaseName()));
+      LOG.info("Dropped SQL Server database {}", resourceManager.getDatabaseName());
+    } catch (RuntimeException e) {
+      LOG.warn("Failed to drop SQL Server database {}", resourceManager.getDatabaseName(), e);
+    }
+  }
+
   public void cleanupResourceManagers() {
     ResourceManagerUtils.cleanResources(
         spannerResourceManager,
@@ -103,6 +220,9 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
       for (JDBCResourceManager jdbcResourceManager : jdbcResourceManagers) {
         ResourceManagerUtils.cleanResources(jdbcResourceManager);
       }
+    }
+    for (CloudSqlServerResourceManager resourceManager : externalSqlServerResourceManagers) {
+      dropExternalSqlServerDatabase(resourceManager);
     }
   }
 
@@ -222,6 +342,18 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
         shard.setPort(String.valueOf(resourceManager.getPort()));
         shard.setDbName(jdbcResourceManagers.get(i).getDatabaseName());
         shards.add(shard);
+      } else if (jdbcResourceManagers.get(i) instanceof MSSQLResourceManager
+          || jdbcResourceManagers.get(i) instanceof CloudSqlServerResourceManager) {
+        AbstractJDBCResourceManager<?> resourceManager =
+            (AbstractJDBCResourceManager<?>) jdbcResourceManagers.get(i);
+        Shard shard = new Shard();
+        shard.setLogicalShardId("Shard" + (i + 1));
+        shard.setUser(resourceManager.getUsername());
+        shard.setHost(resourceManager.getHost());
+        shard.setPassword(resourceManager.getPassword());
+        shard.setPort(String.valueOf(resourceManager.getPort()));
+        shard.setDbName(resourceManager.getDatabaseName());
+        shards.add(shard);
       } else {
         throw new UnsupportedOperationException(
             jdbcResourceManagers.get(i).getClass().getSimpleName() + " is not supported");
@@ -297,10 +429,16 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
         .addEnvironment(
             "additionalExperiments", List.of("use_runner_v2", "enable_streaming_rightfitting"))
         .addEnvironment("additionalPipelineOptions", List.of("resourceHints=cpu_count=4"));
+    getAdditionalLaunchEnvironment().forEach(options::addEnvironment);
 
     options.setParameters(params);
     PipelineLauncher.LaunchInfo jobInfo = pipelineLauncher.launch(project, region, options.build());
     return jobInfo;
+  }
+
+  /** Extra Dataflow environment options for the template job. None by default. */
+  protected Map<String, Object> getAdditionalLaunchEnvironment() {
+    return Collections.emptyMap();
   }
 
   public String getGcsPath(String artifactId, GcsResourceManager gcsResourceManager) {
