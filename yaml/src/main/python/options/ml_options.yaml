@@ -116,3 +116,64 @@ options:
         default: "us-central1"
         required: false
         type: text
+
+  - name: "vertex_ai_online_inference_options"
+    parameters:
+      - order: 1
+        name: "vertexEndpointId"
+        description: "Vertex AI online prediction endpoint ID."
+        help: >
+          The numeric ID of the deployed Vertex AI online prediction endpoint
+          to invoke via VertexAIModelHandlerJSON.
+        example: "1234567890123456789"
+        required: true
+        type: text
+      - order: 2
+        name: "gcpProject"
+        description: "Google Cloud project hosting the Vertex AI endpoint."
+        help: >
+          The Google Cloud project ID where the Vertex AI online prediction
+          endpoint is deployed.
+        example: "my-gcp-project"
+        required: true
+        type: text
+      - order: 3
+        name: "gcpLocation"
+        description: "Google Cloud region hosting the Vertex AI endpoint."
+        help: >
+          The Vertex AI region where the online prediction endpoint is
+          deployed, such as us-central1.
+        example: "us-central1"
+        default: "us-central1"
+        required: false
+        type: text
+      - order: 4
+        name: "promptColumn"
+        description: "Input column containing the prompt text."
+        help: >
+          Name of the input column containing the text payload sent as the
+          prompt field to the Vertex AI prediction endpoint.
+        example: "prompt"
+        default: "prompt"
+        required: false
+        type: text
+      - order: 5
+        name: "privateEndpoint"
+        description: "Whether the Vertex AI endpoint is a private endpoint."
+        help: >
+          Set to true when calling a private Vertex AI endpoint deployed on a
+          VPC network via Private Services Access. Requires endpointNetwork to
+          also be set.
+        example: "false"
+        required: false
+        type: boolean
+      - order: 6
+        name: "endpointNetwork"
+        description: "VPC network resource name for private Vertex AI endpoints."
+        help: >
+          Full Compute Engine VPC network resource name in the format
+          projects/<PROJECT_NUMBER>/global/networks/<NETWORK_NAME>. Required
+          when privateEndpoint is true.
+        example: "projects/123456789/global/networks/my-vpc"
+        required: false
+        type: text

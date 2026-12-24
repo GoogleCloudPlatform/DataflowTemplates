@@ -1,0 +1,185 @@
+template:
+  name: "PubSub_To_BigQuery_VertexAI_Inference_Yaml"
+  category: "STREAMING"
+  type: "YAML"
+  display_name: "Pub/Sub to BigQuery Vertex AI Inference (YAML)"
+  description: >
+    The Pub/Sub to BigQuery Vertex AI Inference template is a streaming
+    pipeline that reads JSON messages from a Pub/Sub subscription, runs
+    real-time online inference via RunInference with VertexAIModelHandlerJSON,
+    and writes typed predictions to BigQuery while routing Pub/Sub and
+    BigQuery errors to BigQuery dead-letter tables.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "PubSubToBigQueryVertexAIInference.yaml"
+  filesToCopy: >
+    {"main.py", "requirements.txt", "options/pubsub_options.yaml", "options/ml_options.yaml", "options/bigquery_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input Pub/Sub subscription must exist.",
+    "The Vertex AI online prediction endpoint must exist with a deployed model and be accessible to the Dataflow worker service account.",
+    "The target BigQuery dataset must exist."
+  }
+  streaming: true
+  hidden: false
+
+  options_file:
+    - "pubsub_options"
+    - "ml_options"
+    - "bigquery_options"
+
+  parameters:
+    - pubsub_subscription_read_options
+    - pubsub_common_read_options
+    - vertex_ai_online_inference_options
+    - bigquery_common_options
+    - bigquery_write_options
+    - name: "pubsubReadErrorTable"
+      description: "BigQuery dead-letter table for Pub/Sub read errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive messages that
+        failed parsing in ReadFromPubSub. Created automatically if it does not
+        exist with schema (raw_payload: STRING, error_message: STRING,
+        stack_trace: STRING).
+      example: "my-project:my_dataset.pubsub_read_errors"
+      required: true
+      type: text
+    - name: "bigqueryWriteErrorTable"
+      description: "BigQuery dead-letter table for BigQuery write errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive rows that failed
+        to write to the main BigQuery predictions table. Created automatically
+        if it does not exist with schema (failed_row: RECORD matching the
+        prediction row schema, error_message: STRING).
+      example: "my-project:my_dataset.bigquery_write_errors"
+      required: true
+      type: text
+
+pipeline:
+  type: composite
+  transforms:
+    # 1. Read streaming JSON payloads from Cloud Pub/Sub
+    - type: ReadFromPubSub
+      name: ReadMessages
+      config:
+        subscription: {{ subscription }}
+        format: {{ format | default('JSON') }}
+        {% if schema %}
+        schema: {{ schema }}
+        {% else %}
+        schema:
+          type: object
+          properties:
+            request_id:
+              type: string
+            prompt:
+              type: string
+        {% endif %}
+        {% if attributes %}
+        attributes: {{ attributes }}
+        {% endif %}
+        {% if attributesMap %}
+        attributes_map: "{{ attributesMap }}"
+        {% endif %}
+        {% if idAttribute %}
+        id_attribute: "{{ idAttribute }}"
+        {% endif %}
+        {% if timestampAttribute %}
+        timestamp_attribute: "{{ timestampAttribute }}"
+        {% endif %}
+        {% if publishTimeField %}
+        publish_time_field: "{{ publishTimeField }}"
+        {% endif %}
+        error_handling:
+          output: "errors"
+
+    # 2. Drop records with null or empty prompt before inference
+    - type: Filter
+      name: FilterEmptyPrompt
+      input: ReadMessages
+      config:
+        language: python
+        keep: "{{ promptColumn | default('prompt') }} is not None and str({{ promptColumn | default('prompt') }}).strip() != ''"
+
+    # 3. Run real-time model inference using Vertex AI online prediction endpoint
+    - type: RunInference
+      name: VertexAIInference
+      input: FilterEmptyPrompt
+      config:
+        inference_tag: "inference"
+        model_handler:
+          type: VertexAIModelHandlerJSON
+          config:
+            endpoint_id: "{{ vertexEndpointId }}"
+            project: "{{ gcpProject }}"
+            location: "{{ gcpLocation | default('us-central1') }}"
+            {% if privateEndpoint is defined and privateEndpoint is not none and privateEndpoint != "" %}
+            private: {{ privateEndpoint }}
+            {% endif %}
+            {% if endpointNetwork %}
+            network: "{{ endpointNetwork }}"
+            {% endif %}
+            preprocess:
+              callable: 'lambda row: {"prompt": getattr(row, "{{ promptColumn | default("prompt") }}")}'
+
+    # 4. Extract typed prediction JSON string from PredictionResult for BigQuery
+    - type: MapToFields
+      name: FormatPredictionOutput
+      input: VertexAIInference
+      config:
+        language: python
+        append: true
+        drop: ["inference"]
+        fields:
+          prediction:
+            callable: |
+              import json
+              def extract_prediction(row) -> str:
+                return json.dumps(row.inference.inference)
+            output_type: string
+
+    # 5. Stream model predictions to BigQuery output table
+    - type: WriteToBigQuery
+      name: WritePredictions
+      input: FormatPredictionOutput
+      config:
+        table: {{ table }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+        error_handling:
+          output: "errors"
+
+    # 6. Flatten ReadMessages.errors (element, msg, stack) for BigQuery dead-letter table
+    - type: MapToFields
+      name: FlattenPubSubErrors
+      input: ReadMessages.errors
+      config:
+        language: python
+        fields:
+          raw_payload:
+            callable: |
+              def decode_payload(row) -> str:
+                return row.element.decode('utf-8', errors='replace') if isinstance(row.element, bytes) else str(row.element)
+            output_type: string
+          error_message: msg
+          stack_trace: stack
+
+    # 7. Write flattened Pub/Sub read errors to BigQuery error table
+    - type: WriteToBigQuery
+      name: WriteReadPubSubErrors
+      input: FlattenPubSubErrors
+      config:
+        table: {{ pubsubReadErrorTable }}
+        num_streams: {{ numStreams | default(1) }}
+
+    # 8. Write BigQuery output sink errors to BigQuery error table
+    - type: WriteToBigQuery
+      name: WriteBigQueryErrors
+      input: WritePredictions.errors
+      config:
+        table: {{ bigqueryWriteErrorTable }}
+        num_streams: {{ numStreams | default(1) }}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: true
