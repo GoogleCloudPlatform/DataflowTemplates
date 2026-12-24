@@ -1005,20 +1005,11 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
             "NULL"));
     expectedData.put(
         "money",
-        createRows(
-            "money",
-            "922337203685477.580700000",
-            "-922337203685477.580800000",
-            "100.500000000",
-            "NULL"));
+        createRows("money", "922337203685477.5807", "-922337203685477.5808", "100.5000", "NULL"));
     expectedData.put(
-        "smallmoney",
-        createRows("smallmoney", "214748.364700000", "-214748.364800000", "50.250000000", "NULL"));
-    expectedData.put(
-        "float_to_numeric",
-        createRows("float_to_numeric", "45.560000000", "100.500000000", "-0.250000000", "NULL"));
+        "smallmoney", createRows("smallmoney", "214748.3647", "-214748.3648", "50.2500", "NULL"));
 
-    // PK variants: the NUMERIC value column follows the PG NUMERIC rendering above.
+    // PK variants: the NUMERIC value column preserves the source declared scale.
     expectedData.put(
         "decimal_pk",
         createPkRows(
@@ -1039,16 +1030,16 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
         "money_pk",
         createPkRows(
             "money_pk",
-            new Pair<>("922337203685477.5807", "922337203685477.580700000"),
-            new Pair<>("-922337203685477.5808", "-922337203685477.580800000"),
-            new Pair<>("100.5000", "100.500000000")));
+            new Pair<>("922337203685477.5807", "922337203685477.5807"),
+            new Pair<>("-922337203685477.5808", "-922337203685477.5808"),
+            new Pair<>("100.5000", "100.5000")));
     expectedData.put(
         "smallmoney_pk",
         createPkRows(
             "smallmoney_pk",
-            new Pair<>("214748.3647", "214748.364700000"),
-            new Pair<>("-214748.3648", "-214748.364800000"),
-            new Pair<>("50.2500", "50.250000000")));
+            new Pair<>("214748.3647", "214748.3647"),
+            new Pair<>("-214748.3648", "-214748.3648"),
+            new Pair<>("50.2500", "50.2500")));
     // float / real / uuid cannot be keys in Spanner PG, so the key is a varchar.
     expectedData.put(
         "float_pk",

@@ -677,61 +677,11 @@ public class PostgreSQLDatastreamToSpannerDataTypesIT extends DataStreamToSpanne
 
   private Map<String, List<Map<String, Object>>> getExpectedDataPGDialect() {
     // Expected data for PG dialect is roughly similar to the spanner dialect data, with some minor
-    // differences. Notably, some data types like numeric have slightly different behaviour.
+    // differences (e.g. jsonb formatting).
     Map<String, List<Map<String, Object>>> expectedData = getExpectedData();
 
     expectedData.put("json", createRows("{\"duplicate_key\": 2}", "{\"null_key\": null}", "NULL"));
     expectedData.put("jsonb", createRows("{\"duplicate_key\": 2}", "{\"null_key\": null}", "NULL"));
-    expectedData.put(
-        "bigint_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000",
-            "9223372036854775807.000000000",
-            "42.000000000",
-            "NULL"));
-    expectedData.put(
-        "bigserial_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000", "9223372036854775807.000000000", "42.000000000"));
-    expectedData.put(
-        "int2_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "3.000000000", "NULL"));
-    expectedData.put(
-        "int4_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "4.000000000", "NULL"));
-    expectedData.put(
-        "int8_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000",
-            "9223372036854775807.000000000",
-            "5.000000000",
-            "NULL"));
-    expectedData.put(
-        "int_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "1.000000000", "NULL"));
-    expectedData.put(
-        "integer_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "2.000000000", "NULL"));
-    expectedData.put("money_to_numeric", createRows("123.450000000", "NULL"));
-    expectedData.put("oid_to_numeric", createRows("1000.000000000", "NULL"));
-    expectedData.put(
-        "serial2_to_numeric", createRows("-32768.000000000", "32767.000000000", "7.000000000"));
-    expectedData.put(
-        "serial4_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "8.000000000"));
-    expectedData.put(
-        "serial8_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000", "9223372036854775807.000000000", "9.000000000"));
-    expectedData.put(
-        "serial_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "6.000000000"));
-    expectedData.put(
-        "smallint_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "10.000000000", "NULL"));
-    expectedData.put(
-        "smallserial_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "11.000000000"));
 
     return expectedData;
   }

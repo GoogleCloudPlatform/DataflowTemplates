@@ -173,18 +173,12 @@ public class PostgreSQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         createRows("-9223372036854775808", "9223372036854775807", "42", "NULL"));
     result.put(
         "bigint_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000",
-            "9223372036854775807.000000000",
-            "42.000000000",
-            "NULL"));
+        createRows("-9223372036854775808", "9223372036854775807", "42", "NULL"));
     result.put("bigserial", createRows("-9223372036854775808", "9223372036854775807", "42"));
     result.put(
         "bigserial_to_string", createRows("-9223372036854775808", "9223372036854775807", "42"));
     result.put(
-        "bigserial_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000", "9223372036854775807.000000000", "42.000000000"));
+        "bigserial_to_numeric", createRows("-9223372036854775808", "9223372036854775807", "42"));
     result.put(
         "bit",
         createRows(ByteArray.copyFrom("0").toBase64(), ByteArray.copyFrom("1").toBase64(), "NULL"));
@@ -252,39 +246,26 @@ public class PostgreSQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     result.put("inet", createRows("192.168.1.0/24", "2001:db8:3333:4444::/64", "NULL"));
     result.put("int", createRows("-2147483648", "2147483647", "1", "NULL"));
     result.put("int_to_string", createRows("-2147483648", "2147483647", "1", "NULL"));
-    result.put(
-        "int_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "1.000000000", "NULL"));
+    result.put("int_to_numeric", createRows("-2147483648", "2147483647", "1", "NULL"));
     result.put("int_to_float64", createRows("-2.147483648E9", "2.147483647E9", "1.0", "NULL"));
     result.put("integer", createRows("-2147483648", "2147483647", "2", "NULL"));
     result.put("integer_to_string", createRows("-2147483648", "2147483647", "2", "NULL"));
-    result.put(
-        "integer_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "2.000000000", "NULL"));
+    result.put("integer_to_numeric", createRows("-2147483648", "2147483647", "2", "NULL"));
     result.put("integer_to_float64", createRows("-2.147483648E9", "2.147483647E9", "2.0", "NULL"));
     result.put("int2", createRows("-32768", "32767", "3", "NULL"));
     result.put("int2_to_string", createRows("-32768", "32767", "3", "NULL"));
-    result.put(
-        "int2_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "3.000000000", "NULL"));
+    result.put("int2_to_numeric", createRows("-32768", "32767", "3", "NULL"));
     result.put("int2_to_float32", createRows("-32768.0", "32767.0", "3.0", "NULL"));
     result.put("int2_to_float64", createRows("-32768.0", "32767.0", "3.0", "NULL"));
     result.put("int4", createRows("-2147483648", "2147483647", "4", "NULL"));
     result.put("int4_to_string", createRows("-2147483648", "2147483647", "4", "NULL"));
-    result.put(
-        "int4_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "4.000000000", "NULL"));
+    result.put("int4_to_numeric", createRows("-2147483648", "2147483647", "4", "NULL"));
     result.put("int4_to_float64", createRows("-2.147483648E9", "2.147483647E9", "4.0", "NULL"));
     result.put("int8", createRows("-9223372036854775808", "9223372036854775807", "5", "NULL"));
     result.put(
         "int8_to_string", createRows("-9223372036854775808", "9223372036854775807", "5", "NULL"));
     result.put(
-        "int8_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000",
-            "9223372036854775807.000000000",
-            "5.000000000",
-            "NULL"));
+        "int8_to_numeric", createRows("-9223372036854775808", "9223372036854775807", "5", "NULL"));
     result.put(
         "interval", createRows("P1Y2M3DT4H5M6.789S", "PT0S", "P3M-2DT-2H-16M-13.210988S", "NULL"));
     result.put("json", createRows("{\"duplicate_key\": 2}", "{\"null_key\": null}", "NULL"));
@@ -320,16 +301,16 @@ public class PostgreSQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     result.put(
         "money_to_numeric",
         createRows(
-            "123.450000000",
-            "1234.560000000",
-            "-100.000000000",
+            "123.45",
+            "1234.56",
+            "-100.00",
             "NULL",
-            "92233720368547758.070000000",
-            "-92233720368547758.080000000"));
+            "92233720368547758.07",
+            "-92233720368547758.08"));
     result.put("numeric_to_string", createRows("4.56", "NULL"));
     result.put("oid", createRows("1000", "NULL"));
     result.put("oid_to_string", createRows("1000", "NULL"));
-    result.put("oid_to_numeric", createRows("1000.000000000", "NULL"));
+    result.put("oid_to_numeric", createRows("1000", "NULL"));
     result.put("oid_to_float64", createRows("1000.0", "NULL"));
     result.put(
         "real",
@@ -345,40 +326,29 @@ public class PostgreSQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "-1.9876542E38", "1.9876542E38", "NaN", "-Infinity", "Infinity", "5.67", "NULL"));
     result.put("serial", createRows("-2147483648", "2147483647", "6"));
     result.put("serial_to_string", createRows("-2147483648", "2147483647", "6"));
-    result.put(
-        "serial_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "6.000000000"));
+    result.put("serial_to_numeric", createRows("-2147483648", "2147483647", "6"));
     result.put("serial_to_float64", createRows("-2.147483648E9", "2.147483647E9", "6.0"));
     result.put("serial2", createRows("-32768", "32767", "7"));
     result.put("serial2_to_string", createRows("-32768", "32767", "7"));
-    result.put(
-        "serial2_to_numeric", createRows("-32768.000000000", "32767.000000000", "7.000000000"));
+    result.put("serial2_to_numeric", createRows("-32768", "32767", "7"));
     result.put("serial2_to_float32", createRows("-32768.0", "32767.0", "7.0"));
     result.put("serial2_to_float64", createRows("-32768.0", "32767.0", "7.0"));
     result.put("serial4", createRows("-2147483648", "2147483647", "8"));
     result.put("serial4_to_string", createRows("-2147483648", "2147483647", "8"));
-    result.put(
-        "serial4_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "8.000000000"));
+    result.put("serial4_to_numeric", createRows("-2147483648", "2147483647", "8"));
     result.put("serial4_to_float64", createRows("-2.147483648E9", "2.147483647E9", "8.0"));
     result.put("serial8", createRows("-9223372036854775808", "9223372036854775807", "9"));
     result.put("serial8_to_string", createRows("-9223372036854775808", "9223372036854775807", "9"));
     result.put(
-        "serial8_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000", "9223372036854775807.000000000", "9.000000000"));
+        "serial8_to_numeric", createRows("-9223372036854775808", "9223372036854775807", "9"));
     result.put("smallint", createRows("-32768", "32767", "10", "NULL"));
     result.put("smallint_to_string", createRows("-32768", "32767", "10", "NULL"));
-    result.put(
-        "smallint_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "10.000000000", "NULL"));
+    result.put("smallint_to_numeric", createRows("-32768", "32767", "10", "NULL"));
     result.put("smallint_to_float32", createRows("-32768.0", "32767.0", "10.0", "NULL"));
     result.put("smallint_to_float64", createRows("-32768.0", "32767.0", "10.0", "NULL"));
     result.put("smallserial", createRows("-32768", "32767", "11"));
     result.put("smallserial_to_string", createRows("-32768", "32767", "11"));
-    result.put(
-        "smallserial_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "11.000000000"));
+    result.put("smallserial_to_numeric", createRows("-32768", "32767", "11"));
     result.put("smallserial_to_float32", createRows("-32768.0", "32767.0", "11.0"));
     result.put("smallserial_to_float64", createRows("-32768.0", "32767.0", "11.0"));
     result.put("text", createRows("testing text", "NULL"));

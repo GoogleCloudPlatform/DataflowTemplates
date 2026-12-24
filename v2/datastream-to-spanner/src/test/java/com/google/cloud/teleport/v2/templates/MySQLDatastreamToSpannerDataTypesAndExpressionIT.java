@@ -736,44 +736,35 @@ public class MySQLDatastreamToSpannerDataTypesAndExpressionIT extends DataStream
   }
 
   private Map<String, List<Map<String, Object>>> getExpectedDataPGDialect() {
-    // Expected data for PG dialect is roughly similar to the spanner dialect data,
-    // with some minor
-    // differences. Notably, some data types like numeric have slightly different
-    // behaviour.
+    // Expected data for PG dialect is roughly similar to the spanner dialect data, with some minor
+    // differences. Notably, PG NUMERIC preserves the full source scale rather than rounding to 9
+    // fractional digits.
     Map<String, List<Map<String, Object>>> expectedData = getExpectedData();
 
-    expectedData.put(
-        "bigint_unsigned",
-        createRows(
-            "bigint_unsigned",
-            "42.000000000",
-            "0.000000000",
-            "18446744073709551615.000000000",
-            "NULL"));
     expectedData.put(
         "dec_to_numeric",
         createRows(
             "dec_to_numeric",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put(
         "decimal",
         createRows(
             "decimal",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put("test_json", createRows("test_json", "{\"k1\": \"v1\"}", "NULL"));
     expectedData.put(
         "numeric_to_numeric",
         createRows(
             "numeric_to_numeric",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
 
     return expectedData;

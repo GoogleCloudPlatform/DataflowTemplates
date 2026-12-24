@@ -52,6 +52,8 @@ public class ChangeEventTypeConvertor {
   private static final DateTimeFormatter DATASTREAM_DATE_FORMATTER =
       DateTimeFormatter.ISO_LOCAL_DATE;
   private static final Pattern NUMERIC_PATTERN = Pattern.compile("-?\\d+(\\.\\d+)?");
+  private static final int PG_NUMERIC_MAX_WHOLE_DIGITS = 131_072;
+  private static final int PG_NUMERIC_MAX_FRACTIONAL_DIGITS = 16_383;
 
   public static Value toValue(
       JsonNode changeEvent, Type columnType, String key, boolean requiredField)
@@ -77,8 +79,9 @@ public class ChangeEventTypeConvertor {
       case PG_UUID:
         return Value.string(toString(changeEvent, key, requiredField));
       case NUMERIC:
-      case PG_NUMERIC:
         return Value.numeric(toNumericBigDecimal(changeEvent, key, requiredField));
+      case PG_NUMERIC:
+        return Value.pgNumeric(toPgNumeric(changeEvent, key, requiredField));
       case JSON:
       case PG_JSONB:
         return Value.string(toString(changeEvent, key, requiredField));
@@ -303,6 +306,35 @@ public class ChangeEventTypeConvertor {
 
   private static boolean isNumeric(String str) {
     return NUMERIC_PATTERN.matcher(str).matches(); // match a number with optional '-' and decimal.
+  }
+
+  /*
+   * This function converts the JSON field to a PostgreSQL numeric string, preserving arbitrary
+   * precision/scale, supporting "NaN", and normalizing scientific notation to plain decimal form.
+   */
+  public static String toPgNumeric(JsonNode changeEvent, String key, boolean requiredField)
+      throws ChangeEventConvertorException {
+    String value = toString(changeEvent, key, requiredField);
+    if (value == null || value.equalsIgnoreCase("NULL")) {
+      return null;
+    }
+    String trimmed = value.trim();
+    if ("NaN".equalsIgnoreCase(trimmed)) {
+      return "NaN";
+    }
+    try {
+      BigDecimal bd = new BigDecimal(trimmed);
+      if (bd.scale() > PG_NUMERIC_MAX_FRACTIONAL_DIGITS
+          || bd.scale() < -PG_NUMERIC_MAX_WHOLE_DIGITS
+          || (bd.signum() != 0
+              && (long) bd.precision() - bd.scale() > PG_NUMERIC_MAX_WHOLE_DIGITS)) {
+        throw new ChangeEventConvertorException("Field " + key + " exceeds PG Numeric bounds");
+      }
+      return bd.toPlainString();
+    } catch (NumberFormatException e) {
+      throw new ChangeEventConvertorException(
+          "Unable to convert field " + key + " to PG Numeric", e);
+    }
   }
 
   /*

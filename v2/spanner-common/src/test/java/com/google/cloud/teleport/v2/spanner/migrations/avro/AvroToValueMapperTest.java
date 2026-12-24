@@ -944,4 +944,74 @@ public class AvroToValueMapperTest {
     ByteBuffer buf = ByteBuffer.wrap(new byte[] {0x01, 0x0A, (byte) 0xFF});
     assertEquals("010aff", AvroToValueMapper.avroFieldToString(buf, schema));
   }
+
+  @Test
+  public void testAvroValueToPgNumeric() {
+    Schema schema = SchemaBuilder.builder().stringType();
+
+    // 38-digit positive and negative integers (exceed GoogleSQL NUMERIC 29-digit cap)
+    assertThat(
+            getPgMap()
+                .get(Type.pgNumeric())
+                .apply("99999999999999999999999999999999999999", schema))
+        .isEqualTo(Value.pgNumeric("99999999999999999999999999999999999999"));
+    assertThat(
+            getPgMap()
+                .get(Type.pgNumeric())
+                .apply("-99999999999999999999999999999999999999", schema))
+        .isEqualTo(Value.pgNumeric("-99999999999999999999999999999999999999"));
+
+    // Oracle JDBC scientific notation normalized to plain decimal string
+    assertThat(
+            getPgMap()
+                .get(Type.pgNumeric())
+                .apply("-9.9999999999999999999999999999999999999E37", schema))
+        .isEqualTo(Value.pgNumeric("-99999999999999999999999999999999999999"));
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("1E-12", schema))
+        .isEqualTo(Value.pgNumeric("0.000000000001"));
+
+    // Preserves scale without padding or rounding to 9 decimal places
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("0", schema)).isEqualTo(Value.pgNumeric("0"));
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("0.123456789012345", schema))
+        .isEqualTo(Value.pgNumeric("0.123456789012345"));
+
+    // NaN and null
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("NaN", schema))
+        .isEqualTo(Value.pgNumeric("NaN"));
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("nan", schema))
+        .isEqualTo(Value.pgNumeric("NaN"));
+    assertThat(getPgMap().get(Type.pgNumeric()).apply(null, schema))
+        .isEqualTo(Value.pgNumeric(null));
+
+    // Invalid inputs throw AvroTypeConvertorException
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("not-a-number", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("Infinity", schema));
+
+    // Extreme exponents / values exceeding Spanner PG numeric bounds throw instead of OOM
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E999999999", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E-999999999", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("0E999999999", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E131072", schema));
+    assertThrows(
+        AvroTypeConvertorException.class,
+        () -> getPgMap().get(Type.pgNumeric()).apply("1E-16384", schema));
+
+    // Exact Spanner PG numeric boundaries are accepted
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("1E131071", schema).getString())
+        .hasLength(131_072);
+    assertThat(getPgMap().get(Type.pgNumeric()).apply("1E-16383", schema).getString())
+        .hasLength(16_385);
+  }
 }
