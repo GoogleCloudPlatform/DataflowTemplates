@@ -42,6 +42,7 @@ import java.util.List;
 import net.datafaker.Faker;
 import org.apache.beam.sdk.schemas.Schema;
 import org.apache.beam.sdk.state.MapState;
+import org.apache.beam.sdk.state.MultimapState;
 import org.apache.beam.sdk.state.Timer;
 import org.apache.beam.sdk.state.ValueState;
 import org.apache.beam.sdk.transforms.DoFn.FinishBundleContext;
@@ -145,7 +146,7 @@ public class BatchAndWriteFnTest {
 
     fn.processElement(
         c,
-        mock(MapState.class),
+        mock(MultimapState.class),
         mock(ValueState.class),
         mock(MapState.class),
         mockInsertTopoOrderState,
@@ -185,7 +186,7 @@ public class BatchAndWriteFnTest {
 
     fn.processElement(
         c,
-        mock(MapState.class),
+        mock(MultimapState.class),
         mock(ValueState.class),
         mock(MapState.class),
         mockInsertTopoOrderState,
@@ -226,7 +227,7 @@ public class BatchAndWriteFnTest {
 
     fn.processElement(
         c,
-        mock(MapState.class),
+        mock(MultimapState.class),
         mock(ValueState.class),
         mock(MapState.class),
         mock(ValueState.class),
@@ -262,7 +263,7 @@ public class BatchAndWriteFnTest {
 
     fn.processElement(
         c,
-        mock(MapState.class),
+        mock(MultimapState.class),
         mock(ValueState.class),
         mock(MapState.class),
         mock(ValueState.class),
@@ -289,7 +290,7 @@ public class BatchAndWriteFnTest {
 
     fn.onTimer(
         mock(OnTimerContext.class),
-        mock(MapState.class),
+        mock(MultimapState.class),
         mock(ValueState.class),
         mock(MapState.class),
         mockInsertTopoOrderState,
@@ -316,7 +317,7 @@ public class BatchAndWriteFnTest {
 
     fn.onTimer(
         mock(OnTimerContext.class),
-        mock(MapState.class),
+        mock(MultimapState.class),
         mock(ValueState.class),
         mock(MapState.class),
         mockInsertTopoOrderState,
@@ -344,7 +345,7 @@ public class BatchAndWriteFnTest {
 
     fn.onTimer(
         c,
-        mock(MapState.class),
+        mock(MultimapState.class),
         mock(ValueState.class),
         mock(MapState.class),
         mock(ValueState.class),

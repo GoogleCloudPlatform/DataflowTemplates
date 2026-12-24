@@ -28,7 +28,10 @@ import com.google.cloud.teleport.v2.templates.utils.CustomDataGeneratorFetcher;
 import com.google.cloud.teleport.v2.templates.utils.FailureRecord;
 import com.google.cloud.teleport.v2.templates.utils.SchemaUtils;
 import com.google.common.annotations.VisibleForTesting;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.datafaker.Faker;
 import org.apache.beam.sdk.coders.ListCoder;
@@ -37,6 +40,7 @@ import org.apache.beam.sdk.coders.StringUtf8Coder;
 import org.apache.beam.sdk.coders.VarLongCoder;
 import org.apache.beam.sdk.metrics.Metrics;
 import org.apache.beam.sdk.state.MapState;
+import org.apache.beam.sdk.state.MultimapState;
 import org.apache.beam.sdk.state.StateSpec;
 import org.apache.beam.sdk.state.StateSpecs;
 import org.apache.beam.sdk.state.TimeDomain;
@@ -78,12 +82,13 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
 
   private transient DataGeneratorEngine dataGeneratorEngine;
   private transient MutationBatcher batcher;
+  private transient Set<Integer> persistedSchemaKeys;
   private final String customJarPath;
   private final String customClassName;
 
   @StateId("eventQueue")
-  private final StateSpec<MapState<Long, List<LifecycleEvent>>> eventQueueSpec =
-      StateSpecs.map(VarLongCoder.of(), ListCoder.of(SerializableCoder.of(LifecycleEvent.class)));
+  private final StateSpec<MultimapState<Long, LifecycleEvent>> eventQueueSpec =
+      StateSpecs.multimap(VarLongCoder.of(), SerializableCoder.of(LifecycleEvent.class));
 
   @StateId("activeTimestamps")
   private final StateSpec<ValueState<List<Long>>> activeTimestampsSpec =
@@ -137,6 +142,7 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
     this.batcher = new MutationBatcher(batchSize, jdbcPoolSize, writer);
     this.dataGeneratorEngine =
         new DataGeneratorEngine(updateInterval, deleteInterval, faker, customGenerator);
+    this.persistedSchemaKeys = new HashSet<>();
   }
 
   @StartBundle
@@ -147,13 +153,24 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
   @ProcessElement
   public void processElement(
       ProcessContext c,
-      @StateId("eventQueue") MapState<Long, List<LifecycleEvent>> eventQueueState,
+      @StateId("eventQueue") MultimapState<Long, LifecycleEvent> eventQueueState,
       @StateId("activeTimestamps") ValueState<List<Long>> activeTimestamps,
       @StateId("tableMapState") MapState<String, DataGeneratorTable> tableMapState,
       @StateId("insertTopoOrderState") ValueState<List<String>> insertTopoOrderState,
       @TimerId("eventTimer") Timer eventTimer) {
 
     ensureSchemaInitialized(c, insertTopoOrderState);
+
+    Integer shardKey = c.element().getKey();
+    if (persistedSchemaKeys != null
+        && shardKey != null
+        && schema != null
+        && schema.tables() != null
+        && persistedSchemaKeys.add(shardKey)) {
+      for (Map.Entry<String, DataGeneratorTable> entry : schema.tables().entrySet()) {
+        tableMapState.put(entry.getKey(), entry.getValue());
+      }
+    }
 
     GeneratedRecord record = c.element().getValue();
     String tableName = record.tableName();
@@ -165,7 +182,6 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
           pkValues,
           eventQueueState,
           activeTimestamps,
-          tableMapState,
           eventTimer,
           schema,
           batcher,
@@ -186,7 +202,7 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
   @OnTimer("eventTimer")
   public void onTimer(
       OnTimerContext c,
-      @StateId("eventQueue") MapState<Long, List<LifecycleEvent>> eventQueueState,
+      @StateId("eventQueue") MultimapState<Long, LifecycleEvent> eventQueueState,
       @StateId("activeTimestamps") ValueState<List<Long>> activeTimestamps,
       @StateId("tableMapState") MapState<String, DataGeneratorTable> tableMapState,
       @StateId("insertTopoOrderState") ValueState<List<String>> insertTopoOrderState,

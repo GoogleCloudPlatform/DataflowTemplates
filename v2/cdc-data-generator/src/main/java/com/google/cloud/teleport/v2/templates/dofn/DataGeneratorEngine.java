@@ -37,6 +37,7 @@ import org.apache.beam.sdk.metrics.Counter;
 import org.apache.beam.sdk.metrics.Metrics;
 import org.apache.beam.sdk.schemas.Schema;
 import org.apache.beam.sdk.state.MapState;
+import org.apache.beam.sdk.state.MultimapState;
 import org.apache.beam.sdk.state.Timer;
 import org.apache.beam.sdk.state.ValueState;
 import org.apache.beam.sdk.values.Row;
@@ -151,9 +152,8 @@ public class DataGeneratorEngine {
   public void processRecord(
       String tableName,
       Row row,
-      MapState<Long, List<LifecycleEvent>> eventQueueState,
+      MultimapState<Long, LifecycleEvent> eventQueueState,
       ValueState<List<Long>> activeTimestamps,
-      MapState<String, DataGeneratorTable> tableMapState,
       Timer eventTimer,
       DataGeneratorSchema loadedSchema,
       MutationBatcher batcher,
@@ -168,14 +168,11 @@ public class DataGeneratorEngine {
       return;
     }
 
-    tableMapState.put(tableName, table);
-
     generateAndBufferInsertWithLifecycle(
         table,
         row,
         eventQueueState,
         activeTimestamps,
-        tableMapState,
         eventTimer,
         /* forcedDeleteTimestamp= */ 0L,
         /* earliestAncestorDelete= */ Long.MAX_VALUE,
@@ -189,7 +186,7 @@ public class DataGeneratorEngine {
    * to the current wall-clock time.
    */
   public void processScheduledEvents(
-      MapState<Long, List<LifecycleEvent>> eventQueueState,
+      MultimapState<Long, LifecycleEvent> eventQueueState,
       ValueState<List<Long>> activeTimestamps,
       MapState<String, DataGeneratorTable> tableMapState,
       Timer eventTimer,
@@ -210,7 +207,7 @@ public class DataGeneratorEngine {
       if (ts > now) {
         break;
       }
-      List<LifecycleEvent> events = eventQueueState.get(ts).read();
+      Iterable<LifecycleEvent> events = eventQueueState.get(ts).read();
       if (events != null) {
         for (LifecycleEvent event : events) {
           try {
@@ -247,9 +244,8 @@ public class DataGeneratorEngine {
   private void generateAndBufferInsertWithLifecycle(
       DataGeneratorTable table,
       Row row,
-      MapState<Long, List<LifecycleEvent>> eventQueueState,
+      MultimapState<Long, LifecycleEvent> eventQueueState,
       ValueState<List<Long>> activeTimestamps,
-      MapState<String, DataGeneratorTable> tableMapState,
       Timer eventTimer,
       long forcedDeleteTimestamp,
       long earliestAncestorDelete,
@@ -258,7 +254,6 @@ public class DataGeneratorEngine {
       List<String> insertTopoOrder) {
 
     String tableName = table.name();
-    tableMapState.put(tableName, table);
 
     // 1. Complete Row & Buffer Insert Mutation
     Row fullRow = RowAssembler.completeRow(table, row, faker, customGenerator);
@@ -351,7 +346,6 @@ public class DataGeneratorEngine {
             childTable,
             eventQueueState,
             activeTimestamps,
-            tableMapState,
             eventTimer,
             deleteTimestamp,
             childEarliestAncestorDelete,
@@ -390,9 +384,8 @@ public class DataGeneratorEngine {
       DataGeneratorTable parentTable,
       Row parentRow,
       DataGeneratorTable childTable,
-      MapState<Long, List<LifecycleEvent>> eventQueueState,
+      MultimapState<Long, LifecycleEvent> eventQueueState,
       ValueState<List<Long>> activeTimestamps,
-      MapState<String, DataGeneratorTable> tableMapState,
       Timer eventTimer,
       long forcedDeleteTimestamp,
       long earliestAncestorDelete,
@@ -424,7 +417,6 @@ public class DataGeneratorEngine {
           childRow,
           eventQueueState,
           activeTimestamps,
-          tableMapState,
           eventTimer,
           forcedDeleteTimestamp,
           earliestAncestorDelete,
@@ -545,19 +537,15 @@ public class DataGeneratorEngine {
   private void enqueueLifecycleEvent(
       long timestamp,
       LifecycleEvent event,
-      MapState<Long, List<LifecycleEvent>> eventQueueState,
+      MultimapState<Long, LifecycleEvent> eventQueueState,
       ValueState<List<Long>> activeTimestamps,
       Timer eventTimer) {
 
     // Snap timer scheduling to discrete 1-second buckets to minimize state tracking overhead
     long snappedTimestamp = (timestamp / 1000) * 1000;
 
-    List<LifecycleEvent> events = eventQueueState.get(snappedTimestamp).read();
-    if (events == null) {
-      events = new ArrayList<>();
-    }
-    events.add(event);
-    eventQueueState.put(snappedTimestamp, events);
+    // Blind append into MultimapState avoids O(N^2) read-modify-write per bucket
+    eventQueueState.put(snappedTimestamp, event);
 
     List<Long> timestamps = activeTimestamps.read();
     if (timestamps == null) {
@@ -566,10 +554,13 @@ public class DataGeneratorEngine {
     // Perform binary search to maintain timestamps in strictly ascending order for quick pruning
     int idx = Collections.binarySearch(timestamps, snappedTimestamp);
     if (idx < 0) {
-      timestamps.add(-(idx + 1), snappedTimestamp);
+      int insertIdx = -(idx + 1);
+      timestamps.add(insertIdx, snappedTimestamp);
       activeTimestamps.write(timestamps);
+      if (insertIdx == 0) {
+        eventTimer.set(Instant.ofEpochMilli(timestamps.get(0)));
+      }
     }
-    eventTimer.set(Instant.ofEpochMilli(timestamps.get(0)));
   }
 
   /**
@@ -582,7 +573,13 @@ public class DataGeneratorEngine {
       MutationBatcher batcher,
       List<String> insertTopoOrder) {
 
-    DataGeneratorTable table = tableMapState.get(event.tableName).read();
+    DataGeneratorTable table =
+        (this.schema != null && this.schema.tables() != null)
+            ? this.schema.tables().get(event.tableName)
+            : null;
+    if (table == null) {
+      table = tableMapState.get(event.tableName).read();
+    }
     if (table == null) {
       return;
     }
@@ -634,7 +631,7 @@ public class DataGeneratorEngine {
     }
     double ratio = (double) childInsertQps / parentInsertQps;
     int count = (int) ratio;
-    if (faker.random().nextDouble() < (ratio - count)) {
+    if (ThreadLocalRandom.current().nextDouble() < (ratio - count)) {
       count++;
     }
     return count;
