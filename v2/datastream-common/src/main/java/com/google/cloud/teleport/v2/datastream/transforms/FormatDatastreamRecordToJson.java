@@ -693,12 +693,14 @@ public class FormatDatastreamRecordToJson
           jsonObject.put(fieldName, (Integer) element.get("year"));
           break;
         case "timestampTz":
-          // Timestamp comes in microseconds
-          Long nanoseconds = (Long) element.get("timestamp") * TimeUnit.MICROSECONDS.toNanos(1);
+          // Timestamp comes in microseconds; split before scaling to nanos to avoid signed long
+          // overflow outside 1677-2262.
+          long timestampMicros = ((Number) element.get("timestamp")).longValue();
           Instant timestamp =
               Instant.ofEpochSecond(
-                  TimeUnit.NANOSECONDS.toSeconds(nanoseconds),
-                  nanoseconds % TimeUnit.SECONDS.toNanos(1));
+                  Math.floorDiv(timestampMicros, TimeUnit.SECONDS.toMicros(1)),
+                  TimeUnit.MICROSECONDS.toNanos(
+                      Math.floorMod(timestampMicros, TimeUnit.SECONDS.toMicros(1))));
           // Offset comes in milliseconds
           ZoneOffset offset =
               ZoneOffset.ofTotalSeconds(((Number) element.get("offset")).intValue() / 1000);

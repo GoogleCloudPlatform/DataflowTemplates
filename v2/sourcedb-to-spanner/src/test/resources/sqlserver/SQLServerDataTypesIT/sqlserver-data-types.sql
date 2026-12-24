@@ -236,13 +236,13 @@ CREATE TABLE [date_table] (
     [id] INT PRIMARY KEY,
     [date_col] DATE DEFAULT NULL
 );
-INSERT INTO [date_table] ([id], [date_col]) VALUES (1, '0001-01-01'), (2, '9999-12-31'), (3, '2022-09-17'), (4, NULL);
+INSERT INTO [date_table] ([id], [date_col]) VALUES (1, '0001-01-01'), (2, '9999-12-31'), (3, '2022-09-17'), (4, NULL), (5, '1582-10-04'), (6, '1582-10-10');
 
 CREATE TABLE [date_to_string_table] (
     [id] INT PRIMARY KEY,
     [date_to_string_col] DATE DEFAULT NULL
 );
-INSERT INTO [date_to_string_table] ([id], [date_to_string_col]) VALUES (1, '0001-01-01'), (2, '9999-12-31'), (3, '2022-09-17'), (4, NULL);
+INSERT INTO [date_to_string_table] ([id], [date_to_string_col]) VALUES (1, '0001-01-01'), (2, '9999-12-31'), (3, '2022-09-17'), (4, NULL), (5, '1582-10-04'), (6, '1582-10-10');
 
 CREATE TABLE [date_pk_table] (
     [id] DATE PRIMARY KEY,
@@ -272,13 +272,13 @@ CREATE TABLE [datetime2_table] (
     [id] INT PRIMARY KEY,
     [datetime2_col] DATETIME2(7) DEFAULT NULL
 );
-INSERT INTO [datetime2_table] ([id], [datetime2_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '2020-06-15 12:30:45.1234567');
+INSERT INTO [datetime2_table] ([id], [datetime2_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '2020-06-15 12:30:45.1234567'), (6, '0001-01-01 00:00:00'), (7, '1582-10-04 12:30:45.1234567');
 
 CREATE TABLE [datetime2_to_string_table] (
     [id] INT PRIMARY KEY,
     [datetime2_to_string_col] DATETIME2(7) DEFAULT NULL
 );
-INSERT INTO [datetime2_to_string_table] ([id], [datetime2_to_string_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '2020-06-15 12:30:45.1234567');
+INSERT INTO [datetime2_to_string_table] ([id], [datetime2_to_string_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '2023-05-15 12:30:00'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '2020-06-15 12:30:45.1234567'), (6, '0001-01-01 00:00:00'), (7, '1582-10-04 12:30:45.1234567');
 
 CREATE TABLE [datetime2_pk_table] (
     [id] DATETIME2 PRIMARY KEY,
@@ -308,13 +308,13 @@ CREATE TABLE [datetime_table] (
     [id] INT PRIMARY KEY,
     [datetime_col] DATETIME DEFAULT NULL
 );
-INSERT INTO [datetime_table] ([id], [datetime_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '1998-01-23 12:45:56'), (3, '9999-12-31 23:59:59'), (4, NULL);
+INSERT INTO [datetime_table] ([id], [datetime_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '1998-01-23 12:45:56'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '1753-01-01 00:00:00'), (6, '1969-12-31 23:59:59.997');
 
 CREATE TABLE [datetime_to_string_table] (
     [id] INT PRIMARY KEY,
     [datetime_to_string_col] DATETIME DEFAULT NULL
 );
-INSERT INTO [datetime_to_string_table] ([id], [datetime_to_string_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '1998-01-23 12:45:56'), (3, '9999-12-31 23:59:59'), (4, NULL);
+INSERT INTO [datetime_to_string_table] ([id], [datetime_to_string_col]) VALUES (1, '1970-01-01 00:00:00'), (2, '1998-01-23 12:45:56'), (3, '9999-12-31 23:59:59'), (4, NULL), (5, '1753-01-01 00:00:00'), (6, '1969-12-31 23:59:59.997');
 
 CREATE TABLE [datetime_pk_table] (
     [id] DATETIME PRIMARY KEY,

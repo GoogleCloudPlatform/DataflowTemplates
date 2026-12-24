@@ -35,6 +35,8 @@ import java.nio.ByteBuffer;
 import java.sql.Blob;
 import java.sql.ResultSet;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Calendar;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
@@ -77,32 +79,32 @@ public class MysqlJdbcValueMappings implements JdbcValueMappingsProvider {
   private static final ResultSetValueMapper<Blob> blobToHexString =
       (value, schema) -> new String(Hex.encodeHex(value.getBytes(1, (int) value.length())));
 
-  /* Extract UTC Values for date and time related types */
+  /* Extract proleptic Gregorian values for DATE and DATETIME, and UTC epoch values for TIMESTAMP */
   private static final Calendar utcCalendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-  private static final ResultSetValueExtractor<java.sql.Date> utcDateExtractor =
-      (rs, fieldName) -> rs.getDate(fieldName, utcCalendar);
+  private static final ResultSetValueExtractor<LocalDate> localDateExtractor =
+      (rs, fieldName) -> rs.getObject(fieldName, LocalDate.class);
+  private static final ResultSetValueExtractor<LocalDateTime> localDateTimeExtractor =
+      (rs, fieldName) -> rs.getObject(fieldName, LocalDateTime.class);
   private static final ResultSetValueExtractor<java.sql.Timestamp> utcTimeStampExtractor =
       (rs, fieldName) -> rs.getTimestamp(fieldName, utcCalendar);
 
   /* Map Date and Time related types to Avro */
   /**
-   * Map {@link java.sql.Date} to <a href=https://avro.apache.org/docs/1.8.0/spec.html#Date>Date
-   * LogicalType</a>.
+   * Map {@link LocalDate} to <a
+   * href="https://avro.apache.org/docs/1.8.0/spec.html#Timestamp+%28microsecond+precision%29">
+   * timestamp-micros LogicalType</a> (epoch microseconds at UTC midnight).
    */
-  private static final ResultSetValueMapper<java.sql.Date> sqlDateToAvroTimestampMicros =
-      (value, schema) -> TimeUnit.DAYS.toMicros(value.toLocalDate().toEpochDay());
+  private static final ResultSetValueMapper<LocalDate> localDateToAvroTimestampMicros =
+      (value, schema) -> TimeUnit.DAYS.toMicros(value.toEpochDay());
 
-  /** Map {@link java.sql.Timestamp} to {@link DateTime#SCHEMA} generic record. */
-  private static final ResultSetValueMapper<java.sql.Timestamp> sqlTimestampToAvroDateTime =
+  /** Map {@link LocalDateTime} to {@link DateTime#SCHEMA} generic record. */
+  private static final ResultSetValueMapper<LocalDateTime> localDateTimeToAvroDateTime =
       (value, schema) ->
           new GenericRecordBuilder(DateTime.SCHEMA)
-              .set(
-                  DateTime.DATE_FIELD_NAME,
-                  (int) value.toLocalDateTime().toLocalDate().toEpochDay())
+              .set(DateTime.DATE_FIELD_NAME, (int) value.toLocalDate().toEpochDay())
               .set(
                   DateTime.TIME_FIELD_NAME,
-                  TimeUnit.NANOSECONDS.toMicros(
-                      value.toLocalDateTime().toLocalTime().toNanoOfDay()))
+                  TimeUnit.NANOSECONDS.toMicros(value.toLocalTime().toNanoOfDay()))
               .build();
 
   /**
@@ -229,8 +231,8 @@ public class MysqlJdbcValueMappings implements JdbcValueMappingsProvider {
            * binary data ref:
            * https://github.com/mysql/mysql-connector-j/blob/release/8.0/src/main/protocol-impl/java/com/mysql/cj/protocol/a/MysqlBinaryValueDecoder.java
            */
-          .put("DATE", utcDateExtractor, sqlDateToAvroTimestampMicros, 4)
-          .put("DATETIME", utcTimeStampExtractor, sqlTimestampToAvroDateTime, 11)
+          .put("DATE", localDateExtractor, localDateToAvroTimestampMicros, 4)
+          .put("DATETIME", localDateTimeExtractor, localDateTimeToAvroDateTime, 11)
           .put(
               "DECIMAL",
               ResultSet::getBigDecimal,

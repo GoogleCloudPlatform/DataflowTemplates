@@ -45,6 +45,7 @@ import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.file.Paths;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -418,6 +419,10 @@ public class GenericRecordTypeConvertorTest {
     testCases.put(-62098444800000000L, "0002-03-07T00:00:00Z");
     testCases.put(56074229063257557L, "3746-12-03T06:44:23.257557Z");
     testCases.put(-57549851159000000L, "0146-04-26T18:14:01Z");
+    testCases.put(-1_000_000L + 123_456L, "1969-12-31T23:59:59.123456Z");
+    testCases.put(
+        Instant.parse("0001-01-01T00:00:00Z").getEpochSecond() * 1_000_000L + 123_456L,
+        "0001-01-01T00:00:00.123456Z");
 
     for (Map.Entry<Long, String> entry : testCases.entrySet()) {
       String result =
@@ -453,6 +458,39 @@ public class GenericRecordTypeConvertorTest {
             AvroTestingHelper.TIMESTAMPTZ_SCHEMA);
     assertEquals("Test timestampTz conversion: ", "2020-10-13T14:30:00.056483Z", result);
 
+    // Post-2262 and pre-1677 timestampTz values must not overflow signed 64-bit nanos.
+    long maxMicros = Instant.parse("9999-12-31T23:59:59Z").getEpochSecond() * 1_000_000L + 999_999L;
+    assertEquals(
+        "9999-12-31T23:59:59.999999Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "timestamp_with_time_zone_column",
+            AvroTestingHelper.createTimestampTzRecord(maxMicros, 0),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    long minMicros = Instant.parse("0001-01-01T00:00:00Z").getEpochSecond() * 1_000_000L;
+    assertEquals(
+        "0001-01-01T00:00:00Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "timestamp_with_time_zone_column",
+            AvroTestingHelper.createTimestampTzRecord(minMicros, 0),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    long preEpochMicros = -1_000_000L + 123_456L; // 1969-12-31T23:59:59.123456Z
+    assertEquals(
+        "1969-12-31T23:59:59.123456Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "timestamp_with_time_zone_column",
+            AvroTestingHelper.createTimestampTzRecord(preEpochMicros, 0),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    long pre1582Micros = Instant.parse("1582-10-04T00:00:00Z").getEpochSecond() * 1_000_000L;
+    assertEquals(
+        "1582-10-04T00:00:00Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "timestamp_with_time_zone_column",
+            AvroTestingHelper.createTimestampTzRecord(pre1582Micros, 0),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
     // Tests for datetime type.
     result =
         GenericRecordTypeConvertor.handleRecordFieldType(
@@ -460,6 +498,29 @@ public class GenericRecordTypeConvertorTest {
             AvroTestingHelper.createDatetimeRecord(20091, 31703699206L),
             AvroTestingHelper.DATETIME_SCHEMA);
     assertEquals("Test datetime conversion: ", "2025-01-03T08:48:23.699206Z", result);
+
+    assertEquals(
+        "1969-12-31T23:59:59.123456Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "date_time_column",
+            AvroTestingHelper.createDatetimeRecord(
+                (int) LocalDate.of(1969, 12, 31).toEpochDay(), 86_399_123_456L),
+            AvroTestingHelper.DATETIME_SCHEMA));
+
+    assertEquals(
+        "0001-01-01T00:00:00Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "date_time_column",
+            AvroTestingHelper.createDatetimeRecord((int) LocalDate.of(1, 1, 1).toEpochDay(), 0L),
+            AvroTestingHelper.DATETIME_SCHEMA));
+
+    assertEquals(
+        "9999-12-31T23:59:59.999999Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "date_time_column",
+            AvroTestingHelper.createDatetimeRecord(
+                (int) LocalDate.of(9999, 12, 31).toEpochDay(), 86_399_999_999L),
+            AvroTestingHelper.DATETIME_SCHEMA));
 
     // Tests for interval type.
     result =

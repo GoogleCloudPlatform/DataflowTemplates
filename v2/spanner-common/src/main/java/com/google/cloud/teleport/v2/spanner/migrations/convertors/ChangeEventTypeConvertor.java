@@ -285,7 +285,9 @@ public class ChangeEventTypeConvertor {
       if (dateString.equalsIgnoreCase("NULL")) {
         return null;
       }
-      return Date.fromJavaUtilDate(parseLenientDate(dateString));
+      LocalDate localDate = parseLenientDate(dateString);
+      return Date.fromYearMonthDay(
+          localDate.getYear(), localDate.getMonthValue(), localDate.getDayOfMonth());
     } catch (Exception e) {
       throw new ChangeEventConvertorException("Unable to convert field " + key + " to Date", e);
     }
@@ -345,11 +347,6 @@ public class ChangeEventTypeConvertor {
     return changeEvent.hasNonNull(key);
   }
 
-  private static java.util.Date parseDate(String date) {
-    LocalDate localDate = LocalDate.parse(date, DATASTREAM_DATE_FORMATTER);
-    return java.sql.Date.valueOf(localDate);
-  }
-
   private static ZonedDateTime convertToZonedDateTime(String timestamp) {
     ZonedDateTime zonedDateTime;
     try {
@@ -374,15 +371,15 @@ public class ChangeEventTypeConvertor {
   /* Datastream maps Oracle Date as Timestamp. This function tries to parse date
    * and then tries parse as Timestamp and extract date.
    */
-  private static java.util.Date parseLenientDate(String date) {
+  private static LocalDate parseLenientDate(String date) {
     try {
-      return parseDate(date);
+      return LocalDate.parse(date, DATASTREAM_DATE_FORMATTER);
     } catch (DateTimeParseException e) {
       /* Exception due to wrong format. Try parsing as Timestamp and extract date.
        * Datastream may have chosen to map date field as timestamp.
        */
       ZonedDateTime zonedDateTime = convertToZonedDateTime(date);
-      return parseDate(zonedDateTime.format(DATASTREAM_DATE_FORMATTER));
+      return zonedDateTime.toLocalDate();
     }
   }
 

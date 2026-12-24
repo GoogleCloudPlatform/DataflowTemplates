@@ -41,6 +41,8 @@ import com.google.cloud.teleport.v2.source.postgres.PostgresSrcToSpSourceConnect
 import com.google.cloud.teleport.v2.source.postgres.reader.io.jdbc.rowmapper.provider.PostgreSQLJdbcValueMappings;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import com.google.common.collect.ImmutableList;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -52,6 +54,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -116,7 +119,8 @@ public class JdbcSourceRowMapperTest {
 
     // Assert rows match column values
     try (Statement statement = conn.createStatement()) {
-      ResultSet rs = statement.executeQuery("SELECT * FROM " + table);
+      ResultSet rs =
+          wrapWithJdbc42TemporalSupport(statement.executeQuery("SELECT * FROM " + table));
       int i = 0;
       while (rs.next()) {
         Column expectedColumn = columns.get(i);
@@ -170,7 +174,8 @@ public class JdbcSourceRowMapperTest {
 
     // Assert rows match column values
     try (Statement statement = conn.createStatement()) {
-      ResultSet rs = statement.executeQuery("SELECT * FROM " + table);
+      ResultSet rs =
+          wrapWithJdbc42TemporalSupport(statement.executeQuery("SELECT * FROM " + table));
       int i = 0;
       while (rs.next()) {
         Column expectedColumn = columns.get(i);
@@ -1028,6 +1033,39 @@ public class JdbcSourceRowMapperTest {
                 .mappedValue(null) // Unsupported
                 .build())
         .build();
+  }
+
+  /**
+   * Embedded Apache Derby does not implement JDBC 4.2 {@code ResultSet.getObject(col,
+   * LocalDate.class / LocalDateTime.class)}. Wrap Derby's {@link ResultSet} in tests so mappings
+   * using JDBC 4.2 {@code java.time} extractors (supported natively by MySQL, PostgreSQL, Oracle,
+   * and SQL Server drivers) can be exercised against Derby rows.
+   */
+  private static ResultSet wrapWithJdbc42TemporalSupport(ResultSet delegate) {
+    return (ResultSet)
+        Proxy.newProxyInstance(
+            ResultSet.class.getClassLoader(),
+            new Class<?>[] {ResultSet.class},
+            (proxy, method, args) -> {
+              if ("getObject".equals(method.getName())
+                  && args != null
+                  && args.length == 2
+                  && args[0] instanceof String colName) {
+                if (LocalDate.class.equals(args[1])) {
+                  Date d = delegate.getDate(colName);
+                  return d == null ? null : d.toLocalDate();
+                }
+                if (LocalDateTime.class.equals(args[1])) {
+                  Timestamp ts = delegate.getTimestamp(colName);
+                  return ts == null ? null : ts.toLocalDateTime();
+                }
+              }
+              try {
+                return method.invoke(delegate, args);
+              } catch (InvocationTargetException e) {
+                throw e.getCause();
+              }
+            });
   }
 
   private void createTableFrom(String table, ImmutableList<Column> columns) throws SQLException {

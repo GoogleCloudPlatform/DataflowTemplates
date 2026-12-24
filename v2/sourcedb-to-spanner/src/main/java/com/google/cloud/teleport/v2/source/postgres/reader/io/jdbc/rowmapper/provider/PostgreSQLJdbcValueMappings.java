@@ -29,6 +29,8 @@ import java.nio.ByteBuffer;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
@@ -36,8 +38,6 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
-import java.util.Calendar;
-import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 import org.apache.avro.generic.GenericRecordBuilder;
 import org.postgresql.util.PGInterval;
@@ -48,9 +48,6 @@ import org.slf4j.LoggerFactory;
 public class PostgreSQLJdbcValueMappings implements JdbcValueMappingsProvider {
 
   private static final Logger LOG = LoggerFactory.getLogger(PostgreSQLJdbcValueMappings.class);
-
-  private static final Calendar UTC_CALENDAR =
-      Calendar.getInstance(TimeZone.getTimeZone(ZoneOffset.UTC));
 
   private static final DateTimeFormatter TIMESTAMPTZ_FORMAT =
       new DateTimeFormatterBuilder()
@@ -79,11 +76,11 @@ public class PostgreSQLJdbcValueMappings implements JdbcValueMappingsProvider {
         return ByteBuffer.wrap(bytes);
       };
 
-  private static final ResultSetValueExtractor<java.sql.Date> dateExtractor =
-      (rs, fieldName) -> rs.getDate(fieldName, UTC_CALENDAR);
+  private static final ResultSetValueExtractor<LocalDate> dateExtractor =
+      (rs, fieldName) -> rs.getObject(fieldName, LocalDate.class);
 
-  private static final ResultSetValueExtractor<java.sql.Timestamp> timestampExtractor =
-      (rs, fieldName) -> rs.getTimestamp(fieldName, UTC_CALENDAR);
+  private static final ResultSetValueExtractor<LocalDateTime> timestampExtractor =
+      (rs, fieldName) -> rs.getObject(fieldName, LocalDateTime.class);
 
   private static final ResultSetValueExtractor<OffsetDateTime> timestamptzExtractor =
       (rs, fieldName) -> {
@@ -98,11 +95,11 @@ public class PostgreSQLJdbcValueMappings implements JdbcValueMappingsProvider {
   private static final ResultSetValueMapper<Number> numericToAvro =
       (value, schema) -> value.toString();
 
-  private static final ResultSetValueMapper<java.sql.Date> dateToAvro =
-      (value, schema) -> (int) value.toLocalDate().toEpochDay();
+  private static final ResultSetValueMapper<LocalDate> dateToAvro =
+      (value, schema) -> (int) value.toEpochDay();
 
-  private static final ResultSetValueMapper<java.sql.Timestamp> timestampToAvro =
-      (value, schema) -> toMicros(value.toInstant());
+  private static final ResultSetValueMapper<LocalDateTime> timestampToAvro =
+      (value, schema) -> toMicros(value.toInstant(ZoneOffset.UTC));
 
   private static final ResultSetValueMapper<OffsetDateTime> timestamptzToAvro =
       (value, schema) ->

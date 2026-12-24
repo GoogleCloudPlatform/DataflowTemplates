@@ -464,7 +464,9 @@ public class AvroToValueMapper {
       if (recordValue == null) {
         return null;
       }
-      return Date.fromJavaUtilDate(parseLenientDate(recordValue.toString()));
+      LocalDate localDate = parseLenientDate(recordValue.toString());
+      return Date.fromYearMonthDay(
+          localDate.getYear(), localDate.getMonthValue(), localDate.getDayOfMonth());
     } catch (Exception e) {
       throw new AvroTypeConvertorException(
           "Unable to convert "
@@ -514,20 +516,15 @@ public class AvroToValueMapper {
     }
   }
 
-  private static java.util.Date parseLenientDate(String date) {
+  private static LocalDate parseLenientDate(String date) {
     try {
-      return parseDate(date);
+      return LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE);
     } catch (DateTimeParseException e) {
       /* Exception due to wrong format. Try parsing as Timestamp and extract date.
        */
       ZonedDateTime zonedDateTime = convertToZonedDateTime(date);
-      return parseDate(zonedDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE));
+      return zonedDateTime.toLocalDate();
     }
-  }
-
-  private static java.util.Date parseDate(String date) {
-    LocalDate localDate = LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE);
-    return java.sql.Date.valueOf(localDate);
   }
 
   private static ZonedDateTime convertToZonedDateTime(String timestamp) {
