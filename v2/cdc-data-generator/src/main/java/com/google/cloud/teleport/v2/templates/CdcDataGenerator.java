@@ -137,7 +137,6 @@ public class CdcDataGenerator {
             .apply(
                 "TriggerTick", PeriodicImpulse.create().withInterval(Duration.standardSeconds(1)))
             .apply("GenerateTicks", new GenerateTicks(schemaView))
-            .apply("RedistributeTicks", Redistribute.arbitrarily())
             .apply("SelectTable", new SelectTable(schemaView));
 
     // Generate Primary Keys

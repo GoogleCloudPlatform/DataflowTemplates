@@ -19,51 +19,25 @@ import com.google.cloud.teleport.v2.templates.model.DataGeneratorSchema;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorTable;
 import com.google.common.annotations.VisibleForTesting;
 import org.apache.beam.sdk.transforms.DoFn;
-import org.apache.beam.sdk.values.PCollectionView;
-import org.joda.time.Instant;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.beam.sdk.values.KV;
 
 /**
- * Rescales the input tick stream to match the total target QPS of all root tables in the schema.
+ * Expands a partitioned sub-tick descriptor {@code KV<partitionId, KV<millis, count>>} into {@code
+ * count} copies of the tick timestamp (in milliseconds).
  *
- * <p>Since the input tick rate is 1 tick per second (driven by PeriodicImpulse), this DoFn simply
- * outputs {@code totalQps} copies of the timestamp (in milliseconds) for each incoming tick.
+ * <p>Because each incoming 1-second pulse is partitioned and redistributed across workers before
+ * reaching this DoFn, each invocation emits only a bounded slice of the total target QPS.
  */
-public class ScaleTicksFn extends DoFn<Instant, Long> {
-
-  private static final Logger LOG = LoggerFactory.getLogger(ScaleTicksFn.class);
-  private final PCollectionView<DataGeneratorSchema> schemaView;
-  private transient DataGeneratorSchema cachedSchema;
-  private transient int cachedTotalQps;
-
-  public ScaleTicksFn(PCollectionView<DataGeneratorSchema> schemaView) {
-    this.schemaView = schemaView;
-  }
+public class ScaleTicksFn extends DoFn<KV<Integer, KV<Long, Integer>>, Long> {
 
   @ProcessElement
-  public void processElement(ProcessContext c) {
-    DataGeneratorSchema schema = c.sideInput(schemaView);
-
-    // Schemas arrive as a cached side-input object that's reused across
-    // bundles, so this avoids re-summing the QPS on every element.
-    if (cachedSchema != schema) {
-      cachedTotalQps = totalRootQps(schema);
-      cachedSchema = schema;
-      LOG.info("Total QPS resolved to: {}", cachedTotalQps);
-    }
-
-    if (cachedTotalQps <= 0) {
-      throw new IllegalStateException(
-          "Total QPS must be greater than zero. Found: "
-              + cachedTotalQps
-              + " . Please verify your config.");
-    }
-
-    // Since base tick rate is effectively 1 per second, we just output totalQps times
-    Long millis = c.element().getMillis();
-    for (int i = 0; i < cachedTotalQps; i++) {
-      c.output(millis);
+  public void processElement(
+      @Element KV<Integer, KV<Long, Integer>> subTick, OutputReceiver<Long> out) {
+    KV<Long, Integer> payload = subTick.getValue();
+    Long millis = payload.getKey();
+    int count = payload.getValue();
+    for (int i = 0; i < count; i++) {
+      out.output(millis);
     }
   }
 
