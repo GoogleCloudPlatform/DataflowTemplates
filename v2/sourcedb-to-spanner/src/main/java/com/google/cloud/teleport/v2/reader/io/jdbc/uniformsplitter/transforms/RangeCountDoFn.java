@@ -22,6 +22,7 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.RangePr
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.io.Serializable;
@@ -70,6 +71,11 @@ final class RangeCountDoFn extends DoFn<Range, Range> implements Serializable {
     this.dbAdapter = dbAdapter;
     ImmutableMap.Builder<TableIdentifier, String> countQueriesBuilder = ImmutableMap.builder();
     for (TableSplitSpecification tableSplitSpecification : tableSplitSpecifications) {
+      Preconditions.checkState(
+          tableSplitSpecification.isPrimaryKeyPartitioning(),
+          "Range count queries are only supported for PRIMARY_KEY tables, got %s for table %s",
+          tableSplitSpecification.partitionStrategy(),
+          tableSplitSpecification.tableIdentifier());
       countQueriesBuilder.put(
           tableSplitSpecification.tableIdentifier(),
           dbAdapter.getCountQuery(

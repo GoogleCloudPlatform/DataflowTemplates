@@ -31,6 +31,13 @@ import com.google.auto.value.AutoValue;
 import com.google.cloud.teleport.v2.reader.io.exception.RetriableSchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationOrderRow;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationReference;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
@@ -825,13 +832,61 @@ public class MysqlDialectAdapterTest {
     }
   }
 
+  private static PhysicalPartitionTarget samplePhysicalPartitionTarget() {
+    return PhysicalPartitionTarget.builder()
+        .setMinPartitionBytes(1024L * 1024L)
+        .setTargetPartitionBytes(32L * 1024L * 1024L)
+        .setMaxPartitionBytes(256L * 1024L * 1024L)
+        .build();
+  }
+
+  private static PartitionColumn partitionCol(String colName) {
+    return PartitionColumn.builder()
+        .setColumnName(colName)
+        .setColumnClass(Long.class)
+        .setColumnTypeName("BIGINT")
+        .build();
+  }
+
+  private static TableSplitSpecification primaryKeySpec(
+      String tableName, ImmutableList<String> columnNames) {
+    ImmutableList<PartitionColumn> columns =
+        columnNames.stream()
+            .map(MysqlDialectAdapterTest::partitionCol)
+            .collect(ImmutableList.toImmutableList());
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(
+            TableIdentifier.builder().setDataSourceId("ds").setTableName(tableName).build())
+        .setPartitionColumns(columns)
+        .setApproxRowCount(100L)
+        .build();
+  }
+
+  private static TableSplitSpecification physicalPartitionSpec(String tableName) {
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(
+            TableIdentifier.builder().setDataSourceId("ds").setTableName(tableName).build())
+        .setApproxRowCount(100L)
+        .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+        .setPartitionMetadata(
+            PhysicalPartitionMetadata.create(
+                PhysicalPartitionTable.builder().setOwner("db").setTableName(tableName).build(),
+                samplePhysicalPartitionTarget()))
+        .build();
+  }
+
   @Test
   public void testGetReadQuery() {
     String testTable = "testTable";
-    ImmutableList<String> cols = ImmutableList.of("col_1", "col_2");
-    assertThat(new MysqlDialectAdapter(MySqlVersion.DEFAULT).getReadQuery(testTable, cols))
+    TableSplitSpecification spec = primaryKeySpec(testTable, ImmutableList.of("col_1", "col_2"));
+    MysqlDialectAdapter adapter = new MysqlDialectAdapter(MySqlVersion.DEFAULT);
+    assertThat(adapter.getReadQuery(spec, null))
         .isEqualTo(
             "select * from testTable WHERE ((? = FALSE) OR (col_1 >= ? AND (col_1 < ? OR (? = TRUE AND col_1 = ?)))) AND ((? = FALSE) OR (col_2 >= ? AND (col_2 < ? OR (? = TRUE AND col_2 = ?))))");
+
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> adapter.getReadQuery(physicalPartitionSpec(testTable), null));
   }
 
   @Test

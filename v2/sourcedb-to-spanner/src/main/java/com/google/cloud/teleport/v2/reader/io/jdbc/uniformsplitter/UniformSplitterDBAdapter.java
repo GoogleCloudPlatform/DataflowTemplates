@@ -16,10 +16,16 @@
 package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryExtractorFactory;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryQuery;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationOrderRow;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import java.io.Serializable;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -32,16 +38,27 @@ import javax.annotation.Nullable;
 public interface UniformSplitterDBAdapter extends Serializable {
 
   /**
-   * Get query for the prepared statement to read columns within a range.
+   * Returns the parameterized {@link PreparedStatement} SQL query to read a single {@link Range}
+   * according to the table's {@link TableSplitSpecification#partitionStrategy()}. Range bounds are
+   * bound via {@link #setRangeQueryParameters}, not interpolated into the returned SQL.
    *
-   * @param tableName name of the table to read
-   * @param partitionColumns partition columns.
-   * @return Query Statement.
+   * <p>Implementations must support {@link PartitionStrategy#PRIMARY_KEY} and throw {@link
+   * UnsupportedOperationException} for strategies they do not support.
+   *
+   * @param tableSplitSpecification specification for the range's table.
+   * @param range range to read, or {@code null} only for strategies whose SQL does not depend on
+   *     individual range bounds (such as {@link PartitionStrategy#PRIMARY_KEY}, allowing callers to
+   *     precompute the SQL once per table). Strategies whose SQL depends on individual range bounds
+   *     (such as {@link PartitionStrategy#PHYSICAL_PARTITION}, where open-ended first/last or
+   *     full-table partitions omit one or both bound predicates) must throw {@link
+   *     IllegalArgumentException} if {@code range} is {@code null}.
+   * @return parameterized SQL read query for {@code range}.
    */
-  String getReadQuery(String tableName, ImmutableList<String> partitionColumns);
+  String getReadQuery(TableSplitSpecification tableSplitSpecification, @Nullable Range range);
 
   /**
-   * Get query for the prepared statement to count a given range.
+   * Get query for the prepared statement to count a given {@link PartitionStrategy#PRIMARY_KEY}
+   * range. Count queries are only used by primary-key partitioning.
    *
    * @param tableName name of the table to read.
    * @param partitionColumns partition columns.
@@ -57,8 +74,40 @@ public interface UniformSplitterDBAdapter extends Serializable {
    *
    * @param tableName name of the table to read.
    * @param partitionColumns partition columns.
+   * @param colName name of the column to compute boundaries for.
+   * @return Query Statement.
    */
   String getBoundaryQuery(String tableName, ImmutableList<String> partitionColumns, String colName);
+
+  /**
+   * Returns the query used to compute ordered physical partition boundaries for a table using
+   * {@link PartitionStrategy#PHYSICAL_PARTITION}.
+   *
+   * <p>The default implementation rejects non-{@link PartitionStrategy#PHYSICAL_PARTITION}
+   * specifications with {@link IllegalArgumentException} and throws {@link
+   * UnsupportedOperationException} for dialects that do not support physical partitioning.
+   *
+   * @param tableSplitSpecification specification for the table, which must use {@link
+   *     PartitionStrategy#PHYSICAL_PARTITION}.
+   * @return boundary query describing the layout SQL, optional static bind values, and optional
+   *     non-empty probe SQL.
+   */
+  default BoundaryQuery getPhysicalPartitionBoundaryQuery(
+      TableSplitSpecification tableSplitSpecification) {
+    Preconditions.checkArgument(
+        tableSplitSpecification.partitionStrategy() == PartitionStrategy.PHYSICAL_PARTITION,
+        "Physical partition boundary query requires strategy %s, got %s for table %s",
+        PartitionStrategy.PHYSICAL_PARTITION,
+        tableSplitSpecification.partitionStrategy(),
+        tableSplitSpecification.tableIdentifier());
+    throw new UnsupportedOperationException(
+        "Partition strategy "
+            + tableSplitSpecification.partitionStrategy()
+            + " is not supported by "
+            + getClass().getSimpleName()
+            + " for table "
+            + tableSplitSpecification.tableIdentifier());
+  }
 
   /**
    * Check if a given {@link SQLException} is a timeout. The implementation needs to check for
@@ -104,6 +153,30 @@ public interface UniformSplitterDBAdapter extends Serializable {
       list.add(CollationOrderRow.fromRS(rs));
     }
     return list;
+  }
+
+  /**
+   * Binds {@link PreparedStatement} parameters for a range query according to the table's {@link
+   * TableSplitSpecification#partitionStrategy()}. Used for both read queries and (for {@link
+   * PartitionStrategy#PRIMARY_KEY} only) count queries.
+   *
+   * <p>The default implementation delegates to {@link
+   * UniformSplitterAdapterUtils#setPrimaryKeyRangeParameters}, which handles {@link
+   * PartitionStrategy#PRIMARY_KEY} and throws {@link UnsupportedOperationException} for other
+   * strategies. Dialects that support additional strategies must override this method.
+   *
+   * @param tableSplitSpecification specification for the range's table.
+   * @param range range whose parameters are bound.
+   * @param preparedStatement prepared statement to bind parameters on.
+   * @throws SQLException if binding fails.
+   */
+  default void setRangeQueryParameters(
+      TableSplitSpecification tableSplitSpecification,
+      Range range,
+      PreparedStatement preparedStatement)
+      throws SQLException {
+    UniformSplitterAdapterUtils.setPrimaryKeyRangeParameters(
+        this, tableSplitSpecification, range, preparedStatement);
   }
 
   default LocalTime extractBoundaryLocalTime(ResultSet rs, int index) throws SQLException {

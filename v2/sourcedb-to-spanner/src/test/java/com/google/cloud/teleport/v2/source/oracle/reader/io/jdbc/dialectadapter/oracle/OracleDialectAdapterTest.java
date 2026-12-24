@@ -16,12 +16,20 @@
 package com.google.cloud.teleport.v2.source.oracle.reader.io.jdbc.dialectadapter.oracle;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
@@ -55,8 +63,8 @@ public class OracleDialectAdapterTest {
     sourceSchemaReference =
         JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("TESTUSER").build();
     adapter = new OracleDialectAdapter();
-    when(mockDataSource.getConnection()).thenReturn(mockConnection);
-    when(mockConnection.getMetaData()).thenReturn(mockMetaData);
+    lenient().when(mockDataSource.getConnection()).thenReturn(mockConnection);
+    lenient().when(mockConnection.getMetaData()).thenReturn(mockMetaData);
   }
 
   private void stubSinglePkColumn(
@@ -374,5 +382,51 @@ public class OracleDialectAdapterTest {
         JdbcSchemaReference.builder().setDbName("ORCLPDB1").setNamespace("").build();
     assertThat(adapter.discoverTables(mockDataSource, emptyNsRef)).containsExactly("CUSTOMERS");
     verify(mockMetaData).getTables(null, "APP_SCHEMA", null, new String[] {"TABLE"});
+  }
+
+  private static TableSplitSpecification physicalPartitionSpec(TableIdentifier tableId) {
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(tableId)
+        .setApproxRowCount(100L)
+        .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+        .setPartitionMetadata(
+            PhysicalPartitionMetadata.create(
+                PhysicalPartitionTable.builder()
+                    .setOwner("TESTUSER")
+                    .setTableName(tableId.tableName())
+                    .build(),
+                PhysicalPartitionTarget.builder()
+                    .setMinPartitionBytes(1024L * 1024L)
+                    .setTargetPartitionBytes(32L * 1024L * 1024L)
+                    .setMaxPartitionBytes(256L * 1024L * 1024L)
+                    .build()))
+        .build();
+  }
+
+  @Test
+  public void testGetReadQuery() {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("ds").setTableName("CUSTOMERS").build();
+    TableSplitSpecification spec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(
+                ImmutableList.of(
+                    PartitionColumn.builder()
+                        .setColumnName("ID")
+                        .setColumnClass(Long.class)
+                        .setColumnTypeName("NUMBER")
+                        .build()))
+            .setApproxRowCount(100L)
+            .build();
+    assertThat(adapter.getReadQuery(spec, null))
+        .isEqualTo(
+            "SELECT * FROM \"CUSTOMERS\" WHERE ((TO_CHAR(?) IN ('0', 'false', 'FALSE')) OR"
+                + " (\"ID\" >= ? AND (\"ID\" < ? OR (TO_CHAR(?) IN ('1', 'true', 'TRUE') AND"
+                + " \"ID\" = ?))))");
+
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> adapter.getReadQuery(physicalPartitionSpec(tableId), null));
   }
 }

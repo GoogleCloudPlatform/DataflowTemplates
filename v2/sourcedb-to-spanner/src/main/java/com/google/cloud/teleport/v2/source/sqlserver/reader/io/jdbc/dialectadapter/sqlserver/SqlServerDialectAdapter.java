@@ -23,7 +23,10 @@ import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterAdapterUtils;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationReference;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
@@ -391,8 +394,13 @@ public class SqlServerDialectAdapter implements DialectAdapter {
   }
 
   @Override
-  public String getReadQuery(String tableName, ImmutableList<String> partitionColumns) {
-    return addWhereClause("SELECT * FROM " + tableName, partitionColumns);
+  public String getReadQuery(
+      TableSplitSpecification tableSplitSpecification, @Nullable Range range) {
+    ImmutableList<String> partitionColumns =
+        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(
+            this, tableSplitSpecification, range);
+    return addWhereClause(
+        "SELECT * FROM " + tableSplitSpecification.tableIdentifier().tableName(), partitionColumns);
   }
 
   @Override
