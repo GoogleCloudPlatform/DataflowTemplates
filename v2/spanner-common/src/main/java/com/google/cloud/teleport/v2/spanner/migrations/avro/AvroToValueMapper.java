@@ -21,6 +21,7 @@ import com.google.cloud.ByteArray;
 import com.google.cloud.Date;
 import com.google.cloud.spanner.Dialect;
 import com.google.cloud.spanner.Value;
+import com.google.cloud.teleport.v2.spanner.migrations.convertors.ChangeEventTypeConvertor;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.AvroTypeConvertorException;
 import com.google.cloud.teleport.v2.spanner.type.Type;
 import java.lang.reflect.Array;
@@ -34,7 +35,6 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +42,6 @@ import java.util.regex.Pattern;
 import org.apache.avro.Schema;
 import org.apache.avro.SchemaBuilder;
 import org.apache.commons.codec.binary.Hex;
-import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 
 /**
@@ -263,16 +262,22 @@ public class AvroToValueMapper {
     if (recordValue == null) {
       return null;
     }
-    String val = recordValue.toString();
-    // If the value can be converted to a "0" or a "1", rely on this to map to boolean. This could
-    // be used for strings and long data types.
-    // For ex: BIT(1) -> Unified type long -> Spanner Boolean uses this path.
-    if (Arrays.asList("0", "1").contains(val)) {
-      return val.equals("1");
+    if (recordValue instanceof Boolean) {
+      return (Boolean) recordValue;
     }
-    // Rely on booleanUtils to map the string to a bool if it was not a "0" or "1". This handles
-    // cases like True, true, t, f etc.
-    return BooleanUtils.toBoolean(val);
+    // Strings and numbers map to a boolean only if they are 0/1 or a boolean word like true, t,
+    // yes, y, on (case-insensitive). For ex: BIT(1) -> Unified type long -> Spanner Boolean uses
+    // this path. Anything else is an error, so that the row is not silently written as false.
+    Boolean value = ChangeEventTypeConvertor.stringToBoolean(recordValue.toString());
+    if (value == null) {
+      throw new AvroTypeConvertorException(
+          "Unable to convert "
+              + fieldSchema.getType()
+              + " to Boolean, with value: "
+              + recordValue
+              + ", Exception: not a valid boolean");
+    }
+    return value;
   }
 
   static Long avroFieldToLong(Object recordValue, Schema fieldSchema) {
