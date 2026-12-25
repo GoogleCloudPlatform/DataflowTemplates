@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.templates.source;
 
 import com.google.api.services.datastream.v1.model.SourceConfig;
 import com.google.cloud.teleport.v2.templates.source.mysql.MySqlDsToSpSourceConnector;
+import com.google.cloud.teleport.v2.templates.source.neptune.NeptuneDsToSpSourceConnector;
 import com.google.cloud.teleport.v2.templates.source.oracle.OracleDsToSpSourceConnector;
 import com.google.cloud.teleport.v2.templates.source.postgresql.PostgresqlDsToSpSourceConnector;
 import com.google.cloud.teleport.v2.templates.source.sqlserver.SqlServerDsToSpSourceConnector;
@@ -40,6 +41,7 @@ public class DatastreamToSpannerSourceConnectorRegistry {
     register(new PostgresqlDsToSpSourceConnector());
     register(new OracleDsToSpSourceConnector());
     register(new SqlServerDsToSpSourceConnector());
+    register(new NeptuneDsToSpSourceConnector());
   }
 
   private static void register(IDsToSpSourceConnector connector) {
