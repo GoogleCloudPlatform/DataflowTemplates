@@ -244,6 +244,20 @@ public abstract class WriteToElasticsearch extends PTransform<PCollection<String
     return jsonStrings.apply("WriteDocuments", elasticsearchWriter);
   }
 
+  private static void validateAuthentication(ElasticsearchWriteOptions options) {
+    if (StringUtils.isNotBlank(options.getElasticsearchUsername())
+        && StringUtils.isNotBlank(options.getElasticsearchPassword())) {
+      return;
+    }
+    if ("SECRET_MANAGER".equals(options.getApiKeySource())) {
+      checkArgument(
+          StringUtils.isNotBlank(options.getApiKeySecretId()),
+          "apiKeySecretId is required when apiKeySource is SECRET_MANAGER.");
+    } else {
+      checkArgument(options.getApiKey() != null, "ApiKey is required.");
+    }
+  }
+
   /** Builder for {@link WriteToElasticsearch}. */
   @AutoValue.Builder
   public abstract static class Builder {
@@ -261,7 +275,7 @@ public abstract class WriteToElasticsearch extends PTransform<PCollection<String
 
       checkArgument(options().getConnectionUrl() != null, "ConnectionUrl is required.");
 
-      checkArgument(options().getApiKey() != null, "ApiKey is required.");
+      validateAuthentication(options());
 
       checkArgument(options().getIndex() != null, "Elasticsearch index should not be null.");
 
