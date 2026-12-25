@@ -122,6 +122,33 @@ public class InformationSchemaScannerTest {
   }
 
   @Test
+  public void testListIndexesSQLWithSearchUnnest() {
+    assertThat(
+        googleSQLInfoScanner.listIndexesSQL(true).getSql(),
+        equalToCompressingWhiteSpace(
+            "SELECT t.table_schema, t.table_name, t.index_name, t.parent_table_name, t.is_unique,"
+                + " t.is_null_filtered, t.filter, t.index_type, t.search_partition_by, t.search_order_by,"
+                + " t.search_unnest"
+                + " FROM information_schema.indexes AS t"
+                + " WHERE t.table_schema NOT IN"
+                + " ('INFORMATION_SCHEMA', 'SPANNER_SYS') AND"
+                + " (t.index_type='INDEX' OR t.index_type='SEARCH' OR t.index_type='VECTOR') AND t.spanner_is_managed = FALSE"
+                + " ORDER BY t.table_name, t.index_name"));
+
+    assertThat(
+        postgresSQLInfoScanner.listIndexesSQL(true).getSql(),
+        equalToCompressingWhiteSpace(
+            "SELECT t.table_schema, t.table_name, t.index_name, t.parent_table_name, t.is_unique,"
+                + " t.is_null_filtered, t.filter, t.index_type, t.search_partition_by, t.search_order_by,"
+                + " t.search_unnest"
+                + " FROM information_schema.indexes AS t "
+                + " WHERE t.table_schema NOT IN "
+                + " ('information_schema', 'spanner_sys', 'pg_catalog')"
+                + " AND (t.index_type='INDEX' OR t.index_type='SEARCH' OR t.index_type='ScaNN') AND t.spanner_is_managed = 'NO' "
+                + " ORDER BY t.table_name, t.index_name"));
+  }
+
+  @Test
   public void testListIndexOptions() {
     ReadContext mockContext = mock(ReadContext.class);
     ResultSet mockResultSet = mock(ResultSet.class);

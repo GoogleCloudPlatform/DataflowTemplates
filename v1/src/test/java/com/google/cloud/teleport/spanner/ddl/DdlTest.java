@@ -822,6 +822,97 @@ public class DdlTest {
   }
 
   @Test
+  public void testArrayPartitionedSearchIndex() {
+    Index.Builder builder =
+        Index.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .name("AlbumsByTracks")
+            .type("SEARCH")
+            .table("Albums")
+            .unnest(ImmutableList.of("Tracks Track", "Genres Genre"))
+            .partitionBy(ImmutableList.of("Track", "Genre"))
+            .orderBy(ImmutableList.of("ReleaseTimestamp"));
+    builder
+        .columns()
+        .create()
+        .name("AlbumTitle_Tokens")
+        .none()
+        .endIndexColumn()
+        .create()
+        .name("AlbumTitle")
+        .storing()
+        .endIndexColumn()
+        .end();
+    Index index = builder.build();
+    assertThat(
+        index.prettyPrint(),
+        equalToCompressingWhiteSpace(
+            "CREATE SEARCH INDEX `AlbumsByTracks` ON `Albums`(`AlbumTitle_Tokens` )"
+                + " UNNEST(`Tracks`) AS `Track`, UNNEST(`Genres`) AS `Genre`"
+                + " STORING (`AlbumTitle`) PARTITION BY `Track`,`Genre` ORDER BY"
+                + " `ReleaseTimestamp`"));
+  }
+
+  @Test
+  public void testpgArrayPartitionedSearchIndex() {
+    Index.Builder builder =
+        Index.builder(Dialect.POSTGRESQL)
+            .name("albumsbytracks")
+            .type("SEARCH")
+            .table("albums")
+            .unnest(ImmutableList.of("tracks track"))
+            .partitionBy(ImmutableList.of("track"));
+    builder
+        .columns()
+        .create()
+        .name("albumtitle_tokens")
+        .none()
+        .endIndexColumn()
+        .create()
+        .name("albumtitle")
+        .storing()
+        .endIndexColumn()
+        .end();
+    Index index = builder.build();
+    assertThat(
+        index.prettyPrint(),
+        equalToCompressingWhiteSpace(
+            "CREATE SEARCH INDEX \"albumsbytracks\" ON \"albums\"(\"albumtitle_tokens\" )"
+                + " UNNEST(\"tracks\") AS \"track\" INCLUDE (\"albumtitle\")"
+                + " PARTITION BY \"track\""));
+  }
+
+  @Test
+  public void testSearchIndexUnnestDottedPath() {
+    // Each part of a dotted UNNEST path is quoted separately.
+    Index.Builder builder =
+        Index.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .name("SingersByCity")
+            .type("SEARCH")
+            .table("Singers")
+            .unnest(ImmutableList.of("SingerInfo.residence City"))
+            .partitionBy(ImmutableList.of("City"));
+    builder.columns().create().name("FirstName_Tokens").none().endIndexColumn().end();
+    assertThat(
+        builder.build().prettyPrint(),
+        equalToCompressingWhiteSpace(
+            "CREATE SEARCH INDEX `SingersByCity` ON `Singers`(`FirstName_Tokens` )"
+                + " UNNEST(`SingerInfo`.`residence`) AS `City` PARTITION BY `City`"));
+  }
+
+  @Test
+  public void testSearchIndexInvalidUnnest() {
+    Index.Builder builder =
+        Index.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .name("AlbumsByTracks")
+            .type("SEARCH")
+            .table("Albums")
+            .unnest(ImmutableList.of("Tracks"));
+    builder.columns().create().name("AlbumTitle_Tokens").none().endIndexColumn().end();
+    Index index = builder.build();
+    assertThrows(IllegalArgumentException.class, index::prettyPrint);
+  }
+
+  @Test
   public void testVectorIndex() {
     Index.Builder builder =
         Index.builder(Dialect.GOOGLE_STANDARD_SQL)
