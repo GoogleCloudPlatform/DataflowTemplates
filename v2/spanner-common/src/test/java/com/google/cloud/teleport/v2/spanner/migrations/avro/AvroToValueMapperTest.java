@@ -944,4 +944,88 @@ public class AvroToValueMapperTest {
     ByteBuffer buf = ByteBuffer.wrap(new byte[] {0x01, 0x0A, (byte) 0xFF});
     assertEquals("010aff", AvroToValueMapper.avroFieldToString(buf, schema));
   }
+
+  @Test
+  public void testAvroFieldToDate_Pre1582Boundary() {
+    Schema schema = SchemaBuilder.builder().stringType();
+    assertThat(AvroToValueMapper.avroFieldToDate("0001-01-01", schema))
+        .isEqualTo(Date.fromYearMonthDay(1, 1, 1));
+    assertThat(AvroToValueMapper.avroFieldToDate("1582-10-04", schema))
+        .isEqualTo(Date.fromYearMonthDay(1582, 10, 4));
+    assertThat(AvroToValueMapper.avroFieldToDate("9999-12-31", schema))
+        .isEqualTo(Date.fromYearMonthDay(9999, 12, 31));
+  }
+
+  @Test
+  public void testPgArrayConverters() {
+    Schema boolArr = SchemaBuilder.array().items(SchemaBuilder.builder().booleanType());
+    assertThat(
+            getPgMap().get(Type.pgArray(Type.pgBool())).apply(new Boolean[] {true, false}, boolArr))
+        .isEqualTo(Value.boolArray(Arrays.asList(true, false)));
+
+    Schema longArr = SchemaBuilder.array().items(SchemaBuilder.builder().longType());
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgInt8()))
+                .apply(new Long[] {Long.MIN_VALUE, 0L, Long.MAX_VALUE}, longArr))
+        .isEqualTo(Value.int64Array(new long[] {Long.MIN_VALUE, 0L, Long.MAX_VALUE}));
+
+    Schema floatArr = SchemaBuilder.array().items(SchemaBuilder.builder().floatType());
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgFloat4()))
+                .apply(new Float[] {-1.5f, 0.0f, 2.25f}, floatArr))
+        .isEqualTo(Value.float32Array(new float[] {-1.5f, 0.0f, 2.25f}));
+
+    Schema doubleArr = SchemaBuilder.array().items(SchemaBuilder.builder().doubleType());
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgFloat8()))
+                .apply(new Double[] {-1.25, 3.5}, doubleArr))
+        .isEqualTo(Value.float64Array(new double[] {-1.25, 3.5}));
+
+    Schema strArr = SchemaBuilder.array().items(SchemaBuilder.builder().stringType());
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgVarchar()))
+                .apply(new String[] {"tag1", "tag2"}, strArr))
+        .isEqualTo(Value.stringArray(Arrays.asList("tag1", "tag2")));
+    assertThat(getPgMap().get(Type.pgArray(Type.pgText())).apply(new String[] {"a", "b"}, strArr))
+        .isEqualTo(Value.stringArray(Arrays.asList("a", "b")));
+
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgJsonb()))
+                .apply(new String[] {"{\"a\":1}", "[1,2]"}, strArr))
+        .isEqualTo(Value.pgJsonbArray(Arrays.asList("{\"a\":1}", "[1,2]")));
+
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgNumeric()))
+                .apply(new String[] {"12.34", "56.78"}, strArr))
+        .isEqualTo(
+            Value.numericArray(
+                Arrays.asList(new BigDecimal("12.340000000"), new BigDecimal("56.780000000"))));
+
+    Schema bytesArr = SchemaBuilder.array().items(SchemaBuilder.builder().bytesType());
+    ByteBuffer b1 = ByteBuffer.wrap(new byte[] {1, 2});
+    assertThat(getPgMap().get(Type.pgArray(Type.pgBytea())).apply(new ByteBuffer[] {b1}, bytesArr))
+        .isEqualTo(Value.bytesArray(Arrays.asList(ByteArray.copyFrom(new byte[] {1, 2}))));
+
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgTimestamptz()))
+                .apply(new String[] {"2026-12-07T04:28:08.123Z"}, strArr))
+        .isEqualTo(
+            Value.timestampArray(
+                Arrays.asList(Timestamp.parseTimestamp("2026-12-07T04:28:08.123Z"))));
+
+    assertThat(
+            getPgMap()
+                .get(Type.pgArray(Type.pgDate()))
+                .apply(new String[] {"0001-01-01", "2026-12-07"}, strArr))
+        .isEqualTo(
+            Value.dateArray(
+                Arrays.asList(Date.fromYearMonthDay(1, 1, 1), Date.fromYearMonthDay(2026, 12, 7))));
+  }
 }

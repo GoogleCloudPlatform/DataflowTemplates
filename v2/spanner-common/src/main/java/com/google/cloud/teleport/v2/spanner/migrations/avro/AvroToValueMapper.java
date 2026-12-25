@@ -207,37 +207,90 @@ public class AvroToValueMapper {
     return gsqlFunctions;
   }
 
-  /* TODO Support for AvroArrays to PG */
   static Map<Type, AvroToValueFunction> getPgMap() {
     Map<Type, AvroToValueFunction> pgFunctions = new HashMap<>();
     pgFunctions.put(
         Type.pgBool(),
         (recordValue, fieldSchema) -> Value.bool(avroFieldToBoolean(recordValue, fieldSchema)));
     pgFunctions.put(
+        Type.pgArray(Type.pgBool()),
+        (recordValue, fieldSchema) ->
+            Value.boolArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToBoolean)));
+    pgFunctions.put(
         Type.pgInt8(),
         (recordValue, fieldSchema) -> Value.int64(avroFieldToLong(recordValue, fieldSchema)));
+    pgFunctions.put(
+        Type.pgArray(Type.pgInt8()),
+        (recordValue, fieldSchema) ->
+            Value.int64Array(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToLong)));
     pgFunctions.put(
         Type.pgFloat4(),
         (recordValue, fieldSchema) -> Value.float32(avroFieldToFloat32(recordValue, fieldSchema)));
     pgFunctions.put(
+        Type.pgArray(Type.pgFloat4()),
+        (recordValue, fieldSchema) ->
+            Value.float32Array(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToFloat32)));
+    pgFunctions.put(
         Type.pgFloat8(),
         (recordValue, fieldSchema) -> Value.float64(avroFieldToDouble(recordValue, fieldSchema)));
+    pgFunctions.put(
+        Type.pgArray(Type.pgFloat8()),
+        (recordValue, fieldSchema) ->
+            Value.float64Array(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToDouble)));
     pgFunctions.put(
         Type.pgVarchar(),
         (recordValue, fieldSchema) -> Value.string(avroFieldToString(recordValue, fieldSchema)));
     pgFunctions.put(
+        Type.pgArray(Type.pgVarchar()),
+        (recordValue, fieldSchema) ->
+            Value.stringArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToString)));
+    pgFunctions.put(
         Type.pgText(),
         (recordValue, fieldSchema) -> Value.string(avroFieldToString(recordValue, fieldSchema)));
     pgFunctions.put(
+        Type.pgArray(Type.pgText()),
+        (recordValue, fieldSchema) ->
+            Value.stringArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToString)));
+    pgFunctions.put(
         Type.pgJsonb(),
         (recordValue, fieldSchema) -> Value.pgJsonb(avroFieldToString(recordValue, fieldSchema)));
+    pgFunctions.put(
+        Type.pgArray(Type.pgJsonb()),
+        (recordValue, fieldSchema) ->
+            Value.pgJsonbArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToString)));
     pgFunctions.put(
         Type.pgNumeric(),
         (recordValue, fieldSchema) ->
             Value.numeric(avroFieldToNumericBigDecimal(recordValue, fieldSchema)));
     pgFunctions.put(
+        Type.pgArray(Type.pgNumeric()),
+        (recordValue, fieldSchema) ->
+            Value.numericArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToNumericBigDecimal)));
+    pgFunctions.put(
         Type.pgBytea(),
         (recordValue, fieldSchema) -> Value.bytes(avroFieldToByteArray(recordValue, fieldSchema)));
+    pgFunctions.put(
+        Type.pgArray(Type.pgBytea()),
+        (recordValue, fieldSchema) ->
+            Value.bytesArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToByteArray)));
     pgFunctions.put(
         Type.pgCommitTimestamp(),
         (recordValue, fieldSchema) ->
@@ -247,8 +300,20 @@ public class AvroToValueMapper {
         (recordValue, fieldSchema) ->
             Value.timestamp(avroFieldToTimestamp(recordValue, fieldSchema)));
     pgFunctions.put(
+        Type.pgArray(Type.pgTimestamptz()),
+        (recordValue, fieldSchema) ->
+            Value.timestampArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToTimestamp)));
+    pgFunctions.put(
         Type.pgDate(),
         (recordValue, fieldSchema) -> Value.date(avroFieldToDate(recordValue, fieldSchema)));
+    pgFunctions.put(
+        Type.pgArray(Type.pgDate()),
+        (recordValue, fieldSchema) ->
+            Value.dateArray(
+                avroArrayFieldToSpannerArray(
+                    recordValue, fieldSchema, AvroToValueMapper::avroFieldToDate)));
     pgFunctions.put(
         Type.pgUuid(),
         (recordValue, fieldSchema) -> Value.string(avroFieldToString(recordValue, fieldSchema)));
@@ -464,7 +529,9 @@ public class AvroToValueMapper {
       if (recordValue == null) {
         return null;
       }
-      return Date.fromJavaUtilDate(parseLenientDate(recordValue.toString()));
+      LocalDate localDate = parseLenientDate(recordValue.toString());
+      return Date.fromYearMonthDay(
+          localDate.getYear(), localDate.getMonthValue(), localDate.getDayOfMonth());
     } catch (Exception e) {
       throw new AvroTypeConvertorException(
           "Unable to convert "
@@ -514,20 +581,15 @@ public class AvroToValueMapper {
     }
   }
 
-  private static java.util.Date parseLenientDate(String date) {
+  private static LocalDate parseLenientDate(String date) {
     try {
-      return parseDate(date);
+      return LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE);
     } catch (DateTimeParseException e) {
       /* Exception due to wrong format. Try parsing as Timestamp and extract date.
        */
       ZonedDateTime zonedDateTime = convertToZonedDateTime(date);
-      return parseDate(zonedDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE));
+      return zonedDateTime.toLocalDate();
     }
-  }
-
-  private static java.util.Date parseDate(String date) {
-    LocalDate localDate = LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE);
-    return java.sql.Date.valueOf(localDate);
   }
 
   private static ZonedDateTime convertToZonedDateTime(String timestamp) {
