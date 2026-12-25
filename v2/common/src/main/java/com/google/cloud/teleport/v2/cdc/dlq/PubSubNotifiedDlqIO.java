@@ -40,10 +40,18 @@ public class PubSubNotifiedDlqIO extends PTransform<PBegin, PCollection<Metadata
   private static final Logger LOG = LoggerFactory.getLogger(PubSubNotifiedDlqIO.class);
 
   private final String gcsNotificationSubscription;
+  private final String retryDirectory;
   private final List<String> filePathsToIgnore;
 
-  public PubSubNotifiedDlqIO(String gcsNotificationSubscription, List<String> filePathsToIgnore) {
+  /**
+   * @param retryDirectory only files under this directory are reconsumed; notifications for other
+   *     files are skipped.
+   */
+  public PubSubNotifiedDlqIO(
+      String gcsNotificationSubscription, String retryDirectory, List<String> filePathsToIgnore) {
     this.gcsNotificationSubscription = gcsNotificationSubscription;
+    // Trailing slash so that a sibling such as "retry_old/" does not match "retry".
+    this.retryDirectory = retryDirectory.endsWith("/") ? retryDirectory : retryDirectory + "/";
     this.filePathsToIgnore = filePathsToIgnore;
   }
 
@@ -63,8 +71,23 @@ public class PubSubNotifiedDlqIO extends PTransform<PBegin, PCollection<Metadata
       String eventType = message.getAttribute("eventType");
       String bucketId = message.getAttribute("bucketId");
       String objectId = message.getAttribute("objectId");
-      if (eventType.equals("OBJECT_FINALIZE") && !objectId.endsWith("/")) {
+
+      if (eventType == null || bucketId == null || objectId == null) {
+        LOG.warn(
+            "Ignoring Pub/Sub message missing required GCS notification attributes: "
+                + "eventType={}, bucketId={}, objectId={}",
+            eventType,
+            bucketId,
+            objectId);
+        return;
+      }
+
+      if ("OBJECT_FINALIZE".equals(eventType) && !objectId.endsWith("/")) {
         String fileName = "gs://" + bucketId + "/" + objectId;
+        if (!fileName.startsWith(retryDirectory)) {
+          LOG.warn("Ignoring file {} outside the retry directory {}", fileName, retryDirectory);
+          return;
+        }
         try {
           Metadata fileMetadata = FileSystems.matchSingleFileSpec(fileName);
           if (filePathsToIgnore != null) {
