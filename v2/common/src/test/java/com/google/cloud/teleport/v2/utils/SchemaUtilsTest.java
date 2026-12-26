@@ -17,9 +17,9 @@ package com.google.cloud.teleport.v2.utils;
 
 import static org.junit.Assert.assertEquals;
 
+import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.bigquery.model.TableSchema;
 import com.google.common.io.Resources;
-import com.google.gson.Gson;
 import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
 import com.google.protobuf.Descriptors.Descriptor;
 import java.io.IOException;
@@ -116,7 +116,7 @@ public class SchemaUtilsTest {
   }
 
   @Test
-  public void testFromProtoDescriptorHandlesTimestamp() {
+  public void testFromProtoDescriptorHandlesTimestamp() throws IOException {
     String expected =
         "{\"fields\": ["
             + "{\"mode\":\"NULLABLE\", \"name\":\"timestamp\", \"type\":\"TIMESTAMP\"},"
@@ -129,7 +129,7 @@ public class SchemaUtilsTest {
             .getDescriptor(PROTO_MESSAGE_WITH_TIMESTAMP);
     TableSchema actual =
         SchemaUtils.createBigQuerySchema(descriptor, /* preserveProtoFieldNames= */ false);
-    assertEquals(new Gson().fromJson(expected, TableSchema.class), actual);
+    assertEquals(GsonFactory.getDefaultInstance().fromString(expected, TableSchema.class), actual);
   }
 
   @Test(expected = IllegalArgumentException.class)
@@ -152,6 +152,6 @@ public class SchemaUtilsTest {
             getFileBytes(
                 preserveProtoNames ? PRESERVED_PROTO_AS_BQ_SCHEMA_PATH : PROTO_AS_BQ_SCHEMA_PATH),
             StandardCharsets.UTF_8);
-    return new Gson().fromJson(asJson, TableSchema.class);
+    return GsonFactory.getDefaultInstance().fromString(asJson, TableSchema.class);
   }
 }
