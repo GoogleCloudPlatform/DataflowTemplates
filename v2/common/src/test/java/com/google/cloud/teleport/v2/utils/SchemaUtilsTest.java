@@ -129,8 +129,7 @@ public class SchemaUtilsTest {
             .getDescriptor(PROTO_MESSAGE_WITH_TIMESTAMP);
     TableSchema actual =
         SchemaUtils.createBigQuerySchema(descriptor, /* preserveProtoFieldNames= */ false);
-    assertEquals(
-        GsonFactory.getDefaultInstance().fromString(expected, TableSchema.class), actual);
+    assertEquals(GsonFactory.getDefaultInstance().fromString(expected, TableSchema.class), actual);
   }
 
   @Test(expected = IllegalArgumentException.class)

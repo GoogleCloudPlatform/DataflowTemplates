@@ -207,6 +207,12 @@
             <artifactId>beam-sdks-java-io-astra</artifactId>
             <version>${astra-io.version}</version>
         </dependency>
+        <!-- Required at runtime by beam-sdks-java-io-astra 4.18.2 after Beam 2.79.0 unvendored Guava. -->
+        <dependency>
+            <groupId>org.apache.beam</groupId>
+            <artifactId>beam-vendor-guava-32_1_2-jre</artifactId>
+            <version>0.1</version>
+        </dependency>
         <!-- Downloading Secure Bundle -->
         <dependency>
             <groupId>com.datastax.astra</groupId>
