@@ -15,7 +15,7 @@
  */
 package com.google.cloud.teleport.v2.spanner.migrations.transformation;
 
-import static org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Preconditions.checkState;
+import static com.google.common.base.Preconditions.checkState;
 
 import com.google.auto.value.AutoValue;
 import java.io.Serializable;
