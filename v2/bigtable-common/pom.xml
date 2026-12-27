@@ -48,6 +48,12 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- Required at runtime by bigtable-hbase-beam after Beam 2.79.0 unvendored Guava. -->
+        <dependency>
+            <groupId>org.apache.beam</groupId>
+            <artifactId>beam-vendor-guava-32_1_2-jre</artifactId>
+            <version>0.1</version>
+        </dependency>
         <dependency>
             <groupId>org.apache.hbase</groupId>
             <artifactId>hbase-shaded-client</artifactId>

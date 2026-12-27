@@ -439,6 +439,12 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <!-- Required at runtime by bigtable-beam-import / bigtable-hbase-beam after Beam 2.79.0 unvendored Guava. -->
+    <dependency>
+      <groupId>org.apache.beam</groupId>
+      <artifactId>beam-vendor-guava-32_1_2-jre</artifactId>
+      <version>0.1</version>
+    </dependency>
     <dependency>
       <groupId>com.google.auto.value</groupId>
       <artifactId>auto-value</artifactId>

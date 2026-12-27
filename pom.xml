@@ -53,7 +53,7 @@
 
     <!-- Beam and linked versions -->
     <beam.version>2.79.0</beam.version>
-    <beam-python.version>2.78.0</beam-python.version>
+    <beam-python.version>2.79.0</beam-python.version>
     <beam-maven-repo></beam-maven-repo>
 
     <!-- Common dependency versions -->
