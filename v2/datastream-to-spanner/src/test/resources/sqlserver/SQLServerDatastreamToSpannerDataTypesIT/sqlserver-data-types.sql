@@ -613,7 +613,7 @@ INSERT INTO datetime2_to_string_table VALUES (1, '2022-08-05 08:23:11.1234567'),
 INSERT INTO datetime2_pk_table VALUES ('2022-08-05 08:23:11.1234567', '2022-08-05 08:23:11.1234567'), ('0001-01-01 00:00:00.0000000', '0001-01-01 00:00:00.0000000'), ('9999-12-31 23:59:59.9999999', '9999-12-31 23:59:59.9999999');
 
 -- Datastream truncates datetimeoffset fractional seconds to microsecond precision and encodes
--- local wall-clock time plus offset; FormatDatastreamRecordToJson converts each value to its UTC
+-- local wall-clock time plus offset. FormatDatastreamRecordToJson converts each value to its UTC
 -- instant (e.g. +05:30, +14:00, and -05:00 offsets alongside full 0001-01-01..9999-12-31 bounds);
 INSERT INTO datetimeoffset_table VALUES (1, '2022-08-05 08:23:11.1234567 +05:30'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +14:00'), (4, NULL), (5, '2024-02-29 23:00:00.0000000 -05:00');
 INSERT INTO datetimeoffset_to_string_table VALUES (1, '2022-08-05 08:23:11.1234567 +05:30'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +14:00'), (4, NULL), (5, '2024-02-29 23:00:00.0000000 -05:00');

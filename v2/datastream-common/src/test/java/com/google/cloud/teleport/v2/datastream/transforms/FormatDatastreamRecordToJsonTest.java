@@ -455,6 +455,46 @@ public class FormatDatastreamRecordToJsonTest {
     UnifiedTypesFormatter.handleDatastreamRecordType(
         "min_neg_offset", schema, minWithNegativeOffset, jsonObject);
     assertEquals("0001-01-01T05:00:00Z", jsonObject.get("min_neg_offset").asText());
+
+    // Pre-1970 negative fractional microseconds with a non-zero offset.
+    GenericData.Record preEpochWithOffset = new GenericData.Record(schema);
+    preEpochWithOffset.put("timestamp", -1_000_000L + 123_456L);
+    preEpochWithOffset.put("offset", 19_800_000); // +05:30 in millis
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "pre_epoch_offset", schema, preEpochWithOffset, jsonObject);
+    assertEquals("1969-12-31T18:29:59.123456Z", jsonObject.get("pre_epoch_offset").asText());
+
+    // Nullable offset set to null falls back to 0 (UTC).
+    Schema nullableOffsetSchema =
+        SchemaBuilder.builder()
+            .record("timestampTz")
+            .fields()
+            .requiredLong("timestamp")
+            .optionalInt("offset")
+            .endRecord();
+    GenericData.Record nullOffsetRecord = new GenericData.Record(nullableOffsetSchema);
+    nullOffsetRecord.put(
+        "timestamp", Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L);
+    nullOffsetRecord.put("offset", null);
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "null_offset", nullableOffsetSchema, nullOffsetRecord, jsonObject);
+    assertEquals("2024-01-15T10:30:45Z", jsonObject.get("null_offset").asText());
+
+    // Long-typed offset is accepted via Number inference without ClassCastException.
+    Schema longOffsetSchema =
+        SchemaBuilder.builder()
+            .record("timestampTz")
+            .fields()
+            .requiredLong("timestamp")
+            .requiredLong("offset")
+            .endRecord();
+    GenericData.Record longOffsetRecord = new GenericData.Record(longOffsetSchema);
+    longOffsetRecord.put(
+        "timestamp", Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L);
+    longOffsetRecord.put("offset", 19_800_000L); // +05:30 as Long
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "long_offset", longOffsetSchema, longOffsetRecord, jsonObject);
+    assertEquals("2024-01-15T05:00:45Z", jsonObject.get("long_offset").asText());
   }
 
   @Test
