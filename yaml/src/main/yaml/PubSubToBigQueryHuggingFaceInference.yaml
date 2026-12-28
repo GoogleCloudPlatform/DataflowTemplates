@@ -5,10 +5,11 @@ template:
   display_name: "Pub/Sub to BigQuery Hugging Face Inference (YAML)"
   description: >
     The Pub/Sub to BigQuery Hugging Face Inference template is a streaming
-    pipeline that reads JSON text messages from a Pub/Sub subscription, runs
+    pipeline that reads text messages from a Pub/Sub subscription, runs
     local CPU text classification or sentiment analysis via RunInference with
     HuggingFacePipelineModelHandler, and writes typed predictions to BigQuery
-    while routing Pub/Sub and BigQuery errors to BigQuery dead-letter tables.
+    while routing Pub/Sub, inference formatting, and BigQuery errors to
+    BigQuery dead-letter tables.
   flex_container_name: "pipeline-yaml"
   yamlTemplateFile: "PubSubToBigQueryHuggingFaceInference.yaml"
   filesToCopy: >
@@ -43,6 +44,16 @@ template:
       example: "my-project:my_dataset.pubsub_read_errors"
       required: true
       type: text
+    - name: "inferenceErrorTable"
+      description: "BigQuery dead-letter table for inference output errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive records whose
+        model inference output is missing, empty, or malformed. Created
+        automatically if it does not exist with schema (raw_record: STRING,
+        error_message: STRING, stack_trace: STRING).
+      example: "my-project:my_dataset.inference_errors"
+      required: true
+      type: text
     - name: "bigqueryWriteErrorTable"
       description: "BigQuery dead-letter table for BigQuery write errors."
       help: >
@@ -65,6 +76,8 @@ pipeline:
         format: {{ format | default('JSON') }}
         {% if schema %}
         schema: {{ schema }}
+        {% elif format and format | upper != 'JSON' %}
+        # Non-JSON formats omit the default JSON schema.
         {% else %}
         schema:
           type: object
@@ -96,6 +109,8 @@ pipeline:
       input: FilterEmptyText
       config:
         inference_tag: "sentiment"
+        inference_args:
+          truncation: true
         model_handler:
           type: HuggingFacePipelineModelHandler
           config:
@@ -103,6 +118,7 @@ pipeline:
             model: "{{ modelName | default('distilbert-base-uncased-finetuned-sst-2-english') }}"
             preprocess:
               callable: "lambda row: getattr(row, '{{ textColumn | default('text') }}')"
+            # Beam passes each batch as a tuple, while transformers pipelines expect a list.
             inference_fn:
               callable: "lambda batch, pipeline, inference_args: pipeline(list(batch), **inference_args)"
 
@@ -114,24 +130,32 @@ pipeline:
         language: python
         append: true
         drop: ["sentiment"]
+        error_handling:
+          output: "errors"
         fields:
           sentiment_label:
             callable: |
               def get_label(row) -> str:
-                pred = row.sentiment.inference
+                sentiment = getattr(row, "sentiment", None)
+                pred = getattr(sentiment, "inference", None)
                 if not pred:
-                  return ""
+                  raise ValueError("Missing or empty inference output")
                 item = pred[0] if isinstance(pred, list) else pred
-                return str(item.get('label', '')) if isinstance(item, dict) else ""
+                if not isinstance(item, dict) or not item.get("label"):
+                  raise ValueError(f"Malformed inference output: {pred!r}")
+                return str(item["label"])
             output_type: string
           sentiment_score:
             callable: |
               def get_score(row) -> float:
-                pred = row.sentiment.inference
+                sentiment = getattr(row, "sentiment", None)
+                pred = getattr(sentiment, "inference", None)
                 if not pred:
-                  return 0.0
+                  raise ValueError("Missing or empty inference output")
                 item = pred[0] if isinstance(pred, list) else pred
-                return float(item.get('score', 0.0)) if isinstance(item, dict) else 0.0
+                if not isinstance(item, dict) or item.get("score") is None:
+                  raise ValueError(f"Malformed inference output: {pred!r}")
+                return float(item["score"])
             output_type: number
 
     # 5. Stream sentiment predictions to BigQuery output table
@@ -156,7 +180,8 @@ pipeline:
           raw_payload:
             callable: |
               def decode_payload(row) -> str:
-                return row.element.decode('utf-8', errors='replace') if isinstance(row.element, bytes) else str(row.element)
+                payload = row.element.data if hasattr(row.element, 'data') else row.element
+                return payload.decode('utf-8', errors='replace') if isinstance(payload, bytes) else str(payload)
             output_type: string
           error_message: msg
           stack_trace: stack
@@ -169,7 +194,30 @@ pipeline:
         table: {{ pubsubReadErrorTable }}
         num_streams: {{ numStreams | default(1) }}
 
-    # 8. Write BigQuery output sink errors to BigQuery error table
+    # 8. Flatten FormatSentimentOutput.errors (element, msg, stack) for BigQuery dead-letter table
+    - type: MapToFields
+      name: FlattenInferenceErrors
+      input: FormatSentimentOutput.errors
+      config:
+        language: python
+        fields:
+          raw_record:
+            callable: |
+              def serialize_record(row) -> str:
+                return str(row.element)
+            output_type: string
+          error_message: msg
+          stack_trace: stack
+
+    # 9. Write flattened inference formatting errors to BigQuery error table
+    - type: WriteToBigQuery
+      name: WriteInferenceErrors
+      input: FlattenInferenceErrors
+      config:
+        table: {{ inferenceErrorTable }}
+        num_streams: {{ numStreams | default(1) }}
+
+    # 10. Write BigQuery output sink errors to BigQuery error table
     - type: WriteToBigQuery
       name: WriteBigQueryErrors
       input: WritePredictions.errors

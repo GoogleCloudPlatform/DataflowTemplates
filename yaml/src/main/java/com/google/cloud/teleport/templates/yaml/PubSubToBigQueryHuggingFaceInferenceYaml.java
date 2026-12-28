@@ -27,7 +27,7 @@ import org.apache.beam.sdk.options.Validation;
     type = Template.TemplateType.YAML,
     displayName = "Pub/Sub to BigQuery Hugging Face Inference (YAML)",
     description =
-        "The Pub/Sub to BigQuery Hugging Face Inference template is a streaming pipeline that reads JSON text messages from a Pub/Sub subscription, runs local CPU text classification or sentiment analysis via RunInference with HuggingFacePipelineModelHandler, and writes typed predictions to BigQuery while routing Pub/Sub and BigQuery errors to BigQuery dead-letter tables.",
+        "The Pub/Sub to BigQuery Hugging Face Inference template is a streaming pipeline that reads text messages from a Pub/Sub subscription, runs local CPU text classification or sentiment analysis via RunInference with HuggingFacePipelineModelHandler, and writes typed predictions to BigQuery while routing Pub/Sub, inference formatting, and BigQuery errors to BigQuery dead-letter tables.",
     flexContainerName = "pipeline-yaml",
     yamlTemplateFile = "PubSubToBigQueryHuggingFaceInference.yaml",
     filesToCopy = {
@@ -209,6 +209,17 @@ public interface PubSubToBigQueryHuggingFaceInferenceYaml {
 
   @TemplateParameter.Text(
       order = 16,
+      name = "inferenceErrorTable",
+      optional = false,
+      description = "BigQuery dead-letter table for inference output errors.",
+      helpText =
+          "BigQuery table spec (project:dataset.table) to receive records whose model inference output is missing, empty, or malformed. Created automatically if it does not exist with schema (raw_record: STRING, error_message: STRING, stack_trace: STRING).",
+      example = "my-project:my_dataset.inference_errors")
+  @Validation.Required
+  String getInferenceErrorTable();
+
+  @TemplateParameter.Text(
+      order = 17,
       name = "bigqueryWriteErrorTable",
       optional = false,
       description = "BigQuery dead-letter table for BigQuery write errors.",

@@ -60,6 +60,7 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
 
   private static final String TABLE_NAME = "sentiment_predictions";
   private static final String PUBSUB_ERROR_TABLE_NAME = "pubsub_read_errors";
+  private static final String INFERENCE_ERROR_TABLE_NAME = "inference_errors";
   private static final String BQ_ERROR_TABLE_NAME = "bigquery_write_errors";
 
   private PubsubResourceManager pubsubResourceManager;
@@ -92,6 +93,8 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
     String datasetId = bigQueryResourceManager.getDatasetId();
     String pubsubErrorsSpec =
         String.format("%s:%s.%s", PROJECT, datasetId, PUBSUB_ERROR_TABLE_NAME);
+    String inferenceErrorsSpec =
+        String.format("%s:%s.%s", PROJECT, datasetId, INFERENCE_ERROR_TABLE_NAME);
     String bqErrorsSpec = String.format("%s:%s.%s", PROJECT, datasetId, BQ_ERROR_TABLE_NAME);
 
     // 2. Setup Pub/Sub topic and subscription.
@@ -106,17 +109,20 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
             .addParameter("subscription", inputSubscription.toString())
             .addParameter("table", toTableSpecLegacy(outputTable))
             .addParameter("pubsubReadErrorTable", pubsubErrorsSpec)
+            .addParameter("inferenceErrorTable", inferenceErrorsSpec)
             .addParameter("bigqueryWriteErrorTable", bqErrorsSpec);
 
     LaunchInfo info = launchTemplate(options);
     assertThatPipeline(info).isRunning();
 
-    // 4. Publish positive/negative messages, a null-text message (filtered), and a malformed
-    // message.
+    // 4. Publish positive/negative messages, a long (>512 token) message to verify truncation,
+    // a null-text message (filtered), and a malformed message.
+    String longPositiveText = "I love Apache Beam and Dataflow! ".repeat(100);
     List<Map<String, String>> validMessages =
         List.of(
             Map.of("message_id", "msg-pos", "text", "I love Apache Beam and Dataflow!"),
-            Map.of("message_id", "msg-neg", "text", "This outage is terrible and frustrating."));
+            Map.of("message_id", "msg-neg", "text", "This outage is terrible and frustrating."),
+            Map.of("message_id", "msg-long", "text", longPositiveText));
     for (Map<String, String> message : validMessages) {
       pubsubResourceManager.publish(
           inputTopic, Map.of(), ByteString.copyFromUtf8(new JSONObject(message).toString()));
@@ -135,13 +141,10 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
                 BigQueryRowsCheck.builder(bigQueryResourceManager, outputTable)
                     .setMinRows(validMessages.size())
                     .build(),
-                () -> {
-                  try {
-                    return bigQueryResourceManager.getRowCount(PUBSUB_ERROR_TABLE_NAME) >= 1;
-                  } catch (Exception e) {
-                    return false;
-                  }
-                });
+                BigQueryRowsCheck.builder(
+                        bigQueryResourceManager, TableId.of(datasetId, PUBSUB_ERROR_TABLE_NAME))
+                    .setMinRows(1)
+                    .build());
 
     assertThatResult(result).meetsConditions();
 
@@ -159,6 +162,7 @@ public final class PubSubToBigQueryHuggingFaceInferenceYamlIT extends TemplateTe
     }
     assertEquals("POSITIVE", labelsById.get("msg-pos"));
     assertEquals("NEGATIVE", labelsById.get("msg-neg"));
+    assertEquals("POSITIVE", labelsById.get("msg-long"));
 
     long errorRowCount = bigQueryResourceManager.getRowCount(PUBSUB_ERROR_TABLE_NAME);
     assertTrue("Expected at least one Pub/Sub read error row", errorRowCount >= 1);

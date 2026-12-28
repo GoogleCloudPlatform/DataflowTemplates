@@ -2,10 +2,11 @@
 Pub/Sub to BigQuery Hugging Face Inference (YAML) template
 ---
 The Pub/Sub to BigQuery Hugging Face Inference template is a streaming pipeline
-that reads JSON text messages from a Pub/Sub subscription, runs local CPU text
+that reads text messages from a Pub/Sub subscription, runs local CPU text
 classification or sentiment analysis via RunInference with
 HuggingFacePipelineModelHandler, and writes typed predictions to BigQuery while
-routing Pub/Sub and BigQuery errors to BigQuery dead-letter tables.
+routing Pub/Sub, inference formatting, and BigQuery errors to BigQuery
+dead-letter tables.
 
 
 
@@ -20,6 +21,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **subscription**: Pub/Sub subscription to read the input from. For example, `projects/your-project-id/subscriptions/your-subscription-name`.
 * **table**: BigQuery table location to write the output to or read from. The name  should be in the format <project>:<dataset>.<table_name>. For write,  the table's schema must match input objects. For example, `my-project:my_dataset.my_table`.
 * **pubsubReadErrorTable**: BigQuery table spec (project:dataset.table) to receive messages that failed parsing in ReadFromPubSub. Created automatically if it does not exist with schema (raw_payload: STRING, error_message: STRING, stack_trace: STRING). For example, `my-project:my_dataset.pubsub_read_errors`.
+* **inferenceErrorTable**: BigQuery table spec (project:dataset.table) to receive records whose model inference output is missing, empty, or malformed. Created automatically if it does not exist with schema (raw_record: STRING, error_message: STRING, stack_trace: STRING). For example, `my-project:my_dataset.inference_errors`.
 * **bigqueryWriteErrorTable**: BigQuery table spec (project:dataset.table) to receive rows that failed to write to the main BigQuery predictions table. Created automatically if it does not exist with schema (failed_row: RECORD matching the prediction row schema, error_message: STRING). For example, `my-project:my_dataset.bigquery_write_errors`.
 
 ### Optional parameters
@@ -131,6 +133,7 @@ export TEMPLATE_SPEC_GCSPATH="gs://$BUCKET_NAME/templates/flex/PubSub_To_BigQuer
 export SUBSCRIPTION=<subscription>
 export TABLE=<table>
 export PUBSUB_READ_ERROR_TABLE=<pubsubReadErrorTable>
+export INFERENCE_ERROR_TABLE=<inferenceErrorTable>
 export BIGQUERY_WRITE_ERROR_TABLE=<bigqueryWriteErrorTable>
 
 ### Optional
@@ -166,6 +169,7 @@ gcloud dataflow flex-template run "pubsub-to-bigquery-huggingface-inference-yaml
   --parameters "writeDisposition=$WRITE_DISPOSITION" \
   --parameters "numStreams=$NUM_STREAMS" \
   --parameters "pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE" \
+  --parameters "inferenceErrorTable=$INFERENCE_ERROR_TABLE" \
   --parameters "bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE"
 ```
 
@@ -188,6 +192,7 @@ export REGION=us-central1
 export SUBSCRIPTION=<subscription>
 export TABLE=<table>
 export PUBSUB_READ_ERROR_TABLE=<pubsubReadErrorTable>
+export INFERENCE_ERROR_TABLE=<inferenceErrorTable>
 export BIGQUERY_WRITE_ERROR_TABLE=<bigqueryWriteErrorTable>
 
 ### Optional
@@ -211,7 +216,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="pubsub-to-bigquery-huggingface-inference-yaml-job" \
 -DtemplateName="PubSub_To_BigQuery_HuggingFace_Inference_Yaml" \
--Dparameters="subscription=$SUBSCRIPTION,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,publishTimeField=$PUBLISH_TIME_FIELD,modelName=$MODEL_NAME,textColumn=$TEXT_COLUMN,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS,pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE,bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE" \
+-Dparameters="subscription=$SUBSCRIPTION,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,publishTimeField=$PUBLISH_TIME_FIELD,modelName=$MODEL_NAME,textColumn=$TEXT_COLUMN,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS,pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE,inferenceErrorTable=$INFERENCE_ERROR_TABLE,bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE" \
 -f yaml
 ```
 
@@ -259,6 +264,7 @@ resource "google_dataflow_flex_template_job" "pubsub_to_bigquery_huggingface_inf
     subscription = "<subscription>"
     table = "<table>"
     pubsubReadErrorTable = "<pubsubReadErrorTable>"
+    inferenceErrorTable = "<inferenceErrorTable>"
     bigqueryWriteErrorTable = "<bigqueryWriteErrorTable>"
     # format = "JSON"
     # schema = "<schema>"
