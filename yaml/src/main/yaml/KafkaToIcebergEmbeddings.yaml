@@ -89,7 +89,7 @@ pipeline:
         {% if schema %}
         schema: |
           {{ schema }}
-        {% else %}
+        {% elif not format or format == 'JSON' %}
         schema: |
           {"type": "object", "properties": {"event_id": {"type": "string"}, "text_content": {"type": "string"}}}
         {% endif %}
