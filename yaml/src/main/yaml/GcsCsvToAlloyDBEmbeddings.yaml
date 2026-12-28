@@ -1,0 +1,117 @@
+template:
+  name: "GCS_CSV_To_AlloyDB_Embeddings_Yaml"
+  category: "BATCH"
+  type: "YAML"
+  display_name: "CSV files on Cloud Storage to AlloyDB Embeddings (YAML)"
+  description: >
+    The CSV files on Cloud Storage to AlloyDB Embeddings template is a batch
+    pipeline that reads text records from Cloud Storage CSV files, generates
+    dense text embeddings using SentenceTransformerEmbeddings in MLTransform,
+    and writes preserved source columns and pgvector embeddings to AlloyDB.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "GcsCsvToAlloyDBEmbeddings.yaml"
+  filesToCopy: >
+    {"main.py", "ml_dependencies.py", "requirements.txt", "options/csv_options.yaml", "options/ml_options.yaml", "options/alloydb_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input CSV files must exist on Cloud Storage and have a header row containing the configured text column.",
+    "The target AlloyDB instance must be reachable via VPC Private IP or the AlloyDB Auth Proxy SocketFactory, have the pgvector extension enabled, and contain the target embeddings table.",
+    "The Cloud Storage artifact location must be a fresh path for each run."
+  }
+  streaming: false
+  hidden: false
+
+  options_file:
+    - "csv_options"
+    - "ml_options"
+    - "alloydb_options"
+
+  parameters:
+    - csv_read_options
+    - ml_transform_common_options
+    - sentence_transformer_embeddings_options
+    - alloydb_connection_options
+    - name: "query"
+      description: "AlloyDB SQL insert statement with pgvector cast."
+      help: >
+        Parameterized INSERT statement writing source columns and pgvector
+        embeddings into AlloyDB (using ?::vector to cast the embedding array
+        into a pgvector column). Must contain one ? placeholder per input
+        column, in schema order, with embedding last.
+      example: "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
+      default: "INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)"
+      required: false
+      type: text
+    - alloydb_write_options
+
+pipeline:
+  type: composite
+  transforms:
+    # 1. Ingest input data containing text content from Cloud Storage CSV
+    - type: ReadFromCsv
+      name: ReadSourceData
+      config:
+        path: "{{ csvPath }}"
+        {% if delimiter %}
+        delimiter: "{{ delimiter }}"
+        {% endif %}
+        {% if comment %}
+        comment: "{{ comment }}"
+        {% endif %}
+        {% if filenameColumn %}
+        filename_column: "{{ filenameColumn }}"
+        {% endif %}
+
+    # 2. Copy source text into dedicated embedding field so raw text is preserved
+    - type: MapToFields
+      name: PrepareEmbeddingColumn
+      input: ReadSourceData
+      config:
+        language: python
+        append: true
+        fields:
+          embedding: "{{ textColumn | default('text_content') }}"
+
+    # 3. Generate text embeddings via SentenceTransformer model
+    - type: MLTransform
+      name: GenerateEmbeddings
+      input: PrepareEmbeddingColumn
+      config:
+        write_artifact_location: "{{ artifactLocation }}"
+        transforms:
+          - type: SentenceTransformerEmbeddings
+            config:
+              model_name: "{{ embeddingModelName | default('Qwen/Qwen3-Embedding-0.6B') }}"
+              columns: ["embedding"]
+              {% if largeModel is defined and largeModel is not none and largeModel != "" %}
+              large_model: {{ largeModel }}
+              {% endif %}
+
+    # 4. Write preserved text and pgvector embeddings to AlloyDB
+    - type: WriteToPostgres
+      name: WriteToAlloyDB
+      input: GenerateEmbeddings
+      config:
+        url: "{{ jdbcUrl }}"
+        query: "{{ query | default('INSERT INTO document_embeddings (text_content, embedding) VALUES (?, ?::vector)') }}"
+        {% if username %}
+        username: "{{ username }}"
+        {% endif %}
+        # JSON secret spec when secretManager is set, e.g. '{"name": "my-db-secret", "project": "my-project"}'
+        {% if password %}
+        password: {{ password | tojson }}
+        {% endif %}
+        {% if secretManager %}
+        secret_manager: "{{ secretManager }}"
+        {% endif %}
+        {% if connectionProperties %}
+        connection_properties: "{{ connectionProperties }}"
+        {% endif %}
+        batch_size: {{ batchSize | default(1000) }}
+        {% if autoSharding is defined and autoSharding is not none and autoSharding != "" %}
+        auto_sharding: {{ autoSharding }}
+        {% endif %}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: false

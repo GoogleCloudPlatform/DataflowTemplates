@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.datastream.transforms;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import java.io.IOException;
@@ -131,6 +132,11 @@ public final class FormatDatastreamJsonToJson
       }
     }
 
+    // Set after the payload so a source column with the same name cannot overwrite it.
+    if (includeSortKeys) {
+      outputObject.set("_metadata_sort_keys", getSortKeys(record));
+    }
+
     // Rename/Copy columns supplied (including _metadata_* columns)
     applyRenameColumns(outputObject);
 
@@ -201,6 +207,25 @@ public final class FormatDatastreamJsonToJson
     }
     String timestamp = record.get("source_timestamp").textValue();
     return convertTimestampStringToSeconds(timestamp);
+  }
+
+  /**
+   * Returns a copy of Datastream's sort_keys array, or a JSON null if it has none. A value that is
+   * not an array is logged and also returned as a JSON null.
+   */
+  private JsonNode getSortKeys(JsonNode record) {
+    JsonNode sortKeys = record.get("sort_keys");
+    if (sortKeys == null || sortKeys.isNull()) {
+      return NullNode.getInstance();
+    }
+    if (!sortKeys.isArray()) {
+      LOG.warn(
+          "Ignoring sort_keys that is not an array ({}) in Datastream record for object {}",
+          sortKeys.getNodeType(),
+          record.get("object"));
+      return NullNode.getInstance();
+    }
+    return sortKeys.deepCopy();
   }
 
   private String getSecondsFromMongoSortKeys(JsonNode record) {

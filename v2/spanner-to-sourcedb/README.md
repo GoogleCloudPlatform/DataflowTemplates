@@ -484,6 +484,8 @@ Steps to perform customization:
 5. If any custom parameters are needed in the custom transformation logic, they can be passed via the *transformationCustomParameters* input to the runner. These parameters will be passed to the *init* method of the custom class. The *init* method is invoked once per worker setup.
 
 > **Note:** `toSourceRow()` output values are bound strictly as query parameters (raw data), never as SQL fragments. Do **not** wrap string values in single quotes (`'abc'`) or return SQL expressions (such as `now()` or `decode(...)`), as quotes and function calls will be stored literally or rejected by the database.
+>
+> For SQL Server, return a `byte[]` (or hexadecimal text such as `0x4142`) for `binary`, `varbinary` and `image` columns, since SQL Server does not convert other strings to binary values.
 
 ## Cost
 

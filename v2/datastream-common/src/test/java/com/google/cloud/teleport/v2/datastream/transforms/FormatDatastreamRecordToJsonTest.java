@@ -16,6 +16,7 @@
 package com.google.cloud.teleport.v2.datastream.transforms;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -29,6 +30,7 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import org.apache.avro.LogicalTypes;
 import org.apache.avro.Schema;
@@ -38,6 +40,7 @@ import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericDatumReader;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.io.DatumReader;
+import org.apache.avro.util.Utf8;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -66,6 +69,10 @@ public class FormatDatastreamRecordToJsonTest {
           + "\"_metadata_rs_id\":null,\"_metadata_tx_id\":null,"
           + "\"_metadata_row_id\":\"AAAEALAAEAAAACdAAB\",\"_metadata_source\":{\"schema\":\"HR\","
           + "\"table\":\"LOCATIONS\",\"database\":\"XE\",\"row_id\":\"AAAEALAAEAAAACdAAB\"}}";
+
+  // sort_keys of the first record in mysql_numbers_test.avro, as JSON.
+  private static final String MYSQL_NUMBERS_SORT_KEYS =
+      "[1628184910000,\"mysql-bin.000025\",78443180]";
 
   private static final String EXPECTED_NUMERIC_RECORD =
       "{\"id\":2,\"bitty\":0,\"booly\":0,\"tiny\":-1,\"small\":-1,\"medium\":-1,"
@@ -140,6 +147,114 @@ public class FormatDatastreamRecordToJsonTest {
       record = dataFileReader.next();
       FormatDatastreamRecordToJson.create().apply(record);
     }
+  }
+
+  @Test
+  public void testSqlServerSortKeys() throws IOException, URISyntaxException {
+    // SQL Server change-tables event from Datastream; sort_keys = [1795996800, 46, 2944, 2, 1].
+    URL resource =
+        getClass()
+            .getClassLoader()
+            .getResource("FormatDatastreamRecordToJsonTest/sqlserver_cdc_sort_keys.avro");
+    File file = new File(resource.toURI());
+    ObjectMapper mapper = new ObjectMapper();
+    GenericRecord record;
+    try (DataFileReader<GenericRecord> dataFileReader =
+        new DataFileReader<>(file, new GenericDatumReader<>())) {
+      record = dataFileReader.next();
+    }
+
+    JsonNode withSortKeys =
+        mapper.readTree(
+            FormatDatastreamRecordToJson.create()
+                .withDatastreamSourceType("sqlserver")
+                .withSortKeys(true)
+                .apply(record)
+                .getOriginalPayload());
+    JsonNode sortKeys = withSortKeys.get("_metadata_sort_keys");
+    assertTrue(sortKeys.isArray());
+    assertEquals("[1795996800,46,2944,2,1]", sortKeys.toString());
+    assertTrue(sortKeys.get(0).isIntegralNumber());
+    assertEquals("0000002E00000B800002", withSortKeys.get("_metadata_lsn").asText());
+
+    JsonNode withoutSortKeys =
+        mapper.readTree(
+            FormatDatastreamRecordToJson.create()
+                .withDatastreamSourceType("sqlserver")
+                .apply(record)
+                .getOriginalPayload());
+    assertFalse(withoutSortKeys.has("_metadata_sort_keys"));
+  }
+
+  @Test
+  public void testMySqlSortKeys() throws IOException, URISyntaxException {
+    // MySQL event from Datastream; its sort_keys hold strings as well as numbers.
+    URL resource =
+        getClass()
+            .getClassLoader()
+            .getResource("FormatDatastreamRecordToJsonTest/mysql_numbers_test.avro");
+    File file = new File(resource.toURI());
+    ObjectMapper mapper = new ObjectMapper();
+    GenericRecord record;
+    try (DataFileReader<GenericRecord> dataFileReader =
+        new DataFileReader<>(file, new GenericDatumReader<>())) {
+      record = dataFileReader.next();
+    }
+
+    JsonNode withSortKeys =
+        mapper.readTree(
+            FormatDatastreamRecordToJson.create()
+                .withSortKeys(true)
+                .apply(record)
+                .getOriginalPayload());
+    assertEquals("mysql", withSortKeys.get("_metadata_source_type").asText());
+    assertEquals(MYSQL_NUMBERS_SORT_KEYS, withSortKeys.get("_metadata_sort_keys").toString());
+
+    JsonNode withoutSortKeys =
+        mapper.readTree(FormatDatastreamRecordToJson.create().apply(record).getOriginalPayload());
+    assertFalse(withoutSortKeys.has("_metadata_sort_keys"));
+  }
+
+  @Test
+  public void testSortKeysElementTypes() throws IOException {
+    // Avro long/int -> JSON integer, double -> JSON number, boolean -> JSON boolean,
+    // Utf8/String -> JSON string, null -> JSON null (same as the JSON-file converter).
+    GenericRecord record =
+        buildRecordWithSortKeys(
+            "mysql-cdc-binlog",
+            Arrays.asList(
+                1640410924408L, new Utf8("mysql-bin.000001"), 4, null, "0/23A81C8", 2.5d, true));
+
+    JsonNode sortKeys =
+        new ObjectMapper()
+            .readTree(
+                FormatDatastreamRecordToJson.create()
+                    .withSortKeys(true)
+                    .apply(record)
+                    .getOriginalPayload())
+            .get("_metadata_sort_keys");
+
+    assertTrue(sortKeys.isArray());
+    assertEquals(
+        "[1640410924408,\"mysql-bin.000001\",4,null,\"0/23A81C8\",2.5,true]", sortKeys.toString());
+    assertTrue(sortKeys.get(2).isIntegralNumber());
+    assertTrue(sortKeys.get(3).isNull());
+    assertTrue(sortKeys.get(5).isDouble());
+    assertTrue(sortKeys.get(6).isBoolean());
+  }
+
+  @Test
+  public void testSortKeysMissing() throws IOException {
+    GenericRecord record = buildRecordWithSortKeys("mysql-cdc-binlog", null);
+    JsonNode output =
+        new ObjectMapper()
+            .readTree(
+                FormatDatastreamRecordToJson.create()
+                    .withSortKeys(true)
+                    .apply(record)
+                    .getOriginalPayload());
+    assertTrue(output.has("_metadata_sort_keys"));
+    assertTrue(output.get("_metadata_sort_keys").isNull());
   }
 
   @Test
@@ -631,6 +746,68 @@ public class FormatDatastreamRecordToJsonTest {
         .type(SchemaBuilder.builder().longType())
         .withDefault(0L)
         .endRecord();
+  }
+
+  /**
+   * Builds a Datastream-like record with the given {@code sort_keys} (items: null, string, long,
+   * double or boolean), or without a {@code sort_keys} field if {@code sortKeys} is null.
+   */
+  private GenericRecord buildRecordWithSortKeys(String readMethod, List<Object> sortKeys) {
+    Schema stringArray = Schema.createArray(Schema.create(Schema.Type.STRING));
+    Schema sourceMetadataSchema =
+        SchemaBuilder.record("source_metadata_sk")
+            .fields()
+            .requiredString("database")
+            .requiredString("table")
+            .requiredString("change_type")
+            .requiredBoolean("is_deleted")
+            .name("primary_keys")
+            .type(stringArray)
+            .noDefault()
+            .endRecord();
+    GenericRecord sourceMetadata = new GenericData.Record(sourceMetadataSchema);
+    sourceMetadata.put("database", "mydb");
+    sourceMetadata.put("table", "users");
+    sourceMetadata.put("change_type", "INSERT");
+    sourceMetadata.put("is_deleted", false);
+    sourceMetadata.put("primary_keys", new GenericData.Array<>(stringArray, List.of("id")));
+    Schema payloadSchema = SchemaBuilder.record("payload_sk").fields().endRecord();
+    Schema sortKeysSchema =
+        Schema.createArray(
+            Schema.createUnion(
+                Schema.create(Schema.Type.NULL),
+                Schema.create(Schema.Type.STRING),
+                Schema.create(Schema.Type.LONG),
+                Schema.create(Schema.Type.DOUBLE),
+                Schema.create(Schema.Type.BOOLEAN)));
+
+    SchemaBuilder.FieldAssembler<Schema> fields =
+        SchemaBuilder.record("record_sk")
+            .fields()
+            .requiredString("stream_name")
+            .requiredLong("read_timestamp")
+            .requiredLong("source_timestamp")
+            .requiredString("read_method")
+            .name("source_metadata")
+            .type(sourceMetadataSchema)
+            .noDefault()
+            .name("payload")
+            .type(payloadSchema)
+            .noDefault();
+    if (sortKeys != null) {
+      fields = fields.name("sort_keys").type(sortKeysSchema).noDefault();
+    }
+    GenericRecord record = new GenericData.Record(fields.endRecord());
+    record.put("stream_name", "test-stream");
+    record.put("read_timestamp", 1000000L);
+    record.put("source_timestamp", 1000000L);
+    record.put("read_method", readMethod);
+    record.put("source_metadata", sourceMetadata);
+    record.put("payload", new GenericData.Record(payloadSchema));
+    if (sortKeys != null) {
+      record.put("sort_keys", new GenericData.Array<>(sortKeysSchema, sortKeys));
+    }
+    return record;
   }
 
   private GenericRecord buildOuterRecord(GenericRecord sourceMetadata, String readMethod) {

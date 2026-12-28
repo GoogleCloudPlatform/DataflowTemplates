@@ -2,11 +2,14 @@
   "SpSchema": {
     "t136": {
       "Name": "Users",
-      "ColIds": ["c142", "c143"],
+      "ColIds": ["c142", "c143", "c144", "c145", "c146"],
       "ShardIdColumn": "",
       "ColDefs": {
         "c142": {"Name": "id", "T": {"Name": "INT64", "IsArray": false}},
-        "c143": {"Name": "time_colm", "T": {"Name": "TIMESTAMP", "IsArray": false}}
+        "c143": {"Name": "time_colm", "T": {"Name": "TIMESTAMP", "IsArray": false}},
+        "c144": {"Name": "date_colm", "T": {"Name": "TIMESTAMP", "IsArray": false}},
+        "c145": {"Name": "tstz_colm", "T": {"Name": "TIMESTAMP", "IsArray": false}},
+        "c146": {"Name": "tsltz_colm", "T": {"Name": "TIMESTAMP", "IsArray": false}}
       },
       "PrimaryKeys": [{"ColId": "c142", "Order": 1}]
     }
@@ -16,10 +19,13 @@
     "t136": {
       "Name": "Users",
       "Schema": "",
-      "ColIds": ["c142", "c143"],
+      "ColIds": ["c142", "c143", "c144", "c145", "c146"],
       "ColDefs": {
         "c142": {"Name": "id", "Type": {"Name": "integer", "ArrayBounds": null}},
-        "c143": {"Name": "time_colm", "Type": {"Name": "timestamp", "Mods": null, "ArrayBounds": null}}
+        "c143": {"Name": "time_colm", "Type": {"Name": "timestamp", "Mods": null, "ArrayBounds": null}},
+        "c144": {"Name": "date_colm", "Type": {"Name": "date", "Mods": null, "ArrayBounds": null}},
+        "c145": {"Name": "tstz_colm", "Type": {"Name": "timestamp with time zone", "Mods": null, "ArrayBounds": null}},
+        "c146": {"Name": "tsltz_colm", "Type": {"Name": "timestamp with local time zone", "Mods": null, "ArrayBounds": null}}
       },
       "PrimaryKeys": [{"ColId": "c142", "Order": 1}]
     }

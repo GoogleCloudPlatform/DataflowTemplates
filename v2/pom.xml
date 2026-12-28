@@ -35,7 +35,7 @@
     <packaging>pom</packaging>
 
     <properties>
-        <jib.maven.version>3.4.0</jib.maven.version>
+        <jib.maven.version>3.5.4</jib.maven.version>
         <kafka-clients.version>3.7.0</kafka-clients.version>
         <base-container-image>gcr.io/dataflow-templates-base/java${java.version}-template-launcher-base</base-container-image>
         <base-container-image.version>latest</base-container-image.version>

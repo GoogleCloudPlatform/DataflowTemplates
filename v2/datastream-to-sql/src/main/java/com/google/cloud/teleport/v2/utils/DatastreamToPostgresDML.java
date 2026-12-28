@@ -247,6 +247,18 @@ public class DatastreamToPostgresDML extends DatastreamToDML {
     }
   }
 
+  /**
+   * Renders one array element. Elements of json[]/jsonb[] arrays are always written as the quoted
+   * JSON text of the element, so scalars such as {@code 2}, {@code true} or {@code "hello"} stay
+   * valid JSON values.
+   */
+  private String arrayElementToSql(JsonNode element, boolean isJsonArray) {
+    if (isJsonArray) {
+      return "'" + escapeStringLiteral(element.toString()) + "'";
+    }
+    return jsonNodeToSql(element);
+  }
+
   private String convertJsonToPostgresArray(String jsonValue, String dataType, String columnName) {
     if (jsonValue == null || jsonValue.equals("''") || jsonValue.equals("")) {
       return getNullValueSql();
@@ -262,6 +274,7 @@ public class DatastreamToPostgresDML extends DatastreamToDML {
       }
 
       JsonNode arrayNode = rootNode.get("nestedArray");
+      boolean isJsonArray = dataType.equals("_JSON") || dataType.equals("_JSONB");
 
       // Handle nested structure with elementValue
       List<String> elements = new ArrayList<>();
@@ -270,12 +283,12 @@ public class DatastreamToPostgresDML extends DatastreamToDML {
           if (element.has("elementValue")) {
             JsonNode elementValue = element.get("elementValue");
             if (!elementValue.isNull()) {
-              elements.add(formatArrayElement(elementValue));
+              elements.add(arrayElementToSql(elementValue, isJsonArray));
             } else {
               elements.add(getNullValueSql());
             }
           } else if (!element.isNull()) {
-            elements.add(formatArrayElement(element));
+            elements.add(arrayElementToSql(element, isJsonArray));
           } else {
             // FIX: Explicitly handle direct nulls in the array
             elements.add(getNullValueSql());
@@ -307,12 +320,5 @@ public class DatastreamToPostgresDML extends DatastreamToDML {
       LOG.error("Error parsing JSON array: {}", jsonValue);
       return getNullValueSql();
     }
-  }
-
-  private String formatArrayElement(JsonNode element) {
-    if (element.isTextual()) {
-      return "\'" + cleanSql(element.textValue()) + "\'";
-    }
-    return element.toString();
   }
 }
