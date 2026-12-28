@@ -2,9 +2,10 @@
 Pub/Sub to BigQuery Vertex AI Inference (YAML) template
 ---
 The Pub/Sub to BigQuery Vertex AI Inference template is a streaming pipeline that
-reads JSON messages from a Pub/Sub subscription, runs real-time online inference
-via RunInference with VertexAIModelHandlerJSON, and writes typed predictions to
-BigQuery while routing Pub/Sub and BigQuery errors to BigQuery dead-letter
+reads text messages from a Pub/Sub subscription, runs real-time online inference
+via RunInference with VertexAIModelHandlerJSON, and writes predictions (input
+fields plus a JSON-encoded STRING prediction column) to BigQuery while routing
+Pub/Sub, inference formatting, and BigQuery errors to BigQuery dead-letter
 tables.
 
 
@@ -22,6 +23,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **gcpProject**: The Google Cloud project ID where the Vertex AI online prediction endpoint is deployed. For example, `my-gcp-project`.
 * **table**: BigQuery table location to write the output to or read from. The name  should be in the format <project>:<dataset>.<table_name>. For write,  the table's schema must match input objects. For example, `my-project:my_dataset.my_table`.
 * **pubsubReadErrorTable**: BigQuery table spec (project:dataset.table) to receive messages that failed parsing in ReadFromPubSub. Created automatically if it does not exist with schema (raw_payload: STRING, error_message: STRING, stack_trace: STRING). For example, `my-project:my_dataset.pubsub_read_errors`.
+* **inferenceErrorTable**: BigQuery table spec (project:dataset.table) to receive records whose model inference output is missing or cannot be JSON-serialized. Created automatically if it does not exist with schema (raw_record: STRING, error_message: STRING, stack_trace: STRING). For example, `my-project:my_dataset.inference_errors`.
 * **bigqueryWriteErrorTable**: BigQuery table spec (project:dataset.table) to receive rows that failed to write to the main BigQuery predictions table. Created automatically if it does not exist with schema (failed_row: RECORD matching the prediction row schema, error_message: STRING). For example, `my-project:my_dataset.bigquery_write_errors`.
 
 ### Optional parameters
@@ -34,9 +36,10 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **timestampAttribute**: Message value to use as element timestamp. If None, uses message  publishing time as the timestamp. Timestamp values should be in one of two formats: 1). A numerical value representing the number of milliseconds since the Unix epoch. 2). A string in RFC 3339 format, UTC timezone. Example: ``2015-10-29T23:41:41.123Z``. The sub-second component of the timestamp is optional, and digits beyond the first three (i.e., time units smaller than milliseconds) may be ignored. For example, `timestamp`.
 * **publishTimeField**: Field to add to output messages with the Pub/Sub message publish time. If None, no such field is added. For example, `publish_time`.
 * **gcpLocation**: The Vertex AI region where the online prediction endpoint is deployed, such as us-central1. For example, `us-central1`. Defaults to: us-central1.
-* **promptColumn**: Name of the input column containing the text payload sent as the prompt field to the Vertex AI prediction endpoint. For example, `prompt`. Defaults to: prompt.
-* **privateEndpoint**: Set to true when calling a private Vertex AI endpoint deployed on a VPC network via Private Services Access. Requires endpointNetwork to also be set. For example, `false`.
-* **endpointNetwork**: Full Compute Engine VPC network resource name in the format projects/<PROJECT_NUMBER>/global/networks/<NETWORK_NAME>. Required when privateEndpoint is true. For example, `projects/123456789/global/networks/my-vpc`.
+* **promptColumn**: Name of the input column containing the text payload sent to the Vertex AI prediction endpoint. For example, `prompt`. Defaults to: prompt.
+* **modelInputField**: The JSON key name used to wrap the input text in each prediction request instance sent to the Vertex AI endpoint (for example, 'prompt', 'text', or 'content'). For example, `prompt`. Defaults to: prompt.
+* **privateEndpoint**: Set to true when calling a private Vertex AI endpoint deployed on a VPC network via Private Services Access. Requires endpointNetwork to also be set, and Dataflow workers must run in the same VPC network (via the network or subnetwork pipeline option). For example, `false`.
+* **endpointNetwork**: Full Compute Engine VPC network resource name in the format projects/<PROJECT_NUMBER>/global/networks/<NETWORK_NAME>. Required when privateEndpoint is true. The Dataflow pipeline's network or subnetwork option must match this VPC network (peered with Vertex AI via Private Services Access). For example, `projects/123456789/global/networks/my-vpc`.
 * **createDisposition**: Specifies whether a table should be created if it does not exist.  Valid inputs are 'CREATE_NEVER' and 'CREATE_IF_NEEDED'. For example, `CREATE_NEVER`. Defaults to: CREATE_NEVER.
 * **writeDisposition**: How to specify if a write should append to an existing table, replace the table, or verify that the table is empty. Note that the dataset being written to must already exist. Unbounded collections can only be written using 'WRITE_EMPTY' or 'WRITE_APPEND'. For example, `WRITE_APPEND`. Defaults to: WRITE_APPEND.
 * **numStreams**: Number of streams defines the parallelism of the BigQueryIO’s Write  transform and roughly corresponds to the number of Storage Write API’s  streams which will be used by the pipeline. See https://cloud.google.com/blog/products/data-analytics/streaming-data-into-bigquery-using-storage-write-api for the recommended values. The default value is 1. For example, `1`.
@@ -137,6 +140,7 @@ export VERTEX_ENDPOINT_ID=<vertexEndpointId>
 export GCP_PROJECT=<gcpProject>
 export TABLE=<table>
 export PUBSUB_READ_ERROR_TABLE=<pubsubReadErrorTable>
+export INFERENCE_ERROR_TABLE=<inferenceErrorTable>
 export BIGQUERY_WRITE_ERROR_TABLE=<bigqueryWriteErrorTable>
 
 ### Optional
@@ -149,6 +153,7 @@ export TIMESTAMP_ATTRIBUTE=<timestampAttribute>
 export PUBLISH_TIME_FIELD=<publishTimeField>
 export GCP_LOCATION=us-central1
 export PROMPT_COLUMN=prompt
+export MODEL_INPUT_FIELD=prompt
 export PRIVATE_ENDPOINT=<privateEndpoint>
 export ENDPOINT_NETWORK=<endpointNetwork>
 export CREATE_DISPOSITION=CREATE_NEVER
@@ -171,6 +176,7 @@ gcloud dataflow flex-template run "pubsub-to-bigquery-vertexai-inference-yaml-jo
   --parameters "gcpProject=$GCP_PROJECT" \
   --parameters "gcpLocation=$GCP_LOCATION" \
   --parameters "promptColumn=$PROMPT_COLUMN" \
+  --parameters "modelInputField=$MODEL_INPUT_FIELD" \
   --parameters "privateEndpoint=$PRIVATE_ENDPOINT" \
   --parameters "endpointNetwork=$ENDPOINT_NETWORK" \
   --parameters "table=$TABLE" \
@@ -178,6 +184,7 @@ gcloud dataflow flex-template run "pubsub-to-bigquery-vertexai-inference-yaml-jo
   --parameters "writeDisposition=$WRITE_DISPOSITION" \
   --parameters "numStreams=$NUM_STREAMS" \
   --parameters "pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE" \
+  --parameters "inferenceErrorTable=$INFERENCE_ERROR_TABLE" \
   --parameters "bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE"
 ```
 
@@ -202,6 +209,7 @@ export VERTEX_ENDPOINT_ID=<vertexEndpointId>
 export GCP_PROJECT=<gcpProject>
 export TABLE=<table>
 export PUBSUB_READ_ERROR_TABLE=<pubsubReadErrorTable>
+export INFERENCE_ERROR_TABLE=<inferenceErrorTable>
 export BIGQUERY_WRITE_ERROR_TABLE=<bigqueryWriteErrorTable>
 
 ### Optional
@@ -214,6 +222,7 @@ export TIMESTAMP_ATTRIBUTE=<timestampAttribute>
 export PUBLISH_TIME_FIELD=<publishTimeField>
 export GCP_LOCATION=us-central1
 export PROMPT_COLUMN=prompt
+export MODEL_INPUT_FIELD=prompt
 export PRIVATE_ENDPOINT=<privateEndpoint>
 export ENDPOINT_NETWORK=<endpointNetwork>
 export CREATE_DISPOSITION=CREATE_NEVER
@@ -227,7 +236,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="pubsub-to-bigquery-vertexai-inference-yaml-job" \
 -DtemplateName="PubSub_To_BigQuery_VertexAI_Inference_Yaml" \
--Dparameters="subscription=$SUBSCRIPTION,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,publishTimeField=$PUBLISH_TIME_FIELD,vertexEndpointId=$VERTEX_ENDPOINT_ID,gcpProject=$GCP_PROJECT,gcpLocation=$GCP_LOCATION,promptColumn=$PROMPT_COLUMN,privateEndpoint=$PRIVATE_ENDPOINT,endpointNetwork=$ENDPOINT_NETWORK,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS,pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE,bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE" \
+-Dparameters="subscription=$SUBSCRIPTION,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,publishTimeField=$PUBLISH_TIME_FIELD,vertexEndpointId=$VERTEX_ENDPOINT_ID,gcpProject=$GCP_PROJECT,gcpLocation=$GCP_LOCATION,promptColumn=$PROMPT_COLUMN,modelInputField=$MODEL_INPUT_FIELD,privateEndpoint=$PRIVATE_ENDPOINT,endpointNetwork=$ENDPOINT_NETWORK,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS,pubsubReadErrorTable=$PUBSUB_READ_ERROR_TABLE,inferenceErrorTable=$INFERENCE_ERROR_TABLE,bigqueryWriteErrorTable=$BIGQUERY_WRITE_ERROR_TABLE" \
 -f yaml
 ```
 
@@ -277,6 +286,7 @@ resource "google_dataflow_flex_template_job" "pubsub_to_bigquery_vertexai_infere
     gcpProject = "<gcpProject>"
     table = "<table>"
     pubsubReadErrorTable = "<pubsubReadErrorTable>"
+    inferenceErrorTable = "<inferenceErrorTable>"
     bigqueryWriteErrorTable = "<bigqueryWriteErrorTable>"
     # format = "JSON"
     # schema = "<schema>"
@@ -287,6 +297,7 @@ resource "google_dataflow_flex_template_job" "pubsub_to_bigquery_vertexai_infere
     # publishTimeField = "<publishTimeField>"
     # gcpLocation = "us-central1"
     # promptColumn = "prompt"
+    # modelInputField = "prompt"
     # privateEndpoint = "<privateEndpoint>"
     # endpointNetwork = "<endpointNetwork>"
     # createDisposition = "CREATE_NEVER"

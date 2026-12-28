@@ -173,29 +173,43 @@ options:
         name: "promptColumn"
         description: "Input column containing the prompt text."
         help: >
-          Name of the input column containing the text payload sent as the
-          prompt field to the Vertex AI prediction endpoint.
+          Name of the input column containing the text payload sent to the
+          Vertex AI prediction endpoint.
         example: "prompt"
         default: "prompt"
         required: false
         type: text
       - order: 5
+        name: "modelInputField"
+        description: "JSON field name expected by the Vertex AI model."
+        help: >
+          The JSON key name used to wrap the input text in each prediction
+          request instance sent to the Vertex AI endpoint (for example,
+          'prompt', 'text', or 'content').
+        example: "prompt"
+        default: "prompt"
+        required: false
+        type: text
+      - order: 6
         name: "privateEndpoint"
         description: "Whether the Vertex AI endpoint is a private endpoint."
         help: >
           Set to true when calling a private Vertex AI endpoint deployed on a
           VPC network via Private Services Access. Requires endpointNetwork to
-          also be set.
+          also be set, and Dataflow workers must run in the same VPC network
+          (via the network or subnetwork pipeline option).
         example: "false"
         required: false
         type: boolean
-      - order: 6
+      - order: 7
         name: "endpointNetwork"
         description: "VPC network resource name for private Vertex AI endpoints."
         help: >
           Full Compute Engine VPC network resource name in the format
           projects/<PROJECT_NUMBER>/global/networks/<NETWORK_NAME>. Required
-          when privateEndpoint is true.
+          when privateEndpoint is true. The Dataflow pipeline's network or
+          subnetwork option must match this VPC network (peered with Vertex AI
+          via Private Services Access).
         example: "projects/123456789/global/networks/my-vpc"
         required: false
         type: text

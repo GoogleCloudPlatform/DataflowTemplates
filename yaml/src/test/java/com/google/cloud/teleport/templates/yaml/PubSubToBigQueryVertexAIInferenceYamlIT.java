@@ -59,6 +59,7 @@ public final class PubSubToBigQueryVertexAIInferenceYamlIT extends TemplateTestB
 
   private static final String TABLE_NAME = "vertex_predictions";
   private static final String PUBSUB_ERROR_TABLE_NAME = "pubsub_read_errors";
+  private static final String INFERENCE_ERROR_TABLE_NAME = "inference_errors";
   private static final String BQ_ERROR_TABLE_NAME = "bigquery_write_errors";
   private static final String VPC_NETWORK_NAME = "default";
 
@@ -100,6 +101,8 @@ public final class PubSubToBigQueryVertexAIInferenceYamlIT extends TemplateTestB
     String datasetId = bigQueryResourceManager.getDatasetId();
     String pubsubErrorsSpec =
         String.format("%s:%s.%s", PROJECT, datasetId, PUBSUB_ERROR_TABLE_NAME);
+    String inferenceErrorsSpec =
+        String.format("%s:%s.%s", PROJECT, datasetId, INFERENCE_ERROR_TABLE_NAME);
     String bqErrorsSpec = String.format("%s:%s.%s", PROJECT, datasetId, BQ_ERROR_TABLE_NAME);
 
     // 2. Setup Pub/Sub topic and subscription.
@@ -119,6 +122,7 @@ public final class PubSubToBigQueryVertexAIInferenceYamlIT extends TemplateTestB
             .addParameter("endpointNetwork", vertexAIEndpointResourceManager.getEndpointNetwork())
             .addParameter("table", toTableSpecLegacy(outputTable))
             .addParameter("pubsubReadErrorTable", pubsubErrorsSpec)
+            .addParameter("inferenceErrorTable", inferenceErrorsSpec)
             .addParameter("bigqueryWriteErrorTable", bqErrorsSpec);
 
     LaunchInfo info = launchTemplate(options);

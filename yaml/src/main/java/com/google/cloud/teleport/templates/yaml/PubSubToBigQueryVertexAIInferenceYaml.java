@@ -27,7 +27,7 @@ import org.apache.beam.sdk.options.Validation;
     type = Template.TemplateType.YAML,
     displayName = "Pub/Sub to BigQuery Vertex AI Inference (YAML)",
     description =
-        "The Pub/Sub to BigQuery Vertex AI Inference template is a streaming pipeline that reads JSON messages from a Pub/Sub subscription, runs real-time online inference via RunInference with VertexAIModelHandlerJSON, and writes typed predictions to BigQuery while routing Pub/Sub and BigQuery errors to BigQuery dead-letter tables.",
+        "The Pub/Sub to BigQuery Vertex AI Inference template is a streaming pipeline that reads text messages from a Pub/Sub subscription, runs real-time online inference via RunInference with VertexAIModelHandlerJSON, and writes predictions (input fields plus a JSON-encoded STRING prediction column) to BigQuery while routing Pub/Sub, inference formatting, and BigQuery errors to BigQuery dead-letter tables.",
     flexContainerName = "pipeline-yaml",
     yamlTemplateFile = "PubSubToBigQueryVertexAIInference.yaml",
     filesToCopy = {
@@ -41,8 +41,8 @@ import org.apache.beam.sdk.options.Validation;
     contactInformation = "https://cloud.google.com/support",
     requirements = {
       "The input Pub/Sub subscription must exist.",
-      "The Vertex AI online prediction endpoint must exist with a deployed model and be accessible to the Dataflow worker service account.",
-      "The target BigQuery dataset must exist."
+      "The Vertex AI online prediction endpoint must exist with a deployed model and be accessible to the Dataflow worker service account. For private endpoints, Dataflow workers must run in the same VPC network as the endpoint (configure the Dataflow network or subnetwork pipeline option to match endpointNetwork, peered via Private Services Access).",
+      "The target BigQuery dataset must exist. When createDisposition is CREATE_NEVER (the default), the target BigQuery table must also exist with columns matching the input schema plus prediction: STRING (for the default JSON schema: request_id: STRING, prompt: STRING, prediction: STRING)."
     },
     streaming = true,
     hidden = false)
@@ -168,33 +168,44 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
       optional = true,
       description = "Input column containing the prompt text.",
       helpText =
-          "Name of the input column containing the text payload sent as the prompt field to the Vertex AI prediction endpoint.",
+          "Name of the input column containing the text payload sent to the Vertex AI prediction endpoint.",
       example = "prompt")
   @Default.String("prompt")
   String getPromptColumn();
 
-  @TemplateParameter.Boolean(
+  @TemplateParameter.Text(
       order = 13,
+      name = "modelInputField",
+      optional = true,
+      description = "JSON field name expected by the Vertex AI model.",
+      helpText =
+          "The JSON key name used to wrap the input text in each prediction request instance sent to the Vertex AI endpoint (for example, 'prompt', 'text', or 'content').",
+      example = "prompt")
+  @Default.String("prompt")
+  String getModelInputField();
+
+  @TemplateParameter.Boolean(
+      order = 14,
       name = "privateEndpoint",
       optional = true,
       description = "Whether the Vertex AI endpoint is a private endpoint.",
       helpText =
-          "Set to true when calling a private Vertex AI endpoint deployed on a VPC network via Private Services Access. Requires endpointNetwork to also be set.",
+          "Set to true when calling a private Vertex AI endpoint deployed on a VPC network via Private Services Access. Requires endpointNetwork to also be set, and Dataflow workers must run in the same VPC network (via the network or subnetwork pipeline option).",
       example = "false")
   Boolean getPrivateEndpoint();
 
   @TemplateParameter.Text(
-      order = 14,
+      order = 15,
       name = "endpointNetwork",
       optional = true,
       description = "VPC network resource name for private Vertex AI endpoints.",
       helpText =
-          "Full Compute Engine VPC network resource name in the format projects/<PROJECT_NUMBER>/global/networks/<NETWORK_NAME>. Required when privateEndpoint is true.",
+          "Full Compute Engine VPC network resource name in the format projects/<PROJECT_NUMBER>/global/networks/<NETWORK_NAME>. Required when privateEndpoint is true. The Dataflow pipeline's network or subnetwork option must match this VPC network (peered with Vertex AI via Private Services Access).",
       example = "projects/123456789/global/networks/my-vpc")
   String getEndpointNetwork();
 
   @TemplateParameter.Text(
-      order = 15,
+      order = 16,
       name = "table",
       optional = false,
       description = "BigQuery table",
@@ -205,7 +216,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getTable();
 
   @TemplateParameter.Text(
-      order = 16,
+      order = 17,
       name = "createDisposition",
       optional = true,
       description = "How to create",
@@ -216,7 +227,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getCreateDisposition();
 
   @TemplateParameter.Text(
-      order = 17,
+      order = 18,
       name = "writeDisposition",
       optional = true,
       description = "How to write",
@@ -227,7 +238,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getWriteDisposition();
 
   @TemplateParameter.Integer(
-      order = 18,
+      order = 19,
       name = "numStreams",
       optional = true,
       description = "Number of streams for BigQuery Storage Write API",
@@ -238,7 +249,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   Integer getNumStreams();
 
   @TemplateParameter.Text(
-      order = 19,
+      order = 20,
       name = "pubsubReadErrorTable",
       optional = false,
       description = "BigQuery dead-letter table for Pub/Sub read errors.",
@@ -249,7 +260,18 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getPubsubReadErrorTable();
 
   @TemplateParameter.Text(
-      order = 20,
+      order = 21,
+      name = "inferenceErrorTable",
+      optional = false,
+      description = "BigQuery dead-letter table for inference output errors.",
+      helpText =
+          "BigQuery table spec (project:dataset.table) to receive records whose model inference output is missing or cannot be JSON-serialized. Created automatically if it does not exist with schema (raw_record: STRING, error_message: STRING, stack_trace: STRING).",
+      example = "my-project:my_dataset.inference_errors")
+  @Validation.Required
+  String getInferenceErrorTable();
+
+  @TemplateParameter.Text(
+      order = 22,
       name = "bigqueryWriteErrorTable",
       optional = false,
       description = "BigQuery dead-letter table for BigQuery write errors.",
