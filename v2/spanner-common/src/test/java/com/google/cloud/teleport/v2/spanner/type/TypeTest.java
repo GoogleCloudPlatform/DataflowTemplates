@@ -63,6 +63,7 @@ public class TypeTest {
     assertEquals("PG_DATE", Type.pgDate().toString());
     assertEquals("PG_TEXT[]", Type.pgArray(Type.pgText()).toString());
     assertEquals("PG_COMMIT_TIMESTAMP", Type.pgCommitTimestamp().toString());
+    assertEquals("PG_SPANNER_TOKENLIST", Type.pgSpannerTokenlist().toString());
   }
 
   @Test
