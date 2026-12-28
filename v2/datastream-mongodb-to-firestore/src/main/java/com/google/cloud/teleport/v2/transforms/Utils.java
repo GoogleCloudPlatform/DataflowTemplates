@@ -110,4 +110,17 @@ public final class Utils {
         ? payload.get(DatastreamConstants.CHANGE_EVENT)
         : payload;
   }
+
+  /** Returns the connection URI without the {@code user:password@} part, for logging. */
+  public static String redactConnectionUri(String uri) {
+    int schemeEnd = uri.indexOf("://");
+    int hostsStart = schemeEnd < 0 ? 0 : schemeEnd + 3;
+    int queryStart = uri.indexOf('?', hostsStart);
+    if (queryStart < 0) {
+      queryStart = uri.length();
+    }
+    // Userinfo ends at the last '@' before the options, so a raw '/' or '@' in it is covered.
+    int at = uri.lastIndexOf('@', queryStart - 1);
+    return at < hostsStart ? uri : uri.substring(0, hostsStart) + uri.substring(at + 1);
+  }
 }

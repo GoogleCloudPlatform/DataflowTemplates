@@ -174,28 +174,49 @@ public class SpannerToOracleTimezoneIT extends SpannerToSourceDbITBase {
   }
 
   private void writeRowInSpanner() {
+    Timestamp ts1 = Timestamp.parseTimestamp("2024-02-02T00:00:00Z");
     Mutation m =
         Mutation.newInsertOrUpdateBuilder("Users")
             .set("id")
             .to(1)
             .set("time_colm")
-            .to(Timestamp.parseTimestamp("2024-02-02T00:00:00Z"))
+            .to(ts1)
+            .set("date_colm")
+            .to(ts1)
+            .set("tstz_colm")
+            .to(ts1)
+            .set("tsltz_colm")
+            .to(ts1)
             .build();
     spannerResourceManager.write(m);
+    Timestamp ts2 = Timestamp.parseTimestamp("2024-02-02T10:00:00Z");
     Mutation m2 =
         Mutation.newInsertOrUpdateBuilder("Users")
             .set("id")
             .to(2)
             .set("time_colm")
-            .to(Timestamp.parseTimestamp("2024-02-02T10:00:00Z"))
+            .to(ts2)
+            .set("date_colm")
+            .to(ts2)
+            .set("tstz_colm")
+            .to(ts2)
+            .set("tsltz_colm")
+            .to(ts2)
             .build();
     spannerResourceManager.write(m2);
+    Timestamp ts3 = Timestamp.parseTimestamp("2024-02-02T20:00:00Z");
     Mutation m3 =
         Mutation.newInsertOrUpdateBuilder("Users")
             .set("id")
             .to(3)
             .set("time_colm")
-            .to(Timestamp.parseTimestamp("2024-02-02T20:00:00Z"))
+            .to(ts3)
+            .set("date_colm")
+            .to(ts3)
+            .set("tstz_colm")
+            .to(ts3)
+            .set("tsltz_colm")
+            .to(ts3)
             .build();
     spannerResourceManager.write(m3);
   }
@@ -209,13 +230,33 @@ public class SpannerToOracleTimezoneIT extends SpannerToSourceDbITBase {
     assertThatResult(result).meetsConditions();
     List<Map<String, Object>> rows =
         SharedOracleReverseITContainer.runQuery(
-            testUsername, "SELECT \"id\",\"time_colm\" FROM \"Users\" ORDER BY \"id\"");
+            testUsername,
+            "SELECT \"id\", "
+                + "TO_CHAR(\"time_colm\", 'YYYY-MM-DD HH24:MI:SS') AS \"time_colm\", "
+                + "TO_CHAR(\"date_colm\", 'YYYY-MM-DD HH24:MI:SS') AS \"date_colm\", "
+                + "TO_CHAR(SYS_EXTRACT_UTC(\"tstz_colm\"), 'YYYY-MM-DD HH24:MI:SS') AS \"tstz_utc\", "
+                + "TO_CHAR(SYS_EXTRACT_UTC(CAST(\"tsltz_colm\" AS TIMESTAMP WITH TIME ZONE)), 'YYYY-MM-DD HH24:MI:SS') AS \"tsltz_utc\" "
+                + "FROM \"Users\" ORDER BY \"id\"");
     assertThat(rows).hasSize(3);
+
+    // Zone-less TIMESTAMP and DATE shift by sourceDbTimezoneOffset (+10:00);
+    // zone-aware TSTZ and TSLTZ preserve the exact UTC instant.
     assertThat(rows.get(0).get("id")).isEqualTo(java.math.BigDecimal.valueOf(1));
-    assertThat(rows.get(0).get("time_colm").toString()).isEqualTo("2024-02-02 10:00:00.0");
+    assertThat(rows.get(0).get("time_colm")).isEqualTo("2024-02-02 10:00:00");
+    assertThat(rows.get(0).get("date_colm")).isEqualTo("2024-02-02 10:00:00");
+    assertThat(rows.get(0).get("tstz_utc")).isEqualTo("2024-02-02 00:00:00");
+    assertThat(rows.get(0).get("tsltz_utc")).isEqualTo("2024-02-02 00:00:00");
+
     assertThat(rows.get(1).get("id")).isEqualTo(java.math.BigDecimal.valueOf(2));
-    assertThat(rows.get(1).get("time_colm").toString()).isEqualTo("2024-02-02 20:00:00.0");
+    assertThat(rows.get(1).get("time_colm")).isEqualTo("2024-02-02 20:00:00");
+    assertThat(rows.get(1).get("date_colm")).isEqualTo("2024-02-02 20:00:00");
+    assertThat(rows.get(1).get("tstz_utc")).isEqualTo("2024-02-02 10:00:00");
+    assertThat(rows.get(1).get("tsltz_utc")).isEqualTo("2024-02-02 10:00:00");
+
     assertThat(rows.get(2).get("id")).isEqualTo(java.math.BigDecimal.valueOf(3));
-    assertThat(rows.get(2).get("time_colm").toString()).isEqualTo("2024-02-03 06:00:00.0");
+    assertThat(rows.get(2).get("time_colm")).isEqualTo("2024-02-03 06:00:00");
+    assertThat(rows.get(2).get("date_colm")).isEqualTo("2024-02-03 06:00:00");
+    assertThat(rows.get(2).get("tstz_utc")).isEqualTo("2024-02-02 20:00:00");
+    assertThat(rows.get(2).get("tsltz_utc")).isEqualTo("2024-02-02 20:00:00");
   }
 }

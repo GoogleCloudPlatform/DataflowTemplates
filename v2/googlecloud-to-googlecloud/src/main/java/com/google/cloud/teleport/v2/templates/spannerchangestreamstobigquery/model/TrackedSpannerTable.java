@@ -110,13 +110,19 @@ public final class TrackedSpannerTable implements Serializable {
             TypesUtils.informationSchemaGoogleSQLTypeToSpannerType(typeString),
             ordinalPosition,
             pkOrdinalPosition);
+    // Keep columns sorted to maintain a deterministic BigQuery table column order (matching the
+    // constructor's ordering used to build TableRow fields and BigQueryDynamicDestinations).
     if (pkOrdinalPosition == -1) {
       this.nonPkColumns.add(newSpannerColumnObj);
+      Collections.sort(this.nonPkColumns, new SortByOrdinalPosition());
       this.nonPkColumnsNamesSet.add(columnName);
     } else {
       this.pkColumns.add(newSpannerColumnObj);
+      Collections.sort(this.pkColumns, new SortByPkOrdinalPosition());
     }
-    this.allColumns.add(newSpannerColumnObj);
+    this.allColumns = new ArrayList<>(this.pkColumns.size() + this.nonPkColumns.size());
+    this.allColumns.addAll(this.pkColumns);
+    this.allColumns.addAll(this.nonPkColumns);
   }
 
   @Override

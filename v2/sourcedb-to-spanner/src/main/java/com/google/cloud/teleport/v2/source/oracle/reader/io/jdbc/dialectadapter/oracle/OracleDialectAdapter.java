@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.beam.sdk.metrics.Counter;
 import org.apache.beam.sdk.metrics.Metrics;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -116,17 +117,40 @@ public class OracleDialectAdapter implements DialectAdapter {
     return "SELECT 1 FROM DUAL WHERE 1=0";
   }
 
+  private String resolveSchemaName(
+      JdbcSchemaReference sourceSchemaReference, Connection conn, DatabaseMetaData metaData)
+      throws SQLException {
+    String namespace = sourceSchemaReference.namespace();
+    if (StringUtils.isNotBlank(namespace)) {
+      return namespace;
+    }
+    // Prefer Connection.getSchema() (SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL in
+    // ojdbc) because DatabaseMetaData.getUserName() returns raw connection credentials verbatim
+    // without uppercasing unquoted Oracle usernames.
+    String currentSchema = conn.getSchema();
+    return StringUtils.isNotBlank(currentSchema) ? currentSchema : metaData.getUserName();
+  }
+
+  private String escapeLikePattern(String value, String escape) {
+    if (value == null || StringUtils.isEmpty(escape)) {
+      return value;
+    }
+    return value
+        .replace(escape, escape + escape)
+        .replace("%", escape + "%")
+        .replace("_", escape + "_");
+  }
+
   @Override
   public ImmutableList<String> discoverTables(
       javax.sql.DataSource dataSource, JdbcSchemaReference sourceSchemaReference)
       throws SchemaDiscoveryException, RetriableSchemaDiscoveryException {
     ImmutableList.Builder<String> tablesBuilder = ImmutableList.builder();
+    String schemaName = null;
     try (Connection conn = dataSource.getConnection()) {
       DatabaseMetaData metaData = conn.getMetaData();
-      String schemaPattern =
-          sourceSchemaReference.namespace() != null
-              ? sourceSchemaReference.namespace()
-              : metaData.getUserName();
+      schemaName = resolveSchemaName(sourceSchemaReference, conn, metaData);
+      String schemaPattern = escapeLikePattern(schemaName, metaData.getSearchStringEscape());
       try (ResultSet rs = metaData.getTables(null, schemaPattern, null, new String[] {"TABLE"})) {
         while (rs.next()) {
           String tableName = rs.getString("TABLE_NAME");
@@ -167,7 +191,7 @@ public class OracleDialectAdapter implements DialectAdapter {
       throw e;
     }
     ImmutableList<String> tables = tablesBuilder.build();
-    LOGGER.info("Discovered Oracle Tables: {}", tables);
+    LOGGER.info("Discovered Oracle Tables for schema {}: {}", schemaName, tables);
     return tables;
   }
 
@@ -182,12 +206,12 @@ public class OracleDialectAdapter implements DialectAdapter {
 
     try (Connection conn = dataSource.getConnection()) {
       DatabaseMetaData metaData = conn.getMetaData();
+      String searchEscape = metaData.getSearchStringEscape();
       String schemaPattern =
-          schemaReference.namespace() != null
-              ? schemaReference.namespace()
-              : metaData.getUserName();
+          escapeLikePattern(resolveSchemaName(schemaReference, conn, metaData), searchEscape);
       for (String table : tables) {
-        try (ResultSet rs = metaData.getColumns(null, schemaPattern, table, null)) {
+        String tablePattern = escapeLikePattern(table, searchEscape);
+        try (ResultSet rs = metaData.getColumns(null, schemaPattern, tablePattern, null)) {
           while (rs.next()) {
             String colName = rs.getString("COLUMN_NAME");
             String typeName = rs.getString("TYPE_NAME");
@@ -262,11 +286,13 @@ public class OracleDialectAdapter implements DialectAdapter {
 
     try (Connection conn = dataSource.getConnection()) {
       DatabaseMetaData metaData = conn.getMetaData();
+      String searchEscape = metaData.getSearchStringEscape();
       String schemaPattern =
-          sourceSchemaReference.namespace() != null
-              ? sourceSchemaReference.namespace()
-              : metaData.getUserName();
+          escapeLikePattern(resolveSchemaName(sourceSchemaReference, conn, metaData), searchEscape);
       for (String table : tables) {
+        String tablePattern = escapeLikePattern(table, searchEscape);
+        // Oracle JDBC evaluates getPrimaryKeys with "k.table_name = :1 AND k.owner LIKE :2 ESCAPE
+        // '/'", so schemaPattern must be LIKE-escaped while table is passed verbatim.
         try (ResultSet rs = metaData.getPrimaryKeys(null, schemaPattern, table)) {
           while (rs.next()) {
             String colName = rs.getString("COLUMN_NAME");
@@ -277,7 +303,9 @@ public class OracleDialectAdapter implements DialectAdapter {
             String columnTypeName = "";
             int stringMaxLength = 0;
             int numericScale = 0;
-            try (ResultSet crs = metaData.getColumns(null, schemaPattern, table, colName)) {
+            String colPattern = escapeLikePattern(colName, searchEscape);
+            try (ResultSet crs =
+                metaData.getColumns(null, schemaPattern, tablePattern, colPattern)) {
               if (crs.next()) {
                 String typeName = crs.getString("TYPE_NAME");
                 if (typeName != null) {

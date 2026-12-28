@@ -286,7 +286,9 @@ public class SqlServerDialectAdapterTest {
   public void testGetCollationsOrderQuery() {
     String query = adapter.getCollationsOrderQuery("UTF-8", "Latin1_General_100_CI_AS_SC", false);
     assertThat(query).startsWith("WITH BaseChars AS");
-    assertThat(query).contains("GENERATE_SERIES(0, 65535)");
+    // GENERATE_SERIES exists only from SQL Server 2022; code points come from a cross join.
+    assertThat(query).doesNotContain("GENERATE_SERIES");
+    assertThat(query).contains("d0.n + 16 * d1.n + 256 * d2.n + 4096 * d3.n AS value");
     assertThat(query).contains("EquivalenceRanks AS");
     assertThat(query).contains("codepoint_rank");
     assertThat(query).contains("is_empty");

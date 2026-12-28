@@ -69,6 +69,7 @@ func main() {
 		flags.ExportProject(),
 		flags.ExportDataset(),
 		flags.ExportTable(),
+		flags.RunStartTime(),
 		flags.StaticOracleHost(),
 		flags.StaticOracleSysPassword(),
 		flags.CloudProxyHost(),

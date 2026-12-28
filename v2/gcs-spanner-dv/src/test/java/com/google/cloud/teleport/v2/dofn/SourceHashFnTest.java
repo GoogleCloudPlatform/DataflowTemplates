@@ -105,6 +105,7 @@ public class SourceHashFnTest {
 
     // Mock DDL behavior
     Table table = mock(Table.class);
+    when(table.columns()).thenReturn(com.google.common.collect.ImmutableList.of());
     when(ddl.table("SpannerTable")).thenReturn(table);
     // Mock PKs
     IndexColumn pkColumn = mock(IndexColumn.class);

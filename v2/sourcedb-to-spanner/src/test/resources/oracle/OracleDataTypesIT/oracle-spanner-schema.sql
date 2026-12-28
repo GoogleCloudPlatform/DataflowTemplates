@@ -404,9 +404,24 @@ CREATE TABLE interval_year_to_month_table (
   interval_year_to_month_col STRING(MAX)
 ) PRIMARY KEY(id);
 
+CREATE TABLE interval_year4_to_month_table (
+  id INT64 NOT NULL,
+  interval_year4_to_month_col STRING(MAX)
+) PRIMARY KEY(id);
+
 CREATE TABLE interval_day_to_second_table (
   id INT64 NOT NULL,
   interval_day_to_second_col STRING(MAX)
+) PRIMARY KEY(id);
+
+CREATE TABLE interval_day3_to_second0_table (
+  id INT64 NOT NULL,
+  interval_day3_to_second0_col STRING(MAX)
+) PRIMARY KEY(id);
+
+CREATE TABLE interval_day2_to_second9_table (
+  id INT64 NOT NULL,
+  interval_day2_to_second9_col STRING(MAX)
 ) PRIMARY KEY(id);
 
 CREATE TABLE raw_table (
@@ -457,6 +472,11 @@ CREATE TABLE nclob_table (
 CREATE TABLE bfile_table (
   id INT64 NOT NULL,
   bfile_col STRING(MAX)
+) PRIMARY KEY(id);
+
+CREATE TABLE bfile_to_bytes_table (
+  id INT64 NOT NULL,
+  bfile_col BYTES(MAX)
 ) PRIMARY KEY(id);
 
 CREATE TABLE bfile_to_varchar_url_table (

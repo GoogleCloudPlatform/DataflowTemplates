@@ -39,9 +39,11 @@ from typing import Any
 from typing import Optional
 from typing import Tuple
 from typing import Union
+from urllib.parse import urlparse
 
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
+import requests
 
 import apache_beam as beam
 from apache_beam.coders import coders
@@ -91,6 +93,7 @@ _WEBHOOK_ALLOWED_METHODS = frozenset({'POST', 'PUT', 'PATCH'})
 _WEBHOOK_KNOWN_KEYS = frozenset({
     'endpoint', 'body', 'method', 'headers', 'scopes', 'timeout_seconds',
     'parallelism', 'callback_frequency_seconds',
+    'restrict_credentials_to_google_apis',
 })
 
 # 4xx codes that are still transient: server is telling us to back off
@@ -513,8 +516,27 @@ class _RateLimitAlerts(beam.DoFn):
         window_str, gap_sec, self._cooldown_seconds)
 
 
+def _attaches_google_credentials(endpoint, restrict_to_google_apis=True):
+  """Returns whether webhook requests to ``endpoint`` carry Google credentials.
+
+  Credentials are only sent over https. By default they are further limited
+  to ``googleapis.com`` hosts; ``restrict_to_google_apis=False`` lifts that.
+  """
+  parsed = urlparse(endpoint)
+  if parsed.scheme != 'https':
+    return False  # Never over plain http, even when unrestricted.
+  if not restrict_to_google_apis:
+    return True
+  # hostname is lowercased and excludes any userinfo and port.
+  host = parsed.hostname or ''
+  return host == 'googleapis.com' or host.endswith('.googleapis.com')
+
+
 class _PostAnomalyToWebhook(beam.DoFn):
-  """POSTs each anomaly to ``webhook_spec.endpoint`` using ADC.
+  """POSTs each anomaly to ``webhook_spec.endpoint``.
+
+  ADC credentials are attached only when ``_attaches_google_credentials``
+  allows it for the endpoint; other requests are sent without them.
 
   String leaves in ``body`` and ``headers`` are format-substituted with
   ``anomaly fields | message_metadata | {anomaly_message}``.
@@ -534,8 +556,13 @@ class _PostAnomalyToWebhook(beam.DoFn):
     self._session = None
 
   def setup(self):
-    creds, _ = google.auth.default(scopes=self._webhook_spec['scopes'])
-    self._session = AuthorizedSession(creds)
+    if _attaches_google_credentials(
+        self._webhook_spec['endpoint'],
+        self._webhook_spec['restrict_credentials_to_google_apis']):
+      creds, _ = google.auth.default(scopes=self._webhook_spec['scopes'])
+      self._session = AuthorizedSession(creds)
+    else:
+      self._session = requests.Session()  # No credentials attached.
 
   def process(self, element):
     key, result = _unnest_key_for_webhook_id(element)
@@ -702,6 +729,10 @@ class AnomalyMonitorOptions(PipelineOptions):
         'Required keys: endpoint (http/https URL), body (JSON object/array). '
         'Optional keys: method (POST/PUT/PATCH, default POST), headers (object), '
         'scopes (list of OAuth scopes; default cloud-platform), '
+        'restrict_credentials_to_google_apis (boolean, default true; Google '
+        'default credentials (for the given scopes) are attached only to '
+        'https://*.googleapis.com endpoints; if false, to any https '
+        'endpoint; never to http endpoints), '
         'timeout_seconds (default 600, i.e. 10 min), parallelism (max '
         'concurrent in-flight '
         'POSTs per worker; default 5), callback_frequency_seconds (how often '
@@ -1016,6 +1047,12 @@ def _parse_webhook_spec(json_str, message_metadata):
         f"--webhook_spec.scopes must be a non-empty list of strings, "
         f"got {scopes!r}")
 
+  restrict_credentials = spec.get('restrict_credentials_to_google_apis', True)
+  if not isinstance(restrict_credentials, bool):
+    raise ValueError(
+        f"--webhook_spec.restrict_credentials_to_google_apis must be a "
+        f"boolean, got {restrict_credentials!r}")
+
   timeout_seconds = spec.get('timeout_seconds', _WEBHOOK_DEFAULT_TIMEOUT_SEC)
   if not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
     raise ValueError(
@@ -1049,6 +1086,7 @@ def _parse_webhook_spec(json_str, message_metadata):
       'method': method,
       'headers': headers,
       'scopes': list(scopes),
+      'restrict_credentials_to_google_apis': restrict_credentials,
       'timeout_seconds': float(timeout_seconds),
       'parallelism': parallelism,
       'callback_frequency_seconds': float(callback_frequency_seconds),
@@ -1199,6 +1237,9 @@ def _check_webhook_spec(options):
   """Validates the webhook spec parses and ADC is obtainable for its scopes."""
   message_metadata = _parse_message_metadata(options.message_metadata)
   spec = _parse_webhook_spec(options.webhook_spec, message_metadata)
+  if not _attaches_google_credentials(
+      spec['endpoint'], spec['restrict_credentials_to_google_apis']):
+    return  # Requests go out without credentials; nothing to check.
 
   try:
     creds, _ = google.auth.default(scopes=spec['scopes'])

@@ -75,6 +75,26 @@ public abstract class TableSplitSpecification implements Serializable {
   public abstract Range initialRange();
 
   /**
+   * How the table is partitioned. Defaults to {@link PartitionStrategy#PRIMARY_KEY}. Tables using
+   * other strategies skip the primary-key partitioning stages and are planned by their strategy
+   * planner.
+   */
+  public abstract PartitionStrategy partitionStrategy();
+
+  /**
+   * Strategy-specific metadata discovered for the table. {@code null} when {@link
+   * #partitionStrategy()} is {@link PartitionStrategy#PRIMARY_KEY}; non-null with a matching {@link
+   * PartitionMetadata#partitionStrategy()} otherwise.
+   */
+  @Nullable
+  public abstract PartitionMetadata partitionMetadata();
+
+  /** True if the table uses the default primary-key partitioning strategy. */
+  public boolean isPrimaryKeyPartitioning() {
+    return partitionStrategy() == PartitionStrategy.PRIMARY_KEY;
+  }
+
+  /**
    * Auto Inference of max partitions similar to <a
    * href=https://github.com/apache/beam/blob/b50ad0fe8fc168eaded62efb08f19cf2aea341e2/sdks/java/io/jdbc/src/main/java/org/apache/beam/sdk/io/jdbc/JdbcIO.java#L1398>JDBCIO#readWithPartitions</a>
    * We scale the square root of partitions to 20 instead of 10 as in the initial split we begin the
@@ -99,8 +119,17 @@ public abstract class TableSplitSpecification implements Serializable {
    * @return a new builder instance.
    */
   public static Builder builder() {
-    return new AutoValue_TableSplitSpecification.Builder();
+    return new AutoValue_TableSplitSpecification.Builder()
+        .setPartitionStrategy(PartitionStrategy.PRIMARY_KEY)
+        .setPartitionMetadata(null);
   }
+
+  /**
+   * Returns a builder initialized with this specification's values.
+   *
+   * @return a builder.
+   */
+  public abstract Builder toBuilder();
 
   @AutoValue.Builder
   public abstract static class Builder {
@@ -129,18 +158,61 @@ public abstract class TableSplitSpecification implements Serializable {
     @Nullable
     abstract Range initialRange();
 
-    abstract ImmutableList<PartitionColumn> partitionColumns();
+    public abstract Builder setPartitionStrategy(PartitionStrategy value);
 
-    abstract Long approxRowCount();
+    abstract PartitionStrategy partitionStrategy();
+
+    public abstract Builder setPartitionMetadata(@Nullable PartitionMetadata value);
+
+    @Nullable
+    abstract PartitionMetadata partitionMetadata();
+
+    abstract Optional<ImmutableList<PartitionColumn>> partitionColumns();
+
+    abstract Optional<Long> approxRowCount();
 
     abstract TableSplitSpecification autoBuild();
 
     public TableSplitSpecification build() {
+      if (partitionStrategy() == PartitionStrategy.PRIMARY_KEY) {
+        Preconditions.checkState(
+            partitionColumns().isPresent(),
+            "Table %s is partitioned by primary key but has no partition columns",
+            tableIdentifier());
+        Preconditions.checkState(
+            approxRowCount().isPresent(),
+            "Table %s is partitioned by primary key but approxRowCount was not set",
+            tableIdentifier());
+        Preconditions.checkState(
+            partitionMetadata() == null,
+            "Table %s is partitioned by primary key and can't have partition metadata",
+            tableIdentifier());
+      } else {
+        Preconditions.checkState(
+            partitionMetadata() != null
+                && partitionMetadata().partitionStrategy() == partitionStrategy(),
+            "Table %s uses partition strategy %s but has incompatible partition metadata: %s",
+            tableIdentifier(),
+            partitionStrategy(),
+            partitionMetadata());
+        Preconditions.checkState(
+            initialRange() == null,
+            "Table %s uses partition strategy %s and can't have an initial range",
+            tableIdentifier(),
+            partitionStrategy());
+        if (!partitionColumns().isPresent()) {
+          setPartitionColumns(ImmutableList.of());
+        }
+        if (!approxRowCount().isPresent()) {
+          setApproxRowCount(0L);
+        }
+      }
+
       long maxPartitionsHint;
       if (maxPartitionsHint().isPresent()) {
         maxPartitionsHint = maxPartitionsHint().get();
       } else {
-        maxPartitionsHint = inferMaxPartitions(approxRowCount());
+        maxPartitionsHint = inferMaxPartitions(approxRowCount().get());
         setMaxPartitionsHint(maxPartitionsHint);
       }
 
@@ -151,7 +223,7 @@ public abstract class TableSplitSpecification implements Serializable {
       if (!splitStagesCount().isPresent()) {
         setSplitStagesCount(
             logToBaseTwo(maxPartitionsHint)
-                + partitionColumns().size()
+                + partitionColumns().get().size()
                 + 1 /* For initial counts */);
       }
 
@@ -164,12 +236,12 @@ public abstract class TableSplitSpecification implements Serializable {
             "Initial range table identifier %s does not match table split specification identifier %s",
             curRange.tableIdentifier(),
             tableIdentifier());
-        for (PartitionColumn col : partitionColumns()) {
+        for (PartitionColumn col : partitionColumns().get()) {
           Preconditions.checkState(
               curRange.colName().equals(col.columnName()),
               "Initial range column path %s does not match partition columns %s",
               initialRange(),
-              partitionColumns());
+              partitionColumns().get());
           if (curRange.hasChildRange()) {
             curRange = curRange.childRange();
           } else {
