@@ -117,8 +117,6 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${surefire.version}</version>
         <configuration>
-          <!-- Always run all the observers -->
-          <testFailureIgnore>true</testFailureIgnore>
           <reportFormat>html</reportFormat>
         </configuration>
       </plugin>

@@ -26,6 +26,7 @@ var (
 	dexportDataset string
 	dexportTable   string
 	dspecPath      string
+	drunStartTime  string
 )
 
 // Registers all common flags. Must be called before flag.Parse().
@@ -34,6 +35,7 @@ func RegisterLtFlags() {
 	flag.StringVar(&dexportDataset, "lt-export-dataset", "", "The GCP BigQuery dataset to export metrics")
 	flag.StringVar(&dexportTable, "lt-export-table", "", "A GCP BigQuery table to store metrics")
 	flag.StringVar(&dspecPath, "lt-spec-path", "", "(optional) Custom template spec GCS path")
+	flag.StringVar(&drunStartTime, "lt-run-start-time", "", "(optional) ISO-8601 UTC start timestamp of the load test run for observer freshness filtering")
 }
 
 func ExportProject() string {
@@ -51,6 +53,13 @@ func ExportTable() string {
 func SpecPath() string {
 	if dspecPath != "" {
 		return "-DspecPath=" + dspecPath
+	}
+	return ""
+}
+
+func RunStartTime() string {
+	if drunStartTime != "" {
+		return "-DrunStartTime=" + drunStartTime
 	}
 	return ""
 }

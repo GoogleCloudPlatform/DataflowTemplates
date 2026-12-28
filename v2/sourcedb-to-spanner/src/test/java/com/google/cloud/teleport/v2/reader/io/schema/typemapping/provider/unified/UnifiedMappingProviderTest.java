@@ -86,6 +86,7 @@ public class UnifiedMappingProviderTest {
         .add(UnifiedMappingProvider.Type.TIME)
         .add(UnifiedMappingProvider.Type.TIME_INTERVAL)
         .add(UnifiedMappingProvider.Type.TIMESTAMP)
+        .add(UnifiedMappingProvider.Type.TIMESTAMP_NANO)
         .add(UnifiedMappingProvider.Type.TIMESTAMP_WITH_TIME_ZONE)
         .add(UnifiedMappingProvider.Type.TIME_WITH_TIME_ZONE)
         .add(UnifiedMappingProvider.Type.UNSUPPORTED)
@@ -122,6 +123,13 @@ public class UnifiedMappingProviderTest {
         .put("TIME", "{\"type\":\"long\", \"logicalType\":\"time-micros\"}")
         .put("TIME_INTERVAL", "{\"type\":\"long\", \"logicalType\":\"time-interval-micros\"}")
         .put("TIMESTAMP", "{\"type\":\"long\", \"logicalType\":\"timestamp-micros\"}")
+        .put(
+            "TIMESTAMP_NANO",
+            "{\"type\":\"record\","
+                + "\"name\":\"timestampNano\","
+                + "\"fields\":["
+                + "{\"name\":\"seconds\",\"type\":\"long\"},"
+                + "{\"name\":\"nanos\",\"type\":\"int\"}]}")
         .put(
             "TIMESTAMP_WITH_TIME_ZONE",
             "{\"type\":\"record\","

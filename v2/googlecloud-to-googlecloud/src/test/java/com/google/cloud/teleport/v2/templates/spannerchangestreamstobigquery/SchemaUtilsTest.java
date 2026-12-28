@@ -1339,4 +1339,69 @@ public class SchemaUtilsTest {
     assertThat((List<String>) tableRow.get(colName)).containsExactlyElementsIn(expectedUuidList);
     assertThat(tableRow.get("_type_" + colName)).isEqualTo("ARRAY<UUID>");
   }
+
+  @Test
+  public void testAddSpannerNonPkColumnsToTableRowForInsertWithNullNewValues() {
+    TableRow tableRow = new TableRow();
+    SpannerToBigQueryUtils.addSpannerNonPkColumnsToTableRow(
+        null, spannerColumnsOfAllTypes, tableRow, ModType.INSERT);
+
+    for (TrackedSpannerColumn column : spannerColumnsOfAllTypes) {
+      assertThat(tableRow.containsKey(column.getName())).isTrue();
+      assertThat(tableRow.get(column.getName())).isNull();
+      assertThat(tableRow.get("_type_" + column.getName()))
+          .isEqualTo(SpannerToBigQueryUtils.cleanSpannerType(column.getType().toString()));
+    }
+    assertThat(tableRow.size()).isEqualTo(spannerColumnsOfAllTypes.size() * 2);
+  }
+
+  @Test
+  public void testAddSpannerNonPkColumnsToTableRowForInsertWithEmptyNewValues() {
+    TableRow tableRow = new TableRow();
+    SpannerToBigQueryUtils.addSpannerNonPkColumnsToTableRow(
+        "", spannerColumnsOfAllTypes, tableRow, ModType.INSERT);
+
+    for (TrackedSpannerColumn column : spannerColumnsOfAllTypes) {
+      assertThat(tableRow.containsKey(column.getName())).isTrue();
+      assertThat(tableRow.get(column.getName())).isNull();
+      assertThat(tableRow.get("_type_" + column.getName()))
+          .isEqualTo(SpannerToBigQueryUtils.cleanSpannerType(column.getType().toString()));
+    }
+    assertThat(tableRow.size()).isEqualTo(spannerColumnsOfAllTypes.size() * 2);
+  }
+
+  @Test
+  public void testAddTrackedSpannerColumnKeepsColumnsOrdered() {
+    TrackedSpannerTable dynamicTable =
+        new TrackedSpannerTable("Singers", Collections.emptyList(), Collections.emptyList());
+    // Add non-PK and PK columns interleaved and out of ordinal order.
+    dynamicTable.addTrackedSpannerColumn("LastName", "STRING", 4, -1, Dialect.GOOGLE_STANDARD_SQL);
+    dynamicTable.addTrackedSpannerColumn("AlbumId", "INT64", -1, 2, Dialect.GOOGLE_STANDARD_SQL);
+    dynamicTable.addTrackedSpannerColumn("FirstName", "STRING", 3, -1, Dialect.GOOGLE_STANDARD_SQL);
+    dynamicTable.addTrackedSpannerColumn("SingerId", "INT64", -1, 1, Dialect.GOOGLE_STANDARD_SQL);
+
+    List<TrackedSpannerColumn> expectedPkColumns =
+        ImmutableList.of(
+            TrackedSpannerColumn.create("SingerId", Type.int64(), -1, 1),
+            TrackedSpannerColumn.create("AlbumId", Type.int64(), -1, 2));
+    List<TrackedSpannerColumn> expectedNonPkColumns =
+        ImmutableList.of(
+            TrackedSpannerColumn.create("FirstName", Type.string(), 3, -1),
+            TrackedSpannerColumn.create("LastName", Type.string(), 4, -1));
+    TrackedSpannerTable constructorTable =
+        new TrackedSpannerTable("Singers", expectedPkColumns, expectedNonPkColumns);
+
+    assertThat(dynamicTable).isEqualTo(constructorTable);
+    assertThat(dynamicTable.getPkColumns())
+        .containsExactlyElementsIn(constructorTable.getPkColumns())
+        .inOrder();
+    assertThat(dynamicTable.getNonPkColumns())
+        .containsExactlyElementsIn(constructorTable.getNonPkColumns())
+        .inOrder();
+    assertThat(dynamicTable.getAllColumns())
+        .containsExactlyElementsIn(constructorTable.getAllColumns())
+        .inOrder();
+    assertThat(dynamicTable.getNonPkColumnsNamesSet())
+        .isEqualTo(constructorTable.getNonPkColumnsNamesSet());
+  }
 }

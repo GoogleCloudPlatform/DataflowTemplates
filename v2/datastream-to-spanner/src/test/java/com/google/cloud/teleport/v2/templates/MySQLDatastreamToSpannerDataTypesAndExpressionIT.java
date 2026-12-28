@@ -528,7 +528,7 @@ public class MySQLDatastreamToSpannerDataTypesAndExpressionIT extends DataStream
         "integer_to_string",
         createRows("integer_to_string", "30", "2147483647", "-2147483648", "NULL"));
     expectedData.put("test_json", createRows("test_json", "{\"k1\":\"v1\"}", "NULL"));
-    expectedData.put("json_to_string", createRows("json_to_string", "{\"k1\": \"v1\"}", "NULL"));
+    expectedData.put("json_to_string", createRows("json_to_string", "{\"k1\":\"v1\"}", "NULL"));
     expectedData.put("longblob", createRows("longblob", "eDU4MDA=", "/".repeat(87380), "NULL"));
     expectedData.put(
         "longblob_to_string",

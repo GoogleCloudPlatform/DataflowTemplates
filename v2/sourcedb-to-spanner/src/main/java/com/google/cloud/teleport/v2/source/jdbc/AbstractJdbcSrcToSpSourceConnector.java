@@ -80,6 +80,14 @@ public abstract class AbstractJdbcSrcToSpSourceConnector implements ISrcToSpSour
   /** Gets the JDBC IO wrapper configuration builder with source-specific defaults. */
   public abstract JdbcIOWrapperConfig.Builder getJdbcIOWrapperConfigBuilder();
 
+  /**
+   * Gets the JDBC IO wrapper configuration builder with source-specific defaults for a shard
+   * namespace.
+   */
+  public JdbcIOWrapperConfig.Builder getJdbcIOWrapperConfigBuilder(String namespace) {
+    return getJdbcIOWrapperConfigBuilder();
+  }
+
   // TODO(vardhanvthigle): Standardize for Css.
   /** Gets the SourceSchemaReference. */
   public abstract SourceSchemaReference getSourceSchemaReference(String dbName, String namespace);

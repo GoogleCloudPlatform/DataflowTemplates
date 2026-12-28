@@ -22,7 +22,10 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,6 +41,10 @@ import com.google.cloud.teleport.v2.transforms.CreateDml;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import com.google.common.truth.Truth;
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -108,6 +115,39 @@ public class DatastreamToDMLTest {
     assertEquals(expectedNullByteTextContent, testNullByteSqlContent);
   }
 
+  private static String textValueSql(DatastreamToDML dmlBuilder, String value) {
+    JsonNode rowObj = new ObjectMapper().createObjectNode().put("text_column", value);
+    return dmlBuilder.getValueSql(rowObj, "text_column", new HashMap<>());
+  }
+
+  /** Test that {@link DatastreamToMySQLDML#getValueSql} doubles backslashes in text values. */
+  @Test
+  public void testMySqlGetValueSqlDoublesBackslashes() {
+    String[][] cases = {
+      // {source value, expected SQL literal}
+      {"a\\'b", "'a\\\\''b'"},
+      {"abc\\", "'abc\\\\'"},
+      {"C:\\temp\\new", "'C:\\\\temp\\\\new'"},
+    };
+    for (String[] c : cases) {
+      Truth.assertWithMessage("value: %s", c[0])
+          .that(textValueSql(DatastreamToMySQLDML.of(null), c[0]))
+          .isEqualTo(c[1]);
+    }
+  }
+
+  /** Regression guard: MySQL text values keep doubling single quotes. */
+  @Test
+  public void testMySqlGetValueSqlDoublesSingleQuotes() {
+    assertEquals("'it''s'", textValueSql(DatastreamToMySQLDML.of(null), "it's"));
+  }
+
+  /** Regression guard: Postgres text values keep backslashes unchanged. */
+  @Test
+  public void testPostgresGetValueSqlKeepsBackslashes() {
+    assertEquals("'C:\\temp'", textValueSql(DatastreamToPostgresDML.of(null), "C:\\temp"));
+  }
+
   /**
    * Test whether {@link DatastreamToPostgresDML#getValueSql(JsonNode, String, Map)} converts array
    * data into correct integer array syntax.
@@ -141,13 +181,50 @@ public class DatastreamToDMLTest {
     // Arrange
     DatastreamToPostgresDML dmlBuilder = DatastreamToPostgresDML.of(null);
     String inputJsonWithQuotes = "{\"key\\\"\":\"val'ue\"}";
-    String expectedOutput = "'\"key\\\"\"=>\"val'ue\"'";
+    String expectedOutput = "'\"key\\\"\"=>\"val''ue\"'";
 
     // Act
     String actualOutput = dmlBuilder.convertJsonToHstoreLiteral(inputJsonWithQuotes);
 
     // Assert
     assertEquals(expectedOutput, actualOutput);
+  }
+
+  /**
+   * Test whether {@link DatastreamToPostgresDML#convertJsonToHstoreLiteral(String)} prevents SQL
+   * injection by escaping single quotes and stripping null bytes in HSTORE keys and values.
+   */
+  @Test
+  public void testHstoreConversion_preventsSqlInjection() {
+    DatastreamToPostgresDML dmlBuilder = DatastreamToPostgresDML.of(null);
+
+    assertEquals(
+        "'\"a'', 1); --\"=>\"b\"'",
+        dmlBuilder.convertJsonToHstoreLiteral("{\"a', 1); --\":\"b\"}"));
+    assertEquals(
+        "'\"key\"=>\"val'', 1); --\"'",
+        dmlBuilder.convertJsonToHstoreLiteral("{\"key\":\"val', 1); --\"}"));
+    assertEquals(
+        "'\"k\\\\''\"=>\"v\\\\''\"'",
+        dmlBuilder.convertJsonToHstoreLiteral("{\"k\\\\'\\u0000\":\"v\\\\'\\u0000\"}"));
+  }
+
+  /**
+   * Test whether {@link DatastreamToPostgresDML#getValueSql(JsonNode, String, Map)} escapes single
+   * quotes for HSTORE columns provided as both JSON objects and JSON strings.
+   */
+  @Test
+  public void testHstoreTypeCoercion_escapesSingleQuotes() {
+    DatastreamToPostgresDML dmlBuilder = DatastreamToPostgresDML.of(null);
+    Map<String, String> tableSchema = new HashMap<>();
+    tableSchema.put("hstore_col", "HSTORE");
+    String expected = "'\"a'', 1); --\"=>\"b''c\"'::hstore";
+
+    JsonNode objectRowObj = getRowObj("{\"hstore_col\":{\"a', 1); --\":\"b'c\"}}");
+    assertEquals(expected, dmlBuilder.getValueSql(objectRowObj, "hstore_col", tableSchema));
+
+    JsonNode stringRowObj = getRowObj("{\"hstore_col\":\"{\\\"a', 1); --\\\":\\\"b'c\\\"}\"}");
+    assertEquals(expected, dmlBuilder.getValueSql(stringRowObj, "hstore_col", tableSchema));
   }
 
   /**
@@ -391,7 +468,7 @@ public class DatastreamToDMLTest {
     Map<String, String> tableSchema = new HashMap<>();
     tableSchema.put("jsonb_array", "_JSONB"); // Explicitly specify JSONB array type
     DatastreamToPostgresDML dml = DatastreamToPostgresDML.of(null);
-    String expected = "ARRAY[{\"a\":1,\"b\":\"test\"},{\"c\":true}]::jsonb[]";
+    String expected = "ARRAY['{\"a\":1,\"b\":\"test\"}','{\"c\":true}']::jsonb[]";
 
     String actual = dml.getValueSql(rowObj, "jsonb_array", tableSchema);
 
@@ -462,11 +539,93 @@ public class DatastreamToDMLTest {
     Map<String, String> tableSchema = new HashMap<>();
     tableSchema.put("json_array", "_JSON"); // Explicitly specify JSON array type
     DatastreamToPostgresDML dml = DatastreamToPostgresDML.of(null);
-    String expected = "ARRAY[{\"x\":10,\"y\":\"abc\"},{\"z\":false}]::json[]";
+    String expected = "ARRAY['{\"x\":10,\"y\":\"abc\"}','{\"z\":false}']::json[]";
 
     String actual = dml.getValueSql(rowObj, "json_array", tableSchema);
 
     assertEquals(expected, actual);
+  }
+
+  /** Test that a JSON array element of a json[]/jsonb[] column is one quoted string literal. */
+  @Test
+  public void testJsonArrayElementThatIsAnArray() {
+    String arrayJson =
+        "{\"array_col\": {\"nestedArray\": ["
+            + "  {\"nestedArray\": null, \"elementValue\": [\"it's \\\"q\\\"]\", 1]}"
+            + "], \"elementValue\": null}}";
+    JsonNode rowObj = getRowObj(arrayJson);
+    String[][] cases = {
+      // {column type, expected SQL}
+      {"_JSON", "ARRAY['[\"it''s \\\"q\\\"]\",1]']::json[]"},
+      {"_JSONB", "ARRAY['[\"it''s \\\"q\\\"]\",1]']::jsonb[]"},
+    };
+    for (String[] c : cases) {
+      Map<String, String> tableSchema = new HashMap<>();
+      tableSchema.put("array_col", c[0]);
+      Truth.assertWithMessage("type: %s", c[0])
+          .that(DatastreamToPostgresDML.of(null).getValueSql(rowObj, "array_col", tableSchema))
+          .isEqualTo(c[1]);
+    }
+  }
+
+  /** Test that scalar elements of a json[]/jsonb[] column are written as quoted JSON text. */
+  @Test
+  public void testJsonArrayScalarElements() {
+    String arrayJson =
+        "{\"array_col\": {\"nestedArray\": ["
+            + "  {\"nestedArray\": null, \"elementValue\": {\"a\": 1}},"
+            + "  {\"nestedArray\": null, \"elementValue\": 2},"
+            + "  {\"nestedArray\": null, \"elementValue\": true},"
+            + "  {\"nestedArray\": null, \"elementValue\": \"it's\"},"
+            + "  {\"nestedArray\": null, \"elementValue\": null}"
+            + "], \"elementValue\": null}}";
+    JsonNode rowObj = getRowObj(arrayJson);
+    String[][] cases = {
+      // {column type, expected SQL}
+      {"_JSON", "ARRAY['{\"a\":1}','2','true','\"it''s\"',NULL]::json[]"},
+      {"_JSONB", "ARRAY['{\"a\":1}','2','true','\"it''s\"',NULL]::jsonb[]"},
+    };
+    for (String[] c : cases) {
+      Map<String, String> tableSchema = new HashMap<>();
+      tableSchema.put("array_col", c[0]);
+      Truth.assertWithMessage("type: %s", c[0])
+          .that(DatastreamToPostgresDML.of(null).getValueSql(rowObj, "array_col", tableSchema))
+          .isEqualTo(c[1]);
+    }
+  }
+
+  /** Test that an object value for a text column is a quoted string literal of its JSON text. */
+  @Test
+  public void testObjectValueForTextColumn() {
+    JsonNode rowObj = getRowObj("{\"text_col\": {\"k\": \"v\", \"p\": \"C:\\\\t\"}}");
+    Map<String, String> tableSchema = new HashMap<>();
+    tableSchema.put("text_col", "TEXT");
+
+    assertEquals(
+        "'{\"k\":\"v\",\"p\":\"C:\\\\t\"}'",
+        DatastreamToPostgresDML.of(null).getValueSql(rowObj, "text_col", tableSchema));
+    // MySQL also doubles the backslashes of the JSON text.
+    assertEquals(
+        "'{\"k\":\"v\",\"p\":\"C:\\\\\\\\t\"}'",
+        DatastreamToMySQLDML.of(null).getValueSql(rowObj, "text_col", tableSchema));
+  }
+
+  /**
+   * Regression guard: JSONB objects with single quotes, numbers and booleans keep their SQL form.
+   */
+  @Test
+  public void testJsonbObjectAndScalarValues() {
+    JsonNode rowObj =
+        getRowObj("{\"jsonb_col\": {\"k\": \"it's\"}, \"num_col\": 12.5, \"bool_col\": true}");
+    Map<String, String> tableSchema = new HashMap<>();
+    tableSchema.put("jsonb_col", "JSONB");
+    tableSchema.put("num_col", "NUMERIC");
+    tableSchema.put("bool_col", "BOOLEAN");
+    DatastreamToPostgresDML dml = DatastreamToPostgresDML.of(null);
+
+    assertEquals("'{\"k\":\"it''s\"}'", dml.getValueSql(rowObj, "jsonb_col", tableSchema));
+    assertEquals("12.5", dml.getValueSql(rowObj, "num_col", tableSchema));
+    assertEquals("true", dml.getValueSql(rowObj, "bool_col", tableSchema));
   }
 
   /**
@@ -1492,5 +1651,76 @@ public class DatastreamToDMLTest {
         "'{\"a\":1,\"b\":\"test\"}','{\"c\":true,\"d\":[1,2]}',"
             + "decode('aGVsbG9fd29ybGQ=','base64'),'Top.Science.Astronomy'::ltree",
         dml.getColumnsValuesSql(rowObj, tableSchema));
+  }
+
+  /** Returns metadata reporting one column {@code column} of type {@code type} as the PK. */
+  private static DatabaseMetaData mockSingleColumnMetaData(String column, String type)
+      throws SQLException {
+    ResultSet columns = mock(ResultSet.class);
+    when(columns.next()).thenReturn(true, false);
+    when(columns.getString("COLUMN_NAME")).thenReturn(column);
+    when(columns.getString("TYPE_NAME")).thenReturn(type);
+    ResultSet primaryKeys = mock(ResultSet.class);
+    when(primaryKeys.next()).thenReturn(true, false);
+    when(primaryKeys.getString("COLUMN_NAME")).thenReturn(column);
+
+    DatabaseMetaData metaData = mock(DatabaseMetaData.class);
+    when(metaData.getColumns(any(), any(), any(), any())).thenReturn(columns);
+    when(metaData.getPrimaryKeys(any(), any(), any())).thenReturn(primaryKeys);
+    return metaData;
+  }
+
+  private static DataSourceConfiguration configFor(DatabaseMetaData metaData) throws SQLException {
+    Connection connection = mock(Connection.class);
+    when(connection.getMetaData()).thenReturn(metaData);
+    DataSource dataSource = mock(DataSource.class);
+    when(dataSource.getConnection()).thenReturn(connection);
+    DataSourceConfiguration config = mock(DataSourceConfiguration.class);
+    when(config.buildDatasource()).thenReturn(dataSource);
+    return config;
+  }
+
+  @Test
+  public void testSchemaCaches_areSeparatePerConfiguration() throws SQLException {
+    DatastreamToPostgresDML alpha =
+        DatastreamToPostgresDML.of(configFor(mockSingleColumnMetaData("alpha_id", "INT8")));
+    DatastreamToPostgresDML beta =
+        DatastreamToPostgresDML.of(configFor(mockSingleColumnMetaData("beta_id", "TEXT")));
+
+    assertThat(alpha.getTableSchema("db", "sch", "tbl")).containsExactly("alpha_id", "INT8");
+    assertThat(beta.getTableSchema("db", "sch", "tbl")).containsExactly("beta_id", "TEXT");
+    assertThat(alpha.getPrimaryKeys("db", "sch", "tbl", getRowObj("{\"alpha_id\": 1}")))
+        .containsExactly("alpha_id");
+    assertThat(beta.getPrimaryKeys("db", "sch", "tbl", getRowObj("{\"beta_id\": \"b\"}")))
+        .containsExactly("beta_id");
+  }
+
+  /** Test that a converter without a configuration uses the DataSource from getDataSource(). */
+  @Test
+  public void testSchemaCaches_withoutConfigurationUseOverriddenDataSource() throws SQLException {
+    DataSource dataSource =
+        configFor(mockSingleColumnMetaData("local_id", "INT8")).buildDatasource();
+    DatastreamToPostgresDML dml = spy(DatastreamToPostgresDML.of(null));
+    doReturn(dataSource).when(dml).getDataSource();
+
+    assertThat(dml.getTableSchema("db", "sch", "tbl")).containsExactly("local_id", "INT8");
+    assertThat(dml.getPrimaryKeys("db", "sch", "tbl", getRowObj("{\"local_id\": 1}")))
+        .containsExactly("local_id");
+  }
+
+  /** Regression guard: converters with the same configuration share one cache. */
+  @Test
+  public void testSchemaCaches_areSharedForSameConfiguration() throws SQLException {
+    DatabaseMetaData metaData = mockSingleColumnMetaData("id", "INT8");
+    DataSourceConfiguration config = configFor(metaData);
+    JsonNode rowObj = getRowObj("{\"id\": 1}");
+
+    for (DatastreamToPostgresDML dml :
+        Arrays.asList(DatastreamToPostgresDML.of(config), DatastreamToPostgresDML.of(config))) {
+      assertThat(dml.getTableSchema("db", "sch", "shared_tbl")).containsExactly("id", "INT8");
+      assertThat(dml.getPrimaryKeys("db", "sch", "shared_tbl", rowObj)).containsExactly("id");
+    }
+    verify(metaData, times(1)).getColumns("db", "sch", "shared_tbl", null);
+    verify(metaData, times(1)).getPrimaryKeys("db", "sch", "shared_tbl");
   }
 }

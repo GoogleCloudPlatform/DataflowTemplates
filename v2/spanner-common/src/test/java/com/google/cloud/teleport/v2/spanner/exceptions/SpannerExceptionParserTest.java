@@ -92,6 +92,24 @@ public class SpannerExceptionParserTest {
               SpannerExceptionFactory.newSpannerException(
                   ErrorCode.FAILED_PRECONDITION, "title must not be NULL in table Books"),
               SpannerMigrationException.ErrorCode.SPANNER_NULL_VALUE_FOR_REQUIRED_COLUMN);
+          // Spanner's error for an insert that leaves out a NOT NULL column.
+          put(
+              SpannerExceptionFactory.newSpannerException(
+                  ErrorCode.FAILED_PRECONDITION,
+                  "io.grpc.StatusRuntimeException: FAILED_PRECONDITION: A potentially-new row in table BAD_T does not specify a non-null value for these NOT NULL columns: SPANNER_ONLY."),
+              SpannerMigrationException.ErrorCode.SPANNER_NULL_VALUE_FOR_REQUIRED_COLUMN);
+          // The same error from the Spanner emulator.
+          put(
+              SpannerExceptionFactory.newSpannerException(
+                  ErrorCode.FAILED_PRECONDITION,
+                  "io.grpc.StatusRuntimeException: FAILED_PRECONDITION: A new row in table notes does not specify a non-null value for NOT NULL column: spanner_only"),
+              SpannerMigrationException.ErrorCode.SPANNER_NULL_VALUE_FOR_REQUIRED_COLUMN);
+          // Spanner's error for a value longer than its STRING(N) / character varying(N) column.
+          put(
+              SpannerExceptionFactory.newSpannerException(
+                  ErrorCode.FAILED_PRECONDITION,
+                  "io.grpc.StatusRuntimeException: FAILED_PRECONDITION: New value exceeds the maximum size limit for this column in this database: notes.v, size: 20, limit: 5."),
+              SpannerMigrationException.ErrorCode.SPANNER_VALUE_TOO_LARGE);
           put(
               SpannerExceptionFactory.newSpannerException(
                   ErrorCode.FAILED_PRECONDITION,

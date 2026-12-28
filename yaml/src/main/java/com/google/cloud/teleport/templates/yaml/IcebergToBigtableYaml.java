@@ -147,6 +147,7 @@ public interface IcebergToBigtableYaml {
       helpText =
           "Whether to append the created fields to the set of fields already present, outputting a union of both the new fields and the original fields for each record. Defaults to false.",
       example = "false")
+  @Default.Boolean(false)
   Boolean getAppend();
 
   @TemplateParameter.Text(

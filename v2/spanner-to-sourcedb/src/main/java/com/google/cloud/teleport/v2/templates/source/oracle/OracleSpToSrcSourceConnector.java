@@ -26,22 +26,64 @@ import com.google.cloud.teleport.v2.spanner.migrations.utils.ISecretManagerAcces
 import com.google.cloud.teleport.v2.spanner.migrations.utils.SecretManagerAccessorImpl;
 import com.google.cloud.teleport.v2.spanner.sourceddl.OracleInformationSchemaScanner;
 import com.google.cloud.teleport.v2.spanner.sourceddl.SourceSchema;
+import com.google.cloud.teleport.v2.templates.constants.Constants;
 import com.google.cloud.teleport.v2.templates.dbutils.dao.source.IDao;
-import com.google.cloud.teleport.v2.templates.dbutils.dao.source.JdbcDao;
 import com.google.cloud.teleport.v2.templates.dbutils.dml.IDMLGenerator;
 import com.google.cloud.teleport.v2.templates.dbutils.processor.ISpToSrcSourceConnector;
+import com.google.common.annotations.VisibleForTesting;
 import java.sql.Connection;
+import java.sql.SQLDataException;
+import java.sql.SQLException;
+import java.sql.SQLRecoverableException;
+import java.sql.SQLSyntaxErrorException;
+import java.sql.SQLTransientException;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Properties;
+import java.util.Set;
 import org.apache.beam.sdk.options.PipelineOptions;
+import org.apache.beam.sdk.values.TupleTag;
 
 public class OracleSpToSrcSourceConnector implements ISpToSrcSourceConnector {
 
   private static final String JDBC_URL_PREFIX = "jdbc:oracle:thin:@//";
 
+  /**
+   * Oracle JDBC connection property that enables per-connection implicit {@link
+   * java.sql.PreparedStatement} caching.
+   *
+   * <p>When unset in a shard's {@code connectionProperties}, {@link #initConnectionHelper} sets
+   * {@code oracle.jdbc.implicitStatementCacheSize=100} by default so repeated {@code
+   * prepareStatement(...)} calls reuse open server-side cursors without incurring per-row soft
+   * parses in Oracle's Shared Pool.
+   *
+   * <p>To override the cache size (for example, when replicating more than 50 active tables at 2
+   * statements per table, or to stay below a custom Oracle {@code OPEN_CURSORS} per-session limit)
+   * or disable caching ({@code 0}), specify {@code oracle.jdbc.implicitStatementCacheSize=<N>} in
+   * the shard's {@code connectionProperties} field inside the {@code sourceShardsFilePath} JSON
+   * configuration.
+   */
+  public static final String IMPLICIT_STATEMENT_CACHE_PROP =
+      "oracle.jdbc.implicitStatementCacheSize";
+
+  /**
+   * Default per-connection Oracle implicit statement cache size ({@code 100} cursors, well below
+   * Oracle's standard {@code OPEN_CURSORS=300} session limit).
+   */
+  public static final String DEFAULT_IMPLICIT_STATEMENT_CACHE_SIZE = "100";
+
   private final IConnectionHelper connectionHelper;
 
   public OracleSpToSrcSourceConnector() {
     this.connectionHelper = new JdbcConnectionHelper();
+  }
+
+  @VisibleForTesting
+  OracleSpToSrcSourceConnector(IConnectionHelper connectionHelper) {
+    this.connectionHelper = connectionHelper;
   }
 
   @Override
@@ -60,20 +102,49 @@ public class OracleSpToSrcSourceConnector implements ISpToSrcSourceConnector {
 
   @Override
   public IDao getDao(Shard shard) {
-    return new JdbcDao(getConnectionUrl(shard), shard.getUserName(), getConnectionHelper());
+    return new OracleJdbcDao(getConnectionUrl(shard), shard.getUserName(), getConnectionHelper());
   }
 
+  /**
+   * Initializes the per-worker HikariCP connection pool for all configured Oracle shards.
+   *
+   * <p>Applies {@code oracle.jdbc.implicitStatementCacheSize=100} by default on each shard unless
+   * {@link #IMPLICIT_STATEMENT_CACHE_PROP} is already present in {@link
+   * Shard#getConnectionProperties()}. Users can tune or disable ({@code =0}) this setting via
+   * {@code connectionProperties} in the shard JSON file.
+   */
   @Override
   public void initConnectionHelper(List<Shard> shards, int maxConnections) {
     if (!connectionHelper.isConnectionPoolInitialized()) {
       for (Shard shard : shards) {
         shard.setConnectionUrl(getConnectionUrl(shard));
+        shard.setConnectionProperties(withDefaultStatementCache(shard.getConnectionProperties()));
       }
       ConnectionHelperRequest request =
           new ConnectionHelperRequest(
               shards, null, maxConnections, "oracle.jdbc.OracleDriver", null);
       connectionHelper.init(request);
     }
+  }
+
+  static String withDefaultStatementCache(String existingProps) {
+    String defaultEntry =
+        IMPLICIT_STATEMENT_CACHE_PROP + "=" + DEFAULT_IMPLICIT_STATEMENT_CACHE_SIZE;
+    if (existingProps == null || existingProps.trim().isEmpty()) {
+      return defaultEntry;
+    }
+    String trimmed = existingProps.trim();
+    Properties parsed = JdbcConnectionHelper.parseProperties(trimmed);
+    if (parsed.containsKey(IMPLICIT_STATEMENT_CACHE_PROP)) {
+      return existingProps;
+    }
+    if (trimmed.contains("&")) {
+      return trimmed.endsWith("&") ? trimmed + defaultEntry : trimmed + "&" + defaultEntry;
+    }
+    if (trimmed.contains(";")) {
+      return trimmed.endsWith(";") ? trimmed + defaultEntry : trimmed + ";" + defaultEntry;
+    }
+    return trimmed + "\n" + defaultEntry;
   }
 
   @Override
@@ -116,15 +187,61 @@ public class OracleSpToSrcSourceConnector implements ISpToSrcSourceConnector {
     return true;
   }
 
+  /**
+   * Oracle data error codes that {@code ojdbc} maps to plain {@link SQLException} (with generic
+   * SQLState {@code 72000}) instead of {@link SQLDataException}:
+   *
+   * <ul>
+   *   <li>{@code 1460}: ORA-01460 — unimplemented or unreasonable conversion requested
+   *   <li>{@code 1461}: ORA-01461 — can bind a LONG value only for insert into a LONG column
+   *   <li>{@code 1465}: ORA-01465 — invalid hex number
+   *   <li>{@code 1483}: ORA-01483 — invalid length for DATE or NUMBER bind variable
+   *   <li>{@code 12899}: ORA-12899 — value too large for column (replaced pre-10g ORA-01401)
+   *   <li>{@code 22835}: ORA-22835 — buffer too small for CLOB to CHAR or BLOB to RAW conversion
+   * </ul>
+   *
+   * <p>Integrity constraint violations (e.g., ORA-00001 unique, ORA-02290 check, ORA-02291/02292
+   * foreign key, SQLState class {@code 23}) are intentionally NOT classified as permanent so
+   * out-of-order parent/child delivery or user-fixable constraints can be retried, matching other
+   * JDBC connectors.
+   */
+  private static final Set<Integer> PERMANENT_ORACLE_DATA_ERROR_CODES =
+      Set.of(1460, 1461, 1465, 1483, 12899, 22835);
+
   @Override
-  public org.apache.beam.sdk.values.TupleTag<String> classifyException(Throwable cause) {
-    Throwable current = cause;
-    while (current != null) {
-      if (current instanceof java.sql.SQLSyntaxErrorException
-          || current instanceof java.sql.SQLDataException) {
-        return com.google.cloud.teleport.v2.templates.constants.Constants.PERMANENT_ERROR_TAG;
+  public TupleTag<String> classifyException(Throwable cause) {
+    if (cause == null) {
+      return null;
+    }
+    Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    Deque<Throwable> worklist = new ArrayDeque<>();
+    worklist.add(cause);
+    while (!worklist.isEmpty()) {
+      Throwable current = worklist.removeFirst();
+      if (!visited.add(current)) {
+        continue;
       }
-      current = current.getCause();
+      if (current instanceof SQLSyntaxErrorException || current instanceof SQLDataException) {
+        return Constants.PERMANENT_ERROR_TAG;
+      }
+      if (current instanceof SQLException sqlEx) {
+        if (!(sqlEx instanceof SQLTransientException)
+            && !(sqlEx instanceof SQLRecoverableException)) {
+          if (PERMANENT_ORACLE_DATA_ERROR_CODES.contains(sqlEx.getErrorCode())) {
+            return Constants.PERMANENT_ERROR_TAG;
+          }
+          String sqlState = sqlEx.getSQLState();
+          if (sqlState != null && (sqlState.startsWith("22") || sqlState.startsWith("42"))) {
+            return Constants.PERMANENT_ERROR_TAG;
+          }
+        }
+        if (sqlEx.getNextException() != null) {
+          worklist.addLast(sqlEx.getNextException());
+        }
+      }
+      if (current.getCause() != null) {
+        worklist.addLast(current.getCause());
+      }
     }
     return null;
   }

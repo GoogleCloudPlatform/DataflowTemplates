@@ -292,7 +292,8 @@ public class BoundarySplitterFactory {
         partitionColumn, "Trying to split BigDecimals without partition column information.");
     Preconditions.checkNotNull(
         partitionColumn.numericScale(), "Trying to split BigDecimals without numeric scale.");
-    int scale = partitionColumn.numericScale();
+    int columnScale = partitionColumn.numericScale();
+    int scale = Math.max(effectiveScale(start, columnScale), effectiveScale(end, columnScale));
     BigInteger startBigInt = bigDecimalToBigInt(start, scale);
     BigInteger endBigInt = bigDecimalToBigInt(end, scale);
 
@@ -301,6 +302,16 @@ public class BoundarySplitterFactory {
       return null;
     }
     return new BigDecimal(split, scale);
+  }
+
+  private static int effectiveScale(BigDecimal value, int columnScale) {
+    if (value == null || value.signum() == 0) {
+      return columnScale;
+    }
+    // Avoid inflating negative column scales (e.g. Oracle NUMBER(5,-2)) when JDBC
+    // returns multiples of 10^|scale| at scale 0 (e.g. 100 instead of 1E+2).
+    int valueScale = columnScale < 0 ? value.stripTrailingZeros().scale() : value.scale();
+    return Math.max(columnScale, valueScale);
   }
 
   private static BigInteger bigDecimalToBigInt(BigDecimal value, int scale) {

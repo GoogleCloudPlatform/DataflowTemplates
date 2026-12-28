@@ -41,7 +41,7 @@
     <tensorflow.version>1.0.0</tensorflow.version>
     <hbase.version>2.6.6-hadoop3</hbase.version>
     <scassandra.version>1.1.2</scassandra.version>
-    <cassandra.driver.version>3.6.0</cassandra.driver.version>
+    <cassandra.driver.version>3.7.2</cassandra.driver.version>
     <datastax.query.builder.version>4.17.0</datastax.query.builder.version>
     <excluded.spanner.tests>com.google.cloud.teleport.spanner.IntegrationTest</excluded.spanner.tests>
   </properties>

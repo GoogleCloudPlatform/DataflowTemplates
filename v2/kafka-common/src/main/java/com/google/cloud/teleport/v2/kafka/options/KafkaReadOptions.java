@@ -277,4 +277,18 @@ public interface KafkaReadOptions extends PipelineOptions {
 
   void setKafkaReadSaslScramTruststorePasswordSecretId(
       String sourceSaslScramTruststorePasswordSecretId);
+
+  @TemplateParameter.Boolean(
+      order = 17,
+      optional = true,
+      groupName = "Source",
+      description = "Validate Managed Kafka endpoints",
+      helpText =
+          "Limits APPLICATION_DEFAULT_CREDENTIALS to Google Cloud Managed Service for Apache"
+              + " Kafka endpoints. Set to false only when the cluster is reached through a private"
+              + " DNS or Private Service Connect alias.")
+  @Default.Boolean(true)
+  Boolean getKafkaReadValidateManagedKafkaEndpoints();
+
+  void setKafkaReadValidateManagedKafkaEndpoints(Boolean value);
 }

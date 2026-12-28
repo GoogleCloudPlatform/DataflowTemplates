@@ -1,0 +1,142 @@
+template:
+  name: "GCS_CSV_To_BigQuery_Image_Embeddings_Yaml"
+  category: "BATCH"
+  type: "YAML"
+  display_name: "CSV files on Cloud Storage to BigQuery Image Embeddings (YAML)"
+  description: >
+    The CSV files on Cloud Storage to BigQuery Image Embeddings template is a
+    batch pipeline that reads catalog CSV records containing Cloud Storage image
+    URIs (image_gcs_uri), generates visual semantic embeddings via Vertex AI
+    MLTransform, and writes preserved columns and embedding vectors to BigQuery
+    while routing mapping and write errors to BigQuery dead-letter tables.
+  flex_container_name: "pipeline-yaml"
+  yamlTemplateFile: "GcsCsvToBigQueryImageEmbeddings.yaml"
+  filesToCopy: >
+    {"main.py", "requirements.txt", "options/csv_options.yaml", "options/ml_options.yaml", "options/bigquery_options.yaml"}
+  contactInformation: "https://cloud.google.com/support"
+  requirements: {
+    "The input CSV files must exist on Cloud Storage with a header row including an image_gcs_uri column pointing to accessible Cloud Storage images.",
+    "The Vertex AI API must be enabled and accessible to the Dataflow worker service account.",
+    "The target BigQuery dataset must exist.",
+    "The Cloud Storage artifact location must be a fresh path for each run."
+  }
+  streaming: false
+  hidden: false
+
+  options_file:
+    - "csv_options"
+    - "ml_options"
+    - "bigquery_options"
+
+  parameters:
+    - csv_read_options
+    - vertex_ai_image_embeddings_options
+    - bigquery_common_options
+    - bigquery_write_options
+    - name: "mapFieldsErrorTable"
+      description: "BigQuery dead-letter table for image loading errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive errors from the
+        MapToFields image-loading step.
+      example: "my-project:my_dataset.image_load_errors"
+      required: true
+      type: text
+    - name: "bigqueryWriteErrorTable"
+      description: "BigQuery dead-letter table for BigQuery write errors."
+      help: >
+        BigQuery table spec (project:dataset.table) to receive rows that failed
+        to write to the main BigQuery output table.
+      example: "my-project:my_dataset.bigquery_write_errors"
+      required: true
+      type: text
+
+pipeline:
+  type: composite
+  transforms:
+    # 1. Ingest catalog records containing image_gcs_uri from Cloud Storage CSV
+    - type: ReadFromCsv
+      name: IngestCatalogListings
+      config:
+        path: "{{ csvPath }}"
+        {% if delimiter %}
+        delimiter: "{{ delimiter }}"
+        {% endif %}
+        {% if comment %}
+        comment: "{{ comment }}"
+        {% endif %}
+        {% if filenameColumn %}
+        filename_column: "{{ filenameColumn }}"
+        {% endif %}
+
+    # 2. Load image bytes from Cloud Storage into Vertex AI Image on target embedding column while preserving CSV columns
+    - type: MapToFields
+      name: LoadVertexImages
+      input: IngestCatalogListings
+      config:
+        language: python
+        append: true
+        fields:
+          embedding:
+            callable: |
+              from apache_beam.io.filesystems import FileSystems
+              from vertexai.vision_models import Image
+              def embedding(row):
+                uri = getattr(row, "image_gcs_uri", None)
+                if not uri or not isinstance(uri, str) or not uri.startswith("gs://"):
+                  raise ValueError(f"Invalid GCS image URI: {uri!r}")
+                with FileSystems.open(uri) as f:
+                  image_bytes = f.read()
+                if not image_bytes:
+                  raise ValueError(f"Empty image file at URI: {uri}")
+                return Image(image_bytes=image_bytes)
+        error_handling:
+          output: "errors"
+
+    # 3. Generate visual semantic embeddings via Vertex AI Multimodal model
+    - type: MLTransform
+      name: GenerateImageEmbeddings
+      input: LoadVertexImages
+      config:
+        write_artifact_location: "{{ artifactLocation }}"
+        transforms:
+          - type: VertexAIImageEmbeddings
+            config:
+              model_name: "{{ embeddingModelName | default('multimodalembedding@001') }}"
+              columns: ["embedding"]
+              dimension: {{ dimension | default(512) }}
+              {% if gcpProject %}
+              project: "{{ gcpProject }}"
+              {% endif %}
+              location: "{{ gcpLocation | default('us-central1') }}"
+
+    # 4. Write preserved catalog columns and embedding vectors to BigQuery
+    - type: WriteToBigQuery
+      name: WriteToVectorCatalog
+      input: GenerateImageEmbeddings
+      config:
+        table: {{ table }}
+        create_disposition: {{ createDisposition | default('CREATE_NEVER') }}
+        write_disposition: {{ writeDisposition | default('WRITE_APPEND') }}
+        num_streams: {{ numStreams | default(1) }}
+        error_handling:
+          output: "errors"
+
+    # 5. Write MapToFields errors to BigQuery
+    - type: WriteToBigQuery
+      name: WriteMapToFieldsErrors
+      input: LoadVertexImages.errors
+      config:
+        table: {{ mapFieldsErrorTable }}
+        num_streams: {{ numStreams | default(1) }}
+
+    # 6. Write Vector Catalog errors to BigQuery
+    - type: WriteToBigQuery
+      name: WriteBigQueryErrors
+      input: WriteToVectorCatalog.errors
+      config:
+        table: {{ bigqueryWriteErrorTable }}
+        num_streams: {{ numStreams | default(1) }}
+
+options:
+  yaml_experimental_features: ['ML']
+  streaming: false

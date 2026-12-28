@@ -19,6 +19,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.cloud.teleport.v2.reader.io.schema.typemapping.provider.unified.UnifiedMappingProvider;
 import com.google.cloud.teleport.v2.source.sqlserver.reader.io.jdbc.iowrapper.config.defaults.SqlServerConfigDefaults;
 import org.junit.Test;
 
@@ -29,6 +30,18 @@ public class SqlServerSrcToSpSourceConnectorTest {
     SqlServerSrcToSpSourceConnector connector = new SqlServerSrcToSpSourceConnector();
     assertTrue(connector.getTypeMapping().containsKey("INT"));
     assertTrue(connector.getTypeMapping().containsKey("JSON"));
+    assertEquals(
+        UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP_NANO),
+        connector.getTypeMapping().get("DATETIME2"));
+    assertEquals(
+        UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP_NANO),
+        connector.getTypeMapping().get("DATETIMEOFFSET"));
+    assertEquals(
+        UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP),
+        connector.getTypeMapping().get("DATETIME"));
+    assertEquals(
+        UnifiedMappingProvider.getMapping(UnifiedMappingProvider.Type.TIMESTAMP),
+        connector.getTypeMapping().get("SMALLDATETIME"));
   }
 
   @Test

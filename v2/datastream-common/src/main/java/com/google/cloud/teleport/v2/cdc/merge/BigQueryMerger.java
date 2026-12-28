@@ -211,6 +211,10 @@ public class BigQueryMerger extends PTransform<PCollection<MergeInfo>, PCollecti
       } catch (BigQueryException e) {
         LOG.warn(
             "Merge Job Failed With BigQuery Exception: {} Statement: {}", e.toString(), statement);
+        // Rethrow transient errors so the runner retries; permanent ones are skipped.
+        if (e.isRetryable()) {
+          throw e;
+        }
         return;
       } catch (Exception e) {
         LOG.warn(

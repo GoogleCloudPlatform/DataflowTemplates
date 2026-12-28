@@ -157,16 +157,19 @@ public class SpannerToSourceDBSQLServerRetryAllDLQIT extends SpannerToSourceDbIT
     insertDataInSpanner();
     LOG.info("Data inserted into Spanner successfully");
 
+    // dlq/retry: order 101 (FOREIGN KEY, its customer 3 does not exist yet).
+    // dlq/severe: customer 1 (CHECK constraint, permanent) and the transformation failures for
+    // AllDataTypes 999 and 888.
     PipelineOperator.Result dlqWaitResult =
         pipelineOperator()
             .waitForCondition(
                 createConfig(jobInfo, Duration.ofMinutes(15)),
                 DlqEventsCountCheck.builder(gcsResourceManager, "dlq/retry/")
-                    .setMinEvents(2)
+                    .setMinEvents(1)
                     .build()
                     .and(
                         DlqEventsCountCheck.builder(gcsResourceManager, "dlq/severe/")
-                            .setMinEvents(2)
+                            .setMinEvents(3)
                             .build())
                     .and(
                         JDBCRowsCheck.builder(jdbcResourceManager, "Orders")
@@ -217,15 +220,17 @@ public class SpannerToSourceDBSQLServerRetryAllDLQIT extends SpannerToSourceDbIT
 
     assertThatPipeline(retryJobInfo).isRunning();
 
+    // Order 101 and AllDataTypes 999 succeed on retry; customer 1 (CHECK constraint) and
+    // AllDataTypes 888 (transformation failure) fail again and go back to dlq/severe.
     ConditionCheck dlqConditionCheck =
         DlqEventsCountCheck.builder(gcsResourceManager, "dlq/retry/")
-            .setMinEvents(1)
-            .setMaxEvents(1)
+            .setMinEvents(0)
+            .setMaxEvents(0)
             .build()
             .and(
                 DlqEventsCountCheck.builder(gcsResourceManager, "dlq/severe/")
-                    .setMinEvents(1)
-                    .setMaxEvents(1)
+                    .setMinEvents(2)
+                    .setMaxEvents(2)
                     .build())
             .and(JDBCRowsCheck.builder(jdbcResourceManager, "Orders").setMinRows(2).build())
             .and(JDBCRowsCheck.builder(jdbcResourceManager, "AllDataTypes").setMinRows(2).build());

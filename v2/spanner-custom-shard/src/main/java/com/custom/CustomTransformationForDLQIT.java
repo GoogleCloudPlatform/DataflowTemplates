@@ -113,9 +113,8 @@ public class CustomTransformationForDLQIT implements ISpannerMigrationTransforme
     if (tableName.equalsIgnoreCase("Orders")) {
       Object sourceObj = requestRow.get("OrderSource");
       String source = (sourceObj != null) ? (String) sourceObj : "UNKNOWN_SYSTEM";
-      // Enclose in single quotes since DML generator injects custom responses directly as raw
-      // values
-      String legacySys = "'" + source + "_v1'";
+      // Returned as a plain value: custom transformation values are written to the source as is.
+      String legacySys = source + "_v1";
       responseRow.put("LegacyOrderSystem", legacySys);
       return new MigrationTransformationResponse(responseRow, false);
     } else if (tableName.equalsIgnoreCase("AllDataTypes")) {

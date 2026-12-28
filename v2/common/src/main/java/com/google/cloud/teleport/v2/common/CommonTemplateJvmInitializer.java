@@ -23,10 +23,15 @@ import com.google.cloud.teleport.v2.options.CommonTemplateOptions;
 import com.google.cloud.teleport.v2.utils.GCSUtils;
 import com.google.common.annotations.VisibleForTesting;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.Security;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLServerSocketFactory;
@@ -49,6 +54,10 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
   private static final Pattern DEFAULT_SECRET_MANAGER_PATTERN =
       Pattern.compile(
           "^projects\\/[^\\n\\r\\/]+\\/secrets\\/[^\\n\\r\\/]+\\/versions\\/[^\\n\\r\\/]+$");
+  private static final Set<PosixFilePermission> OWNER_ONLY_DIRECTORY =
+      PosixFilePermissions.fromString("rwx------");
+  private static final Set<PosixFilePermission> OWNER_ONLY_FILE =
+      PosixFilePermissions.fromString("rw-------");
   private Pattern gcsPattern = DEFAULT_GCS_PATTERN;
   private Pattern secretManagerPattern = DEFAULT_SECRET_MANAGER_PATTERN;
   private String destinationDirectory = "/extra_files";
@@ -86,9 +95,18 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
    * extraFilesToStage will be stored.
    */
   private void createDestinationDirectory() {
-    File destRoot = new File(destinationDirectory);
-    if (!destRoot.mkdir()) {
-      throw new RuntimeException("Could not create destination folder for extraFilesToStage.");
+    try {
+      Path destRoot = Paths.get(destinationDirectory);
+      if (supportsPosix(destRoot)) {
+        Files.createDirectories(
+            destRoot, PosixFilePermissions.asFileAttribute(OWNER_ONLY_DIRECTORY));
+        // Also tightens a pre-existing directory.
+        Files.setPosixFilePermissions(destRoot, OWNER_ONLY_DIRECTORY);
+      } else {
+        Files.createDirectories(destRoot);
+      }
+    } catch (IOException e) {
+      throw new RuntimeException("Could not create destination folder for extraFilesToStage.", e);
     }
   }
 
@@ -156,16 +174,31 @@ public class CommonTemplateJvmInitializer implements JvmInitializer {
 
   /** Extract secret payload from a secret manager secret. */
   private byte[] getSecretPayload(SecretVersionName secretVersionName) throws IOException {
-    SecretManagerServiceClient client = SecretManagerServiceClient.create();
-    AccessSecretVersionResponse response = client.accessSecretVersion(secretVersionName);
-    return response.getPayload().getData().toByteArray();
+    try (SecretManagerServiceClient client = SecretManagerServiceClient.create()) {
+      AccessSecretVersionResponse response = client.accessSecretVersion(secretVersionName);
+      return response.getPayload().getData().toByteArray();
+    }
   }
 
-  /** Copies the byte array into the file. */
+  /**
+   * Copies the byte array into the file, replacing any existing content. Sets owner-only
+   * permissions on the file before writing when the file system supports POSIX permissions.
+   */
   private void copy(byte[] data, File destFile) throws IOException {
-    FileOutputStream outputStream = new FileOutputStream(destFile);
-    outputStream.write(data);
-    outputStream.close();
+    Path destPath = destFile.toPath();
+    if (supportsPosix(destPath)) {
+      try {
+        Files.createFile(destPath, PosixFilePermissions.asFileAttribute(OWNER_ONLY_FILE));
+      } catch (FileAlreadyExistsException e) {
+        // Existing file: tighten permissions before overwriting.
+        Files.setPosixFilePermissions(destPath, OWNER_ONLY_FILE);
+      }
+    }
+    Files.write(destPath, data);
+  }
+
+  private static boolean supportsPosix(Path path) {
+    return path.getFileSystem().supportedFileAttributeViews().contains("posix");
   }
 
   /** Only to be used by tests. */

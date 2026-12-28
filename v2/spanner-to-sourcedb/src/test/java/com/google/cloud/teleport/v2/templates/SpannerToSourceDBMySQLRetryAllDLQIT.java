@@ -263,9 +263,8 @@ public class SpannerToSourceDBMySQLRetryAllDLQIT extends SpannerToSourceDbITBase
             null,
             CustomTransformation.builder(
                     "input/customShard.jar", "com.custom.CustomTransformationForDLQIT")
-                .setCustomParameters(
-                    "mode=semi-fixed") // This fixes one of our severe errors simulated in the
-                // transformer
+                // mode=semi-fixed fixes one of our severe errors simulated in the transformer.
+                .setCustomParameters("mode=semi-fixed")
                 .build(),
             MYSQL_SOURCE_TYPE,
             retryParams);

@@ -15,12 +15,15 @@
  */
 package com.google.cloud.teleport.v2.source.sqlserver.reader.io.jdbc.dialectadapter.sqlserver;
 
+import static com.google.cloud.teleport.v2.reader.io.jdbc.JdbcCommonConstants.UNIQUEIDENTIFIER_TYPE;
+
 import com.google.cloud.teleport.v2.constants.MetricCounters;
 import com.google.cloud.teleport.v2.reader.io.exception.RetriableSchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationReference;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
@@ -40,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import javax.annotation.Nullable;
 import javax.sql.DataSource;
 import org.apache.beam.sdk.metrics.Counter;
 import org.apache.beam.sdk.metrics.Metrics;
@@ -423,6 +427,10 @@ public class SqlServerDialectAdapter implements DialectAdapter {
     return false;
   }
 
+  /** Row values 0 to 15, cross joined four times to build code points 0 to 65535. */
+  private static final String HEX_DIGITS =
+      "(0), (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12), (13), (14), (15)";
+
   /**
    * Generates a SQL query to extract character collation sort orders and equivalence classes for
    * SQL Server.
@@ -430,8 +438,9 @@ public class SqlServerDialectAdapter implements DialectAdapter {
    * <p>The query operates as follows:
    *
    * <ul>
-   *   <li><b>BaseChars CTE</b>: Generates code points (0 to 65535) using {@code GENERATE_SERIES},
-   *       excluding UTF-16 surrogate code points (0xD800 - 0xDFFF / 55296 - 57343).
+   *   <li><b>BaseChars CTE</b>: Generates code points (0 to 65535) by cross joining four lists of
+   *       the 16 hex digits, excluding UTF-16 surrogate code points (0xD800 - 0xDFFF / 55296 -
+   *       57343). {@code GENERATE_SERIES} is not used because it exists only from SQL Server 2022.
    *       <ul>
    *         <li>{@code KeyAllPos}: Character enclosed with non-space sentinels (e.g. 'X' + char +
    *             'X') to isolate comparison from ANSI SQL-92 PAD SPACE behavior across all
@@ -488,7 +497,21 @@ public class SqlServerDialectAdapter implements DialectAdapter {
         + "            COLLATE "
         + sanitizedCollation
         + " AS KeyPadSpace\n"
-        + "    FROM GENERATE_SERIES(0, 65535) s\n"
+        + "    FROM (\n"
+        + "        SELECT d0.n + 16 * d1.n + 256 * d2.n + 4096 * d3.n AS value\n"
+        + "        FROM (VALUES "
+        + HEX_DIGITS
+        + ") d0(n)\n"
+        + "        CROSS JOIN (VALUES "
+        + HEX_DIGITS
+        + ") d1(n)\n"
+        + "        CROSS JOIN (VALUES "
+        + HEX_DIGITS
+        + ") d2(n)\n"
+        + "        CROSS JOIN (VALUES "
+        + HEX_DIGITS
+        + ") d3(n)\n"
+        + "    ) s\n"
         + "    WHERE s.value NOT BETWEEN 55296 AND 57343\n"
         + "),\n"
         + "CharsWithFlags AS (\n"
@@ -597,5 +620,30 @@ public class SqlServerDialectAdapter implements DialectAdapter {
     public int hashCode() {
       return Objects.hash(tableName, columnName);
     }
+  }
+
+  /**
+   * Reads {@code uniqueidentifier} boundaries as bytes in SQL Server's comparison order, so that
+   * split points computed in Java sort like SQL Server sorts the column.
+   */
+  @Override
+  @Nullable
+  public byte[] extractBinaryBoundary(ResultSet rs, int index, PartitionColumn partitionColumn)
+      throws SQLException {
+    if (!UNIQUEIDENTIFIER_TYPE.equalsIgnoreCase(partitionColumn.columnTypeName())) {
+      return rs.getBytes(index);
+    }
+    return SqlServerUniqueIdentifier.toSortableBytes(rs.getString(index));
+  }
+
+  /** Binds {@code uniqueidentifier} boundaries as their canonical string. */
+  @Override
+  @Nullable
+  public Object toQueryParameter(@Nullable Object value, PartitionColumn partitionColumn) {
+    if (value instanceof byte[] bytes
+        && UNIQUEIDENTIFIER_TYPE.equalsIgnoreCase(partitionColumn.columnTypeName())) {
+      return SqlServerUniqueIdentifier.fromSortableBytes(bytes);
+    }
+    return value;
   }
 }

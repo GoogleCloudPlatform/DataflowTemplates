@@ -27,6 +27,11 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **lakehousePartitionFields**: A list of fields and transforms for partitioning, e.g., ['day(ts)', 'category']. For example, `["day(ts)", "bucket(id, 4)"]`.
 * **lakehouseTableProperties**: A map of Lakehouse table properties to set when the table is created. For example, `{"commit.retry.num-retries": "2"}`.
 * **lakehouseProjectId**: The Google Cloud project ID used for the default BigLake Iceberg REST catalog when lakehouseCatalogProperties is not provided. For example, `your-project-id`.
+* **lakehouseSchemaEvolutionOptions**: A list of allowed table schema changes (ALLOW_FIELD_ADDITION, ALLOW_FIELD_RELAXATION, ALLOW_TYPE_PROMOTION) when adding Parquet files in batch jobs. For example, `["ALLOW_FIELD_ADDITION"]`.
+* **lakehouseRequiredColumns**: A list of column names (using dotted paths for nested fields) that must always be present and non-null when schema evolution is enabled. For example, `["id", "address.city"]`.
+* **lakehouseIncompatibleSchemaHandling**: Behavior when a file schema cannot be made compatible with the table (FAIL_PIPELINE or ROUTE_TO_ERRORS). For example, `FAIL_PIPELINE`.
+* **lakehouseUnverifiableFileHandling**: Behavior when a file schema cannot be verified (REJECT or ACCEPT). For example, `REJECT`.
+* **lakehouseManifestFileSize**: The number of data files to include per generated Iceberg manifest file (default 10,000 files). For example, `10000`.
 * **lakehouseLocationPrefix**: A location prefix used by the catalog when registering data files in the Lakehouse table. For example, `gs://your-bucket/warehouse`.
 
 
@@ -131,6 +136,11 @@ export LAKEHOUSE_CONFIG_PROPERTIES=<lakehouseConfigProperties>
 export LAKEHOUSE_PARTITION_FIELDS=<lakehousePartitionFields>
 export LAKEHOUSE_TABLE_PROPERTIES=<lakehouseTableProperties>
 export LAKEHOUSE_PROJECT_ID=<lakehouseProjectId>
+export LAKEHOUSE_SCHEMA_EVOLUTION_OPTIONS=<lakehouseSchemaEvolutionOptions>
+export LAKEHOUSE_REQUIRED_COLUMNS=<lakehouseRequiredColumns>
+export LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING=<lakehouseIncompatibleSchemaHandling>
+export LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING=<lakehouseUnverifiableFileHandling>
+export LAKEHOUSE_MANIFEST_FILE_SIZE=<lakehouseManifestFileSize>
 export LAKEHOUSE_LOCATION_PREFIX=<lakehouseLocationPrefix>
 
 gcloud dataflow flex-template run "parquet-to-lakehouse-yaml-job" \
@@ -145,6 +155,11 @@ gcloud dataflow flex-template run "parquet-to-lakehouse-yaml-job" \
   --parameters "lakehousePartitionFields=$LAKEHOUSE_PARTITION_FIELDS" \
   --parameters "lakehouseTableProperties=$LAKEHOUSE_TABLE_PROPERTIES" \
   --parameters "lakehouseProjectId=$LAKEHOUSE_PROJECT_ID" \
+  --parameters "lakehouseSchemaEvolutionOptions=$LAKEHOUSE_SCHEMA_EVOLUTION_OPTIONS" \
+  --parameters "lakehouseRequiredColumns=$LAKEHOUSE_REQUIRED_COLUMNS" \
+  --parameters "lakehouseIncompatibleSchemaHandling=$LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING" \
+  --parameters "lakehouseUnverifiableFileHandling=$LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING" \
+  --parameters "lakehouseManifestFileSize=$LAKEHOUSE_MANIFEST_FILE_SIZE" \
   --parameters "lakehouseLocationPrefix=$LAKEHOUSE_LOCATION_PREFIX" \
   --parameters "errorPath=$ERROR_PATH"
 ```
@@ -176,6 +191,11 @@ export LAKEHOUSE_CONFIG_PROPERTIES=<lakehouseConfigProperties>
 export LAKEHOUSE_PARTITION_FIELDS=<lakehousePartitionFields>
 export LAKEHOUSE_TABLE_PROPERTIES=<lakehouseTableProperties>
 export LAKEHOUSE_PROJECT_ID=<lakehouseProjectId>
+export LAKEHOUSE_SCHEMA_EVOLUTION_OPTIONS=<lakehouseSchemaEvolutionOptions>
+export LAKEHOUSE_REQUIRED_COLUMNS=<lakehouseRequiredColumns>
+export LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING=<lakehouseIncompatibleSchemaHandling>
+export LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING=<lakehouseUnverifiableFileHandling>
+export LAKEHOUSE_MANIFEST_FILE_SIZE=<lakehouseManifestFileSize>
 export LAKEHOUSE_LOCATION_PREFIX=<lakehouseLocationPrefix>
 
 mvn clean package -PtemplatesRun \
@@ -185,7 +205,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="parquet-to-lakehouse-yaml-job" \
 -DtemplateName="Parquet_To_Lakehouse_Yaml" \
--Dparameters="filePattern=$FILE_PATTERN,gcsFilePath=$GCS_FILE_PATH,lakehouseTable=$LAKEHOUSE_TABLE,lakehouseCatalogProperties=$LAKEHOUSE_CATALOG_PROPERTIES,lakehouseConfigProperties=$LAKEHOUSE_CONFIG_PROPERTIES,lakehousePartitionFields=$LAKEHOUSE_PARTITION_FIELDS,lakehouseTableProperties=$LAKEHOUSE_TABLE_PROPERTIES,lakehouseProjectId=$LAKEHOUSE_PROJECT_ID,lakehouseLocationPrefix=$LAKEHOUSE_LOCATION_PREFIX,errorPath=$ERROR_PATH" \
+-Dparameters="filePattern=$FILE_PATTERN,gcsFilePath=$GCS_FILE_PATH,lakehouseTable=$LAKEHOUSE_TABLE,lakehouseCatalogProperties=$LAKEHOUSE_CATALOG_PROPERTIES,lakehouseConfigProperties=$LAKEHOUSE_CONFIG_PROPERTIES,lakehousePartitionFields=$LAKEHOUSE_PARTITION_FIELDS,lakehouseTableProperties=$LAKEHOUSE_TABLE_PROPERTIES,lakehouseProjectId=$LAKEHOUSE_PROJECT_ID,lakehouseSchemaEvolutionOptions=$LAKEHOUSE_SCHEMA_EVOLUTION_OPTIONS,lakehouseRequiredColumns=$LAKEHOUSE_REQUIRED_COLUMNS,lakehouseIncompatibleSchemaHandling=$LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING,lakehouseUnverifiableFileHandling=$LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING,lakehouseManifestFileSize=$LAKEHOUSE_MANIFEST_FILE_SIZE,lakehouseLocationPrefix=$LAKEHOUSE_LOCATION_PREFIX,errorPath=$ERROR_PATH" \
 -f yaml
 ```
 
@@ -239,6 +259,11 @@ resource "google_dataflow_flex_template_job" "parquet_to_lakehouse_yaml" {
     # lakehousePartitionFields = "<lakehousePartitionFields>"
     # lakehouseTableProperties = "<lakehouseTableProperties>"
     # lakehouseProjectId = "<lakehouseProjectId>"
+    # lakehouseSchemaEvolutionOptions = "<lakehouseSchemaEvolutionOptions>"
+    # lakehouseRequiredColumns = "<lakehouseRequiredColumns>"
+    # lakehouseIncompatibleSchemaHandling = "<lakehouseIncompatibleSchemaHandling>"
+    # lakehouseUnverifiableFileHandling = "<lakehouseUnverifiableFileHandling>"
+    # lakehouseManifestFileSize = "<lakehouseManifestFileSize>"
     # lakehouseLocationPrefix = "<lakehouseLocationPrefix>"
   }
 }
