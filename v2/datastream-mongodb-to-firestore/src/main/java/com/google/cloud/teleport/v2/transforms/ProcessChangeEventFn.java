@@ -313,7 +313,7 @@ public class ProcessChangeEventFn
       // Log the projectId before creating the client
       LOG.info(
           "Creating MongoDB client in ProcessChangeEventFn with connection string: {}",
-          connectionString);
+          Utils.redactConnectionUri(connectionString));
       MongoClientSettings settings =
           MongoClientSettings.builder()
               .applyConnectionString(new com.mongodb.ConnectionString(connectionString))

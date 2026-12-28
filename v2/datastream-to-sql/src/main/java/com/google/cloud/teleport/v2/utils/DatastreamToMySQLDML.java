@@ -25,6 +25,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoField;
 import java.util.Locale;
 import java.util.Map;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,6 +50,12 @@ public class DatastreamToMySQLDML extends DatastreamToDML {
   @Override
   public String getDefaultQuoteCharacter() {
     return "`";
+  }
+
+  /** MySQL treats backslash as an escape character in string literals by default. */
+  @Override
+  protected String escapeStringLiteral(String str) {
+    return super.escapeStringLiteral(StringUtils.replace(str, "\\", "\\\\"));
   }
 
   @Override

@@ -160,14 +160,23 @@ public class SpannerToSourceDBMySQLRetryAllDLQIT extends SpannerToSourceDbITBase
    */
   @AfterClass
   public static void cleanUp() throws IOException {
-    for (SpannerToSourceDBMySQLRetryAllDLQIT instance : testInstances) {
-      instance.tearDownBase();
+    try {
+      for (SpannerToSourceDBMySQLRetryAllDLQIT instance : testInstances) {
+        instance.tearDownBase();
+      }
+      ResourceManagerUtils.cleanResources(
+          spannerResourceManager,
+          jdbcResourceManager,
+          spannerMetadataResourceManager,
+          gcsResourceManager);
+    } finally {
+      testInstances.clear();
+      jobInfo = null;
+      spannerResourceManager = null;
+      spannerMetadataResourceManager = null;
+      jdbcResourceManager = null;
+      gcsResourceManager = null;
     }
-    ResourceManagerUtils.cleanResources(
-        spannerResourceManager,
-        jdbcResourceManager,
-        spannerMetadataResourceManager,
-        gcsResourceManager);
   }
 
   @Test
@@ -254,9 +263,8 @@ public class SpannerToSourceDBMySQLRetryAllDLQIT extends SpannerToSourceDbITBase
             null,
             CustomTransformation.builder(
                     "input/customShard.jar", "com.custom.CustomTransformationForDLQIT")
-                .setCustomParameters(
-                    "mode=semi-fixed") // This fixes one of our severe errors simulated in the
-                // transformer
+                // mode=semi-fixed fixes one of our severe errors simulated in the transformer.
+                .setCustomParameters("mode=semi-fixed")
                 .build(),
             MYSQL_SOURCE_TYPE,
             retryParams);

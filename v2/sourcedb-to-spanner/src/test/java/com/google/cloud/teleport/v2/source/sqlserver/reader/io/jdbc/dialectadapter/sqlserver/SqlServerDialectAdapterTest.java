@@ -25,6 +25,13 @@ import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
@@ -53,6 +60,49 @@ public class SqlServerDialectAdapterTest {
 
   private JdbcSchemaReference sourceSchemaReference;
   private SqlServerDialectAdapter adapter;
+
+  private static PhysicalPartitionTarget samplePhysicalPartitionTarget() {
+    return PhysicalPartitionTarget.builder()
+        .setMinPartitionBytes(1024L * 1024L)
+        .setTargetPartitionBytes(32L * 1024L * 1024L)
+        .setMaxPartitionBytes(256L * 1024L * 1024L)
+        .build();
+  }
+
+  private static PartitionColumn partitionCol(String colName) {
+    return PartitionColumn.builder()
+        .setColumnName(colName)
+        .setColumnClass(Long.class)
+        .setColumnTypeName("bigint")
+        .build();
+  }
+
+  private static TableSplitSpecification primaryKeySpec(
+      String tableName, ImmutableList<String> columnNames) {
+    ImmutableList<PartitionColumn> columns =
+        columnNames.stream()
+            .map(SqlServerDialectAdapterTest::partitionCol)
+            .collect(ImmutableList.toImmutableList());
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(
+            TableIdentifier.builder().setDataSourceId("ds").setTableName(tableName).build())
+        .setPartitionColumns(columns)
+        .setApproxRowCount(100L)
+        .build();
+  }
+
+  private static TableSplitSpecification physicalPartitionSpec(String tableName) {
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(
+            TableIdentifier.builder().setDataSourceId("ds").setTableName(tableName).build())
+        .setApproxRowCount(100L)
+        .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+        .setPartitionMetadata(
+            PhysicalPartitionMetadata.create(
+                PhysicalPartitionTable.builder().setOwner("dbo").setTableName(tableName).build(),
+                samplePhysicalPartitionTarget()))
+        .build();
+  }
 
   @Before
   public void setUp() {
@@ -164,7 +214,16 @@ public class SqlServerDialectAdapterTest {
     when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
 
     String[] types = {
-      "varchar", "bit", "decimal", "float", "real", "date", "datetime2", "binary", "geography"
+      "varchar",
+      "bit",
+      "decimal",
+      "float",
+      "real",
+      "date",
+      "datetime2",
+      "binary",
+      "uniqueidentifier",
+      "geography"
     };
     Boolean[] nextReturns = new Boolean[types.length];
     for (int i = 0; i < types.length - 1; i++) {
@@ -184,6 +243,7 @@ public class SqlServerDialectAdapterTest {
             "date",
             "datetime2",
             "binary",
+            "uniqueidentifier",
             "geography");
     when(mockResultSet.getString("column_name"))
         .thenReturn(
@@ -195,6 +255,7 @@ public class SqlServerDialectAdapterTest {
             "col_date",
             "col_dt",
             "col_bin",
+            "col_guid",
             "col_geo");
     when(mockResultSet.getString("index_name")).thenReturn("pk_idx");
     when(mockResultSet.getBoolean("is_unique")).thenReturn(true);
@@ -211,7 +272,7 @@ public class SqlServerDialectAdapterTest {
 
     assertThat(indexes).containsKey("table1");
     ImmutableList<SourceColumnIndexInfo> infoList = indexes.get("table1");
-    assertEquals(9, infoList.size());
+    assertEquals(10, infoList.size());
     assertEquals(IndexType.STRING, infoList.get(0).indexType());
     assertEquals(500L, infoList.get(0).cardinality());
     assertEquals(Integer.valueOf(200), infoList.get(0).stringMaxLength());
@@ -225,7 +286,8 @@ public class SqlServerDialectAdapterTest {
     assertEquals(IndexType.DATE, infoList.get(5).indexType());
     assertEquals(IndexType.TIME_STAMP, infoList.get(6).indexType());
     assertEquals(IndexType.BINARY, infoList.get(7).indexType());
-    assertEquals(IndexType.OTHER, infoList.get(8).indexType());
+    assertEquals(IndexType.BINARY, infoList.get(8).indexType());
+    assertEquals(IndexType.OTHER, infoList.get(9).indexType());
 
     String boundaryQueryRegular = adapter.getBoundaryQuery("table1", ImmutableList.of(), "col_str");
     assertEquals("SELECT MIN(col_str), MAX(col_str) FROM table1", boundaryQueryRegular);
@@ -251,8 +313,14 @@ public class SqlServerDialectAdapterTest {
 
   @Test
   public void testGetReadAndCountQueries() {
-    assertEquals("SELECT * FROM table1", adapter.getReadQuery("table1", ImmutableList.of()));
-    assertThat(adapter.getReadQuery("table1", ImmutableList.of("id"))).contains("WHERE");
+    TableSplitSpecification emptyColsSpec = primaryKeySpec("table1", ImmutableList.of());
+    TableSplitSpecification withIdSpec = primaryKeySpec("table1", ImmutableList.of("id"));
+    assertEquals("SELECT * FROM table1", adapter.getReadQuery(emptyColsSpec, null));
+    assertThat(adapter.getReadQuery(withIdSpec, null)).contains("WHERE");
+
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> adapter.getReadQuery(physicalPartitionSpec("table1"), null));
 
     assertEquals(
         "SELECT COUNT(*) FROM table1", adapter.getCountQuery("table1", ImmutableList.of(), 1000L));
@@ -274,7 +342,9 @@ public class SqlServerDialectAdapterTest {
   public void testGetCollationsOrderQuery() {
     String query = adapter.getCollationsOrderQuery("UTF-8", "Latin1_General_100_CI_AS_SC", false);
     assertThat(query).startsWith("WITH BaseChars AS");
-    assertThat(query).contains("GENERATE_SERIES(0, 65535)");
+    // GENERATE_SERIES exists only from SQL Server 2022; code points come from a cross join.
+    assertThat(query).doesNotContain("GENERATE_SERIES");
+    assertThat(query).contains("d0.n + 16 * d1.n + 256 * d2.n + 4096 * d3.n AS value");
     assertThat(query).contains("EquivalenceRanks AS");
     assertThat(query).contains("codepoint_rank");
     assertThat(query).contains("is_empty");

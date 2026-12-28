@@ -56,6 +56,11 @@ public class BoundaryExtractorFactory {
     OffsetTime extract(ResultSet rs, int index) throws SQLException;
   }
 
+  @FunctionalInterface
+  public interface BoundaryBinaryExtractor extends Serializable {
+    byte[] extract(ResultSet rs, int index, PartitionColumn partitionColumn) throws SQLException;
+  }
+
   public static final Class BYTE_ARRAY_CLASS = (new byte[] {}).getClass();
   private static final ImmutableMap<Class, BoundaryExtractor<?>> extractorMap =
       ImmutableMap.<Class, BoundaryExtractor<?>>builder()
@@ -65,7 +70,17 @@ public class BoundaryExtractorFactory {
           .put(
               BigDecimal.class,
               (BoundaryExtractor<BigDecimal>) BoundaryExtractorFactory::fromBigDecimals)
-          .put(BYTE_ARRAY_CLASS, (BoundaryExtractor<byte[]>) BoundaryExtractorFactory::fromBinary)
+          .put(
+              BYTE_ARRAY_CLASS,
+              (BoundaryExtractor<byte[]>)
+                  (partitionColumn, resultSet, boundaryTypeMapper, tableIdentifier) ->
+                      // Fallback when adapter is not provided: read the raw bytes.
+                      fromBinary(
+                          partitionColumn,
+                          resultSet,
+                          boundaryTypeMapper,
+                          tableIdentifier,
+                          (rs, index, column) -> rs.getBytes(index)))
           .put(
               Timestamp.class,
               (BoundaryExtractor<Timestamp>) BoundaryExtractorFactory::fromTimestamps)
@@ -111,7 +126,11 @@ public class BoundaryExtractorFactory {
           .build();
 
   /**
-   * Create a {@link BoundaryExtractor} for the required class.
+   * Create a {@link BoundaryExtractor} for the required class, without dialect-specific logic.
+   *
+   * <p>Binary columns are read as raw bytes. Types whose boundaries need dialect handling (for
+   * example Postgres {@code uuid} or SQL Server {@code uniqueidentifier}) must use {@link
+   * #create(Class, UniformSplitterDBAdapter)}.
    *
    * @param c class of the column.
    * @return boundary extractor.
@@ -136,6 +155,17 @@ public class BoundaryExtractorFactory {
   public static <T extends Serializable> BoundaryExtractor<T> create(
       Class<T> c, UniformSplitterDBAdapter dbAdapter) {
 
+    if (c.equals(BYTE_ARRAY_CLASS) && dbAdapter != null) {
+      BoundaryExtractor<byte[]> extractor =
+          (partitionColumn, resultSet, boundaryTypeMapper, tableIdentifier) ->
+              fromBinary(
+                  partitionColumn,
+                  resultSet,
+                  boundaryTypeMapper,
+                  tableIdentifier,
+                  dbAdapter::extractBinaryBoundary);
+      return (BoundaryExtractor<T>) extractor;
+    }
     if (c.equals(Duration.class) && dbAdapter != null) {
       BoundaryExtractor<Duration> extractor =
           (partitionColumn, resultSet, boundaryTypeMapper, tableIdentifier) ->
@@ -232,14 +262,13 @@ public class BoundaryExtractorFactory {
       PartitionColumn partitionColumn,
       ResultSet resultSet,
       @Nullable BoundaryTypeMapper boundaryTypeMapper,
-      TableIdentifier tableIdentifier)
+      TableIdentifier tableIdentifier,
+      BoundaryBinaryExtractor binaryExtractor)
       throws SQLException {
     Preconditions.checkArgument(partitionColumn.columnClass().equals(BYTE_ARRAY_CLASS));
     resultSet.next();
-    boolean isUuid =
-        partitionColumn != null && "uuid".equalsIgnoreCase(partitionColumn.columnTypeName());
-    byte[] start = isUuid ? extractUuidBytes(resultSet, 1) : resultSet.getBytes(1);
-    byte[] end = isUuid ? extractUuidBytes(resultSet, 2) : resultSet.getBytes(2);
+    byte[] start = binaryExtractor.extract(resultSet, 1, partitionColumn);
+    byte[] end = binaryExtractor.extract(resultSet, 2, partitionColumn);
     return Boundary.<byte[]>builder()
         .setTableIdentifier(tableIdentifier)
         .setPartitionColumn(partitionColumn)
@@ -248,22 +277,6 @@ public class BoundaryExtractorFactory {
         .setBoundarySplitter(BoundarySplitterFactory.create(BYTE_ARRAY_CLASS))
         .setBoundaryTypeMapper(boundaryTypeMapper)
         .build();
-  }
-
-  /**
-   * Extracts exactly 16 raw binary bytes from a PostgreSQL UUID column.
-   *
-   * <p>{@code rs.getBytes()} returns 36 ASCII string bytes instead of 16 raw binary bytes, which
-   * corrupts range calculations.
-   */
-  private static byte[] extractUuidBytes(ResultSet rs, int colIndex) throws SQLException {
-    java.util.UUID uuid = rs.getObject(colIndex, java.util.UUID.class);
-    if (uuid == null) {
-      return null;
-    }
-    java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(new byte[16]);
-    bb.putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits());
-    return bb.array();
   }
 
   private static Boundary<String> fromStrings(

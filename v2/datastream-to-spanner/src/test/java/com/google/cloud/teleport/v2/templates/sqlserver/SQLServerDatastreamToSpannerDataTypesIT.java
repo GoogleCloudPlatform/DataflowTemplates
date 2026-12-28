@@ -65,15 +65,14 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>Datastream maps SQL Server {@code datetime}, {@code datetime2} and {@code smalldatetime} to
  *       a {@code DatetimeUnifiedType}, serialised as an Avro RECORD named {@code datetime} with
- *       fields {@code {date, time}}. {@code FormatDatastreamRecordToJson} does not handle this
- *       record yet and emits a nested JSON object, so {@code ChangeEventTypeConvertor} fails to
- *       parse it: non-null values are routed to the DLQ for TIMESTAMP targets and become {@code ""}
- *       for STRING targets. Only the NULL rows are asserted for those tables.
- *   <li>{@code FormatDatastreamRecordToJson} converts {@code datetimeoffset} via {@code micros *
- *       1000} into a nanosecond {@code long}, which overflows outside ~1677..2262, and ignores the
- *       record's offset (Datastream encodes the local wall-clock plus the offset), so non-UTC
- *       values land shifted by their offset. Only in-range, UTC-offset values are used for {@code
- *       datetimeoffset*} tables.
+ *       fields {@code {date, time}} (epoch days and microseconds of day). {@code
+ *       FormatDatastreamRecordToJson} renders that record as an ISO-8601 UTC wall-clock string, so
+ *       these columns are asserted as TIMESTAMP, STRING (ISO-8601) and primary keys; {@code
+ *       datetime2} values are truncated to microsecond precision by Datastream.
+ *   <li>{@code FormatDatastreamRecordToJson} ignores the offset of the {@code timestampTz} record
+ *       (Datastream encodes the local wall-clock plus the offset), so non-UTC {@code
+ *       datetimeoffset} values land shifted by their offset. Only UTC-offset values are used for
+ *       {@code datetimeoffset*} tables.
  *   <li>SQL Server CDC records computed columns as NULL. When the computed column is the source
  *       primary key, CDC DELETE/INSERT events cannot be applied due to a bug, so expectations for
  *       {@code generated_pk_column} and {@code generated_to_non_generated_column} are skipped.
@@ -163,26 +162,37 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
 
   @AfterClass
   public static void cleanUp() throws IOException {
-    LOG.info("Cleaning up resources...");
-    // A failing teardown of one instance must not prevent the other instances' Dataflow jobs and
-    // the shared resource managers below from being cleaned up.
-    for (SQLServerDatastreamToSpannerDataTypesIT instance : testInstances) {
-      try {
-        instance.tearDownBase();
-      } catch (Exception e) {
-        LOG.error("Failed to tear down test instance {}", instance.testName, e);
+    try {
+      LOG.info("Cleaning up resources...");
+      // A failing teardown of one instance must not prevent the other instances' Dataflow jobs and
+      // the shared resource managers below from being cleaned up.
+      for (SQLServerDatastreamToSpannerDataTypesIT instance : testInstances) {
+        try {
+          instance.tearDownBase();
+        } catch (Exception e) {
+          LOG.error("Failed to tear down test instance {}", instance.testName, e);
+        }
       }
+
+      // Datastream streams must be deleted before the CDC-enabled source database is dropped.
+      ResourceManagerUtils.cleanResources(datastreamResourceManager);
+
+      ResourceManagerUtils.cleanResources(
+          msSqlResourceManager,
+          spannerResourceManager,
+          pgDialectSpannerResourceManager,
+          gcsResourceManager,
+          pubsubResourceManager);
+    } finally {
+      testInstances.clear();
+      initialized = false;
+      msSqlResourceManager = null;
+      spannerResourceManager = null;
+      pgDialectSpannerResourceManager = null;
+      gcsResourceManager = null;
+      pubsubResourceManager = null;
+      datastreamResourceManager = null;
     }
-
-    // Datastream streams must be deleted before the CDC-enabled source database is dropped.
-    ResourceManagerUtils.cleanResources(datastreamResourceManager);
-
-    ResourceManagerUtils.cleanResources(
-        msSqlResourceManager,
-        spannerResourceManager,
-        pgDialectSpannerResourceManager,
-        gcsResourceManager,
-        pubsubResourceManager);
   }
 
   @Test
@@ -583,88 +593,102 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
     expectedData.put("time", createRows("time", "PT15H50M", "PT0S", "PT23H59M59.999999S", "NULL"));
     expectedData.put("time_pk", createRows("time_pk", "PT15H50M", "PT0S", "PT23H59M59.999999S"));
 
-    // TODO: datetime2 is delivered as an unhandled Datastream "datetime" Avro RECORD (see class
-    // javadoc). Non-null values are routed to the DLQ, so only the NULL row can be asserted and the
-    // PK variant (which cannot be NULL) is skipped entirely.
+    // datetime2 has 100ns precision; Datastream delivers microseconds.
     expectedData.put(
         "datetime2",
         createRows(
             "datetime2",
-            // "2022-08-05T08:23:11.123456000Z",
-            // "0001-01-01T00:00:00Z",
-            // "9999-12-31T23:59:59.999999000Z",
+            "2022-08-05T08:23:11.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z",
             "NULL"));
     expectedData.put(
-        "datetime2_to_string", createPkRows("datetime2_to_string", new Pair<>(4, "NULL")));
-    // expectedData.put(
-    //     "datetime2_pk",
-    //     createRows(
-    //         "datetime2_pk",
-    //         "2022-08-05T08:23:11.123456000Z",
-    //         "0001-01-01T00:00:00Z",
-    //         "9999-12-31T23:59:59.999999000Z"));
+        "datetime2_to_string",
+        createRows(
+            "datetime2_to_string",
+            "2022-08-05T08:23:11.123456Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
+    expectedData.put(
+        "datetime2_pk",
+        createRows(
+            "datetime2_pk",
+            "2022-08-05T08:23:11.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z"));
 
-    // TODO: Out-of-range datetimeoffset values (0001-01-01 / 9999-12-31) overflow in
-    // FormatDatastreamRecordToJson (see class javadoc); only in-range boundaries are asserted.
     expectedData.put(
         "datetimeoffset",
         createRows(
             "datetimeoffset",
             "2022-08-05T08:23:11.123456000Z",
-            "1900-01-01T00:00:00Z",
-            "2200-12-31T23:59:59.999999000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z",
             "NULL"));
     expectedData.put(
         "datetimeoffset_to_string",
         createRows(
             "datetimeoffset_to_string",
             "2022-08-05T08:23:11.123456Z",
-            "1900-01-01T00:00:00Z",
-            "2200-12-31T23:59:59.999999Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999Z",
             "NULL"));
     expectedData.put(
         "datetimeoffset_pk",
-        createRows("datetimeoffset_pk", "2022-08-05T08:23:11.123456000Z", "1900-01-01T00:00:00Z"));
+        createRows(
+            "datetimeoffset_pk",
+            "2022-08-05T08:23:11.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z"));
 
-    // TODO: datetime is delivered as an unhandled Datastream "datetime" Avro RECORD (see class
-    // javadoc). Only the NULL row can be asserted; the PK variant is skipped entirely.
     expectedData.put(
         "datetime",
         createRows(
             "datetime",
-            // "1998-01-23T12:45:56Z",
-            // "1753-01-01T00:00:00Z",
-            // "9999-12-31T23:59:59.997000000Z",
+            "1998-01-23T12:45:56Z",
+            "1753-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.997000000Z",
             "NULL"));
     expectedData.put(
-        "datetime_to_string", createPkRows("datetime_to_string", new Pair<>(4, "NULL")));
-    // expectedData.put(
-    //     "datetime_pk",
-    //     createRows(
-    //         "datetime_pk",
-    //         "1998-01-23T12:45:56Z",
-    //         "1753-01-01T00:00:00Z",
-    //         "9999-12-31T23:59:59.997000000Z"));
+        "datetime_to_string",
+        createRows(
+            "datetime_to_string",
+            "1998-01-23T12:45:56Z",
+            "1753-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.997Z",
+            "NULL"));
+    expectedData.put(
+        "datetime_pk",
+        createRows(
+            "datetime_pk",
+            "1998-01-23T12:45:56Z",
+            "1753-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.997000000Z"));
 
-    // TODO: smalldatetime is delivered as an unhandled Datastream "datetime" Avro RECORD (see class
-    // javadoc). Only the NULL row can be asserted; the PK variant is skipped entirely.
     expectedData.put(
         "smalldatetime",
         createRows(
             "smalldatetime",
-            // "2022-08-05T08:23:00Z",
-            // "1900-01-01T00:00:00Z",
-            // "2079-06-06T23:59:00Z",
+            "2022-08-05T08:23:00Z",
+            "1900-01-01T00:00:00Z",
+            "2079-06-06T23:59:00Z",
             "NULL"));
     expectedData.put(
-        "smalldatetime_to_string", createPkRows("smalldatetime_to_string", new Pair<>(4, "NULL")));
-    // expectedData.put(
-    //     "smalldatetime_pk",
-    //     createRows(
-    //         "smalldatetime_pk",
-    //         "2022-08-05T08:23:00Z",
-    //         "1900-01-01T00:00:00Z",
-    //         "2079-06-06T23:59:00Z"));
+        "smalldatetime_to_string",
+        createRows(
+            "smalldatetime_to_string",
+            "2022-08-05T08:23:00Z",
+            "1900-01-01T00:00:00Z",
+            "2079-06-06T23:59:00Z",
+            "NULL"));
+    expectedData.put(
+        "smalldatetime_pk",
+        createRows(
+            "smalldatetime_pk",
+            "2022-08-05T08:23:00Z",
+            "1900-01-01T00:00:00Z",
+            "2079-06-06T23:59:00Z"));
 
     String charA = String.format("%-255s", "a");
     String charSample = String.format("%-255s", "sample_char");

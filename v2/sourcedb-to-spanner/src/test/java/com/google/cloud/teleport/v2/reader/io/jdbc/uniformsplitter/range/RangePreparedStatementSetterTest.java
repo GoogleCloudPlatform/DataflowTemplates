@@ -17,11 +17,20 @@ package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
 import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter;
 import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter.MySqlVersion;
+import com.google.cloud.teleport.v2.source.postgres.reader.io.jdbc.dialectadapter.postgresql.PostgreSQLDialectAdapter;
+import com.google.cloud.teleport.v2.source.postgres.reader.io.jdbc.dialectadapter.postgresql.PostgreSQLDialectAdapter.PostgreSQLVersion;
+import com.google.cloud.teleport.v2.source.sqlserver.reader.io.jdbc.dialectadapter.sqlserver.SqlServerDialectAdapter;
 import com.google.common.collect.ImmutableList;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -33,6 +42,7 @@ import java.time.LocalTime;
 import java.time.OffsetTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.UUID;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -113,6 +123,73 @@ public class RangePreparedStatementSetterTest {
   }
 
   @Test
+  public void testSetParameters_delegatesConversionToAdapter() throws Exception {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("ds").setTableName("t").build();
+    PartitionColumn column =
+        PartitionColumn.builder()
+            .setColumnTypeName("dummy")
+            .setColumnName("col1")
+            .setColumnClass(Integer.class)
+            .build();
+    TableSplitSpecification spec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of(column))
+            .setApproxRowCount(1L)
+            .build();
+    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class, CALLS_REAL_METHODS);
+    doReturn("ten").when(adapter).toQueryParameter(10, column);
+    doReturn("twenty").when(adapter).toQueryParameter(20, column);
+    Range range =
+        Range.<Integer>builder()
+            .setColumnTypeName("dummy")
+            .setTableIdentifier(tableId)
+            .setColName("col1")
+            .setColClass(Integer.class)
+            .setStart(10)
+            .setEnd(20)
+            .setBoundarySplitter(BoundarySplitterFactory.create(Integer.class))
+            .build();
+    PreparedStatement statement = mock(PreparedStatement.class);
+
+    new RangePreparedStatementSetter(ImmutableList.of(spec), adapter)
+        .setParameters(range, statement);
+
+    verify(statement).setObject(2, "ten");
+    verify(statement).setObject(3, "twenty");
+    verify(statement).setObject(5, "twenty");
+  }
+
+  @Test
+  public void testSetParameters_delegatesStrategyToAdapter() throws Exception {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("ds").setTableName("\"t\"").build();
+    TableSplitSpecification spec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setApproxRowCount(1L)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(
+                PhysicalPartitionMetadata.create(
+                    PhysicalPartitionTable.builder().setOwner("HR").setTableName("t").build(),
+                    PhysicalPartitionTarget.builder()
+                        .setMinPartitionBytes(1024L * 1024)
+                        .setTargetPartitionBytes(32L * 1024 * 1024)
+                        .setMaxPartitionBytes(256L * 1024 * 1024)
+                        .build()))
+            .build();
+    Range partition = Range.forPhysicalPartition(tableId, "A", "B", 0);
+    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class);
+    PreparedStatement statement = mock(PreparedStatement.class);
+
+    new RangePreparedStatementSetter(ImmutableList.of(spec), adapter)
+        .setParameters(partition, statement);
+
+    verify(adapter).setRangeQueryParameters(spec, partition, statement);
+  }
+
+  @Test
   public void testSetParameters_throwsExceptionOnNullElement() throws Exception {
     TableSplitSpecification tableSplitSpecification =
         TableSplitSpecification.builder()
@@ -133,7 +210,9 @@ public class RangePreparedStatementSetterTest {
             .setInitialSplitHeight(1L)
             .build();
     RangePreparedStatementSetter setter =
-        new RangePreparedStatementSetter(ImmutableList.of(tableSplitSpecification));
+        new RangePreparedStatementSetter(
+            ImmutableList.of(tableSplitSpecification),
+            new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     PreparedStatement mockStatement = mock(PreparedStatement.class);
     assertThrows(NullPointerException.class, () -> setter.setParameters(null, mockStatement));
   }
@@ -159,7 +238,9 @@ public class RangePreparedStatementSetterTest {
             .setInitialSplitHeight(1L)
             .build();
     RangePreparedStatementSetter setter =
-        new RangePreparedStatementSetter(ImmutableList.of(tableSplitSpecification));
+        new RangePreparedStatementSetter(
+            ImmutableList.of(tableSplitSpecification),
+            new MysqlDialectAdapter(MySqlVersion.DEFAULT));
 
     Range unknownTableRange =
         Range.<Integer>builder()
@@ -190,7 +271,7 @@ public class RangePreparedStatementSetterTest {
             .setTableIdentifier(
                 TableIdentifier.builder()
                     .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
-                    .setTableName("testTable")
+                    .setTableName("test_table_range_setter")
                     .build())
             .setPartitionColumns(
                 ImmutableList.of(
@@ -209,7 +290,9 @@ public class RangePreparedStatementSetterTest {
             .setInitialSplitHeight(2L)
             .build();
     RangePreparedStatementSetter rangePreparedStatementSetter =
-        new RangePreparedStatementSetter(ImmutableList.of(tableSplitSpecification));
+        new RangePreparedStatementSetter(
+            ImmutableList.of(tableSplitSpecification),
+            new MysqlDialectAdapter(MySqlVersion.DEFAULT));
 
     Range singleColNonLastRange =
         Range.<Integer>builder()
@@ -224,7 +307,7 @@ public class RangePreparedStatementSetterTest {
             .build();
     String readQuery =
         new MysqlDialectAdapter(MySqlVersion.DEFAULT)
-            .getReadQuery("test_table_range_setter", partitionCols);
+            .getReadQuery(tableSplitSpecification, singleColNonLastRange);
     PreparedStatement readStmtSingleColNonLast = connection.prepareStatement(readQuery);
     rangePreparedStatementSetter.setParameters(singleColNonLastRange, readStmtSingleColNonLast);
     ImmutableList.Builder<String> readSingleColNonLastRangedataPointsBuilder =
@@ -356,15 +439,65 @@ public class RangePreparedStatementSetterTest {
 
     PreparedStatement mockStatement = mock(PreparedStatement.class);
     RangePreparedStatementSetter setter =
-        new RangePreparedStatementSetter(ImmutableList.of(splitSpec));
+        new RangePreparedStatementSetter(
+            ImmutableList.of(splitSpec), new PostgreSQLDialectAdapter(PostgreSQLVersion.DEFAULT));
     setter.setParameters(range, mockStatement);
 
     // Verify that raw 16-byte arrays (startBytes and endBytes) were successfully converted into
     // native java.util.UUID instances before being bound to parameter indices 2 and 3.
     // 0L, 0L represents 16 bytes of 0x00 (min UUID), and -1L, -1L represents 16 bytes of 0xFF (max
     // UUID).
-    verify(mockStatement).setObject(2, new java.util.UUID(0L, 0L));
-    verify(mockStatement).setObject(3, new java.util.UUID(-1L, -1L));
+    verify(mockStatement).setObject(2, new UUID(0L, 0L));
+    verify(mockStatement).setObject(3, new UUID(-1L, -1L));
+  }
+
+  @Test
+  public void testSetParameters_withSqlServerUniqueIdentifierColumn() throws Exception {
+    byte[] startBytes = new byte[16];
+    byte[] endBytes = new byte[16];
+    Arrays.fill(endBytes, (byte) 0xFF);
+
+    TableIdentifier tableId =
+        TableIdentifier.builder()
+            .setDataSourceId("test_ds")
+            .setTableName("test_uniqueidentifier_table")
+            .build();
+    PartitionColumn col =
+        PartitionColumn.builder()
+            .setColumnName("guid_col")
+            .setColumnClass(byte[].class)
+            .setColumnTypeName("uniqueidentifier")
+            .build();
+
+    Range range =
+        Range.builder()
+            .setColumnTypeName("uniqueidentifier")
+            .setTableIdentifier(tableId)
+            .setBoundarySplitter(BoundarySplitterFactory.create(byte[].class))
+            .setColName("guid_col")
+            .setColClass(byte[].class)
+            .setStart(startBytes)
+            .setEnd(endBytes)
+            .setCount(1000L)
+            .setIsFirst(true)
+            .setIsLast(true)
+            .build();
+
+    TableSplitSpecification splitSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of(col))
+            .setApproxRowCount(1000L)
+            .build();
+
+    PreparedStatement mockStatement = mock(PreparedStatement.class);
+    RangePreparedStatementSetter setter =
+        new RangePreparedStatementSetter(
+            ImmutableList.of(splitSpec), new SqlServerDialectAdapter());
+    setter.setParameters(range, mockStatement);
+
+    verify(mockStatement).setObject(2, "00000000-0000-0000-0000-000000000000");
+    verify(mockStatement).setObject(3, "ffffffff-ffff-ffff-ffff-ffffffffffff");
   }
 
   @Test
@@ -401,7 +534,8 @@ public class RangePreparedStatementSetterTest {
 
     PreparedStatement mockStatement = mock(PreparedStatement.class);
     RangePreparedStatementSetter setter =
-        new RangePreparedStatementSetter(ImmutableList.of(splitSpec));
+        new RangePreparedStatementSetter(
+            ImmutableList.of(splitSpec), new PostgreSQLDialectAdapter(PostgreSQLVersion.DEFAULT));
     setter.setParameters(range, mockStatement);
 
     ArgumentCaptor<Object> captor2 = ArgumentCaptor.forClass(Object.class);
@@ -462,7 +596,8 @@ public class RangePreparedStatementSetterTest {
 
     PreparedStatement mockStatement = mock(PreparedStatement.class);
     RangePreparedStatementSetter setter =
-        new RangePreparedStatementSetter(ImmutableList.of(splitSpec));
+        new RangePreparedStatementSetter(
+            ImmutableList.of(splitSpec), new PostgreSQLDialectAdapter(PostgreSQLVersion.DEFAULT));
     setter.setParameters(range, mockStatement);
 
     ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
@@ -514,7 +649,8 @@ public class RangePreparedStatementSetterTest {
 
     PreparedStatement mockStatement = mock(PreparedStatement.class);
     RangePreparedStatementSetter setter =
-        new RangePreparedStatementSetter(ImmutableList.of(splitSpec));
+        new RangePreparedStatementSetter(
+            ImmutableList.of(splitSpec), new PostgreSQLDialectAdapter(PostgreSQLVersion.DEFAULT));
     setter.setParameters(range, mockStatement);
 
     ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);

@@ -35,7 +35,12 @@ pipeline:
       config:
         url: "{{ jdbcUrl }}"
         username: "{{ username }}"
-        password: "{{ password }}"
+        {% if password %}
+        password: {{ password | tojson }}
+        {% endif %}
+        {% if secretManager %}
+        secret_manager: "{{ secretManager }}"
+        {% endif %}
         query: {{ readQuery }}
         connection_properties: {{ connectionProperties }}
         partition_column: {{ partitionColumn }}

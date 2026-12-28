@@ -29,6 +29,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **idAttribute**: The attribute on incoming Pub/Sub messages to use as a unique record identifier. When specified, the value of this attribute (which can be any string that uniquely identifies the record) will be used for deduplication of messages. If not provided, we cannot guarantee that no duplicate data will be delivered on the Pub/Sub stream. In this case, deduplication of the stream will be strictly best effort.
 * **timestampAttribute**: Message value to use as element timestamp. If None, uses message  publishing time as the timestamp. Timestamp values should be in one of two formats: 1). A numerical value representing the number of milliseconds since the Unix epoch. 2). A string in RFC 3339 format, UTC timezone. Example: ``2015-10-29T23:41:41.123Z``. The sub-second component of the timestamp is optional, and digits beyond the first three (i.e., time units smaller than milliseconds) may be ignored. For example, `timestamp`.
 * **errorHandling**: This option specifies whether and where to output error rows.
+* **publishTimeField**: Field to add to output messages with the Pub/Sub message publish time. If None, no such field is added. For example, `publish_time`.
 * **subscription**: Pub/Sub subscription to read the input from. For example, `projects/your-project-id/subscriptions/your-subscription-name`.
 * **configProperties**: A map of properties to pass to the Hadoop Configuration. For example, `{"fs.gs.impl": "com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem"}`.
 * **drop**: A list of field names to drop. Mutually exclusive with 'keep' and 'only'. For example, `["field_to_drop_1", "field_to_drop_2"]`.
@@ -36,6 +37,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **only**: The name of a single field to write. Mutually exclusive with 'keep' and 'drop'. For example, `my_record_field`.
 * **partitionFields**: A list of fields and transforms for partitioning, e.g., ['day(ts)', 'category']. For example, `["day(ts)", "bucket(id, 4)"]`.
 * **tableProperties**: A map of Iceberg table properties to set when the table is created. For example, `{"commit.retry.num-retries": "2"}`.
+* **equalityColumns**: A list of field names used as equality columns for merge-on-read writes. Leave unset to use the sink table's identifier fields. Required when the pipeline creates the sink table and that table has no identifier fields. For example, `["id"]`.
 * **sdfCheckpointAfterDuration**: Duration after which to checkpoint stateful DoFns. For example: 30s. Documentation: https://docs.cloud.google.com/dataflow/docs/reference/service-options For example, `30s`. Defaults to: 30s.
 * **sdfCheckpointAfterOutputBytes**: Output bytes after which to checkpoint stateful DoFns. For example: 536870912. Documentation: https://docs.cloud.google.com/dataflow/docs/reference/service-options For example, `536870912`. Defaults to: 536870912.
 
@@ -144,6 +146,7 @@ export ATTRIBUTES_MAP=<attributesMap>
 export ID_ATTRIBUTE=<idAttribute>
 export TIMESTAMP_ATTRIBUTE=<timestampAttribute>
 export ERROR_HANDLING=<errorHandling>
+export PUBLISH_TIME_FIELD=<publishTimeField>
 export SUBSCRIPTION=<subscription>
 export CONFIG_PROPERTIES=<configProperties>
 export DROP=<drop>
@@ -151,6 +154,7 @@ export KEEP=<keep>
 export ONLY=<only>
 export PARTITION_FIELDS=<partitionFields>
 export TABLE_PROPERTIES=<tableProperties>
+export EQUALITY_COLUMNS=<equalityColumns>
 export SDF_CHECKPOINT_AFTER_DURATION=30s
 export SDF_CHECKPOINT_AFTER_OUTPUT_BYTES=536870912
 
@@ -166,6 +170,7 @@ gcloud dataflow flex-template run "pubsub-to-iceberg-yaml-job" \
   --parameters "idAttribute=$ID_ATTRIBUTE" \
   --parameters "timestampAttribute=$TIMESTAMP_ATTRIBUTE" \
   --parameters "errorHandling=$ERROR_HANDLING" \
+  --parameters "publishTimeField=$PUBLISH_TIME_FIELD" \
   --parameters "subscription=$SUBSCRIPTION" \
   --parameters "table=$TABLE" \
   --parameters "catalogName=$CATALOG_NAME" \
@@ -176,6 +181,7 @@ gcloud dataflow flex-template run "pubsub-to-iceberg-yaml-job" \
   --parameters "only=$ONLY" \
   --parameters "partitionFields=$PARTITION_FIELDS" \
   --parameters "tableProperties=$TABLE_PROPERTIES" \
+  --parameters "equalityColumns=$EQUALITY_COLUMNS" \
   --parameters "triggeringFrequencySeconds=$TRIGGERING_FREQUENCY_SECONDS" \
   --parameters "sdfCheckpointAfterDuration=$SDF_CHECKPOINT_AFTER_DURATION" \
   --parameters "sdfCheckpointAfterOutputBytes=$SDF_CHECKPOINT_AFTER_OUTPUT_BYTES"
@@ -211,6 +217,7 @@ export ATTRIBUTES_MAP=<attributesMap>
 export ID_ATTRIBUTE=<idAttribute>
 export TIMESTAMP_ATTRIBUTE=<timestampAttribute>
 export ERROR_HANDLING=<errorHandling>
+export PUBLISH_TIME_FIELD=<publishTimeField>
 export SUBSCRIPTION=<subscription>
 export CONFIG_PROPERTIES=<configProperties>
 export DROP=<drop>
@@ -218,6 +225,7 @@ export KEEP=<keep>
 export ONLY=<only>
 export PARTITION_FIELDS=<partitionFields>
 export TABLE_PROPERTIES=<tableProperties>
+export EQUALITY_COLUMNS=<equalityColumns>
 export SDF_CHECKPOINT_AFTER_DURATION=30s
 export SDF_CHECKPOINT_AFTER_OUTPUT_BYTES=536870912
 
@@ -228,7 +236,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="pubsub-to-iceberg-yaml-job" \
 -DtemplateName="PubSub_To_Iceberg_Yaml" \
--Dparameters="topic=$TOPIC,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,errorHandling=$ERROR_HANDLING,subscription=$SUBSCRIPTION,table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,only=$ONLY,partitionFields=$PARTITION_FIELDS,tableProperties=$TABLE_PROPERTIES,triggeringFrequencySeconds=$TRIGGERING_FREQUENCY_SECONDS,sdfCheckpointAfterDuration=$SDF_CHECKPOINT_AFTER_DURATION,sdfCheckpointAfterOutputBytes=$SDF_CHECKPOINT_AFTER_OUTPUT_BYTES" \
+-Dparameters="topic=$TOPIC,format=$FORMAT,schema=$SCHEMA,attributes=$ATTRIBUTES,attributesMap=$ATTRIBUTES_MAP,idAttribute=$ID_ATTRIBUTE,timestampAttribute=$TIMESTAMP_ATTRIBUTE,errorHandling=$ERROR_HANDLING,publishTimeField=$PUBLISH_TIME_FIELD,subscription=$SUBSCRIPTION,table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,only=$ONLY,partitionFields=$PARTITION_FIELDS,tableProperties=$TABLE_PROPERTIES,equalityColumns=$EQUALITY_COLUMNS,triggeringFrequencySeconds=$TRIGGERING_FREQUENCY_SECONDS,sdfCheckpointAfterDuration=$SDF_CHECKPOINT_AFTER_DURATION,sdfCheckpointAfterOutputBytes=$SDF_CHECKPOINT_AFTER_OUTPUT_BYTES" \
 -f yaml
 ```
 
@@ -285,6 +293,7 @@ resource "google_dataflow_flex_template_job" "pubsub_to_iceberg_yaml" {
     # idAttribute = "<idAttribute>"
     # timestampAttribute = "<timestampAttribute>"
     # errorHandling = "<errorHandling>"
+    # publishTimeField = "<publishTimeField>"
     # subscription = "<subscription>"
     # configProperties = "<configProperties>"
     # drop = "<drop>"
@@ -292,6 +301,7 @@ resource "google_dataflow_flex_template_job" "pubsub_to_iceberg_yaml" {
     # only = "<only>"
     # partitionFields = "<partitionFields>"
     # tableProperties = "<tableProperties>"
+    # equalityColumns = "<equalityColumns>"
     # sdfCheckpointAfterDuration = "30s"
     # sdfCheckpointAfterOutputBytes = "536870912"
   }

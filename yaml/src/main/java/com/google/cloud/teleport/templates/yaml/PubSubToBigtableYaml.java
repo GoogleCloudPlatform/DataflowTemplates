@@ -126,6 +126,16 @@ public interface PubSubToBigtableYaml {
 
   @TemplateParameter.Text(
       order = 9,
+      name = "publishTimeField",
+      optional = true,
+      description = "Field to add to output messages with the Pub/Sub message publish time.",
+      helpText =
+          "Field to add to output messages with the Pub/Sub message publish time. If None, no such field is added.",
+      example = "publish_time")
+  String getPublishTimeField();
+
+  @TemplateParameter.Text(
+      order = 10,
       name = "subscription",
       optional = true,
       description = "Pub/Sub subscription",
@@ -134,29 +144,30 @@ public interface PubSubToBigtableYaml {
   String getSubscription();
 
   @TemplateParameter.Text(
-      order = 10,
+      order = 11,
       name = "language",
       optional = true,
       description = "Language used to define the expressions.",
       helpText =
-          "The language used to define (and execute) the expressions and/or  callables in fields. Defaults to generic.",
+          "The language used to define (and execute) the expressions and/or  callables in fields. Defaults to python.",
       example = "python")
-  @Default.String("generic")
+  @Default.String("python")
   String getLanguage();
 
   @TemplateParameter.Text(
-      order = 11,
+      order = 12,
       name = "fields",
       optional = false,
       description = "Field mapping configuration",
       helpText =
-          "The output fields to compute, each mapping to the expression or callable that creates them.",
-      example = "{\"key\": {\"expression\": \"key.encode('utf-8')\", \"output_type\": \"bytes\"}}")
+          "The output fields to compute, each mapping to the expression or callable that creates them. When writing to Bigtable, the expected mutation schema fields are: 'key' (bytes), 'type' (string: 'SetCell', 'DeleteFromColumn', 'DeleteFromFamily', or 'DeleteFromRow'), 'family_name' (string), 'column_qualifier' (bytes), 'value' (bytes), and 'timestamp_micros' (integer, optional; defaults to -1 for current Bigtable server time).",
+      example =
+          "{\"key\": {\"expression\": \"key.encode('utf-8')\", \"output_type\": \"bytes\"}, \"type\": {\"expression\": \"'SetCell'\", \"output_type\": \"string\"}, \"family_name\": {\"expression\": \"'cf1'\", \"output_type\": \"string\"}, \"column_qualifier\": {\"expression\": \"b'cq1'\", \"output_type\": \"bytes\"}, \"value\": {\"expression\": \"value.encode('utf-8')\", \"output_type\": \"bytes\"}, \"timestamp_micros\": {\"expression\": \"timestamp_micros\", \"output_type\": \"integer\"}}")
   @Validation.Required
   String getFields();
 
   @TemplateParameter.Text(
-      order = 12,
+      order = 13,
       name = "projectId",
       optional = false,
       description = "Bigtable project ID",
@@ -166,7 +177,7 @@ public interface PubSubToBigtableYaml {
   String getProjectId();
 
   @TemplateParameter.Text(
-      order = 13,
+      order = 14,
       name = "instanceId",
       optional = false,
       description = "Bigtable instance ID",
@@ -176,17 +187,17 @@ public interface PubSubToBigtableYaml {
   String getInstanceId();
 
   @TemplateParameter.Text(
-      order = 14,
+      order = 15,
       name = "tableId",
       optional = false,
-      description = "Bigtable output table",
-      helpText = "Bigtable table ID to write the output to.",
+      description = "Bigtable table ID",
+      helpText = "Bigtable table ID to read from or write to.",
       example = "my-bigtable-table")
   @Validation.Required
   String getTableId();
 
   @TemplateParameter.Text(
-      order = 15,
+      order = 16,
       name = "windowing",
       optional = false,
       description = "Windowing options",
@@ -197,7 +208,7 @@ public interface PubSubToBigtableYaml {
   String getWindowing();
 
   @TemplateParameter.Text(
-      order = 16,
+      order = 17,
       name = "outputDeadLetterPubSubTopic",
       optional = false,
       description = "Pub/Sub transformation error topic",

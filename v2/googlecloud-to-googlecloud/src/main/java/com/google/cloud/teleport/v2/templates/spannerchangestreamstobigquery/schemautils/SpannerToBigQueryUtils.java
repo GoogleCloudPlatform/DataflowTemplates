@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import org.apache.beam.sdk.io.gcp.spanner.changestreams.model.ModType;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -263,7 +264,14 @@ public class SpannerToBigQueryUtils {
     for (TrackedSpannerColumn spannerColumn : spannerPkColumns) {
       String spannerColumnName = spannerColumn.getName();
       if (keysJsonObject.has(spannerColumnName)) {
-        tableRow.set(spannerColumnName, keysJsonObject.get(spannerColumnName));
+        // JSON null arrives as JSONObject.NULL. Copying that sentinel into TableRow makes BigQuery
+        // reject the scalar ("This field: <name> is not a record"), so store Java null instead.
+        // isNull is also true for an absent key, so this stays inside the has() branch.
+        if (keysJsonObject.isNull(spannerColumnName)) {
+          tableRow.set(spannerColumnName, null);
+        } else {
+          tableRow.set(spannerColumnName, keysJsonObject.get(spannerColumnName));
+        }
         tableRow.set("_type_" + spannerColumnName, spannerColumn.getType().toString());
       } else {
         throw new IllegalArgumentException("Cannot find value for key column " + spannerColumnName);
@@ -287,12 +295,14 @@ public class SpannerToBigQueryUtils {
   }
 
   public static void addSpannerNonPkColumnsToTableRow(
-      String newValuesJson,
+      @Nullable String newValuesJson,
       List<TrackedSpannerColumn> spannerNonPkColumns,
       TableRow tableRow,
       ModType modType) {
     JSONObject newValuesJsonObject =
-        new JSONObject(modType == ModType.DELETE ? "{}" : newValuesJson);
+        modType == ModType.DELETE || newValuesJson == null || newValuesJson.isEmpty()
+            ? new JSONObject()
+            : new JSONObject(newValuesJson);
     for (TrackedSpannerColumn spannerColumn : spannerNonPkColumns) {
       String columnName = spannerColumn.getName();
       Type columnType = spannerColumn.getType();

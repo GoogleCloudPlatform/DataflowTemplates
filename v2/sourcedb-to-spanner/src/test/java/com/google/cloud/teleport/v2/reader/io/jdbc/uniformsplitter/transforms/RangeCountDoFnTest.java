@@ -28,8 +28,12 @@ import static org.mockito.Mockito.withSettings;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.DataSourceProviderImpl;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundarySplitterFactory;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
@@ -556,5 +560,41 @@ public class RangeCountDoFnTest {
         .isEqualTo(input1.withCount(42L, mockProcessContext));
     assertThat(rangeCaptor.getAllValues().get(1))
         .isEqualTo(input2.withCount(84L, mockProcessContext));
+  }
+
+  @Test
+  public void testRangeCountDoFnRejectsPhysicalPartitionSpec() {
+    TableIdentifier tableId =
+        TableIdentifier.builder()
+            .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
+            .setTableName("physTable")
+            .build();
+    TableSplitSpecification physicalSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(
+                PhysicalPartitionMetadata.create(
+                    PhysicalPartitionTable.builder()
+                        .setOwner("HR")
+                        .setTableName("physTable")
+                        .build(),
+                    PhysicalPartitionTarget.builder()
+                        .setMinPartitionBytes(1024L * 1024)
+                        .setTargetPartitionBytes(32L * 1024 * 1024)
+                        .setMaxPartitionBytes(256L * 1024 * 1024)
+                        .build()))
+            .build();
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            new RangeCountDoFn(
+                DataSourceProviderImpl.builder()
+                    .addDataSource("b1a1ec3b-195d-4755-b04b-02bc64dc4458", mockDataSourceProviderFn)
+                    .build(),
+                2000L,
+                new MysqlDialectAdapter(MySqlVersion.DEFAULT),
+                ImmutableList.of(physicalSpec)));
   }
 }

@@ -32,10 +32,7 @@ on:
       - 'v2/kafka-common/**'
       # kafka template paths
       - '.github/workflows/kafka-pr.yml'
-      - 'v2/kafka-to-bigquery/**'
-      - 'v2/kafka-to-gcs/**'
-      - 'v2/kafka-to-kafka/**'
-      - 'v2/pubsub-to-kafka/**'
+      - 'v2/googlecloud-and-kafka/**'
   schedule:
     - cron: "6 6/12 * * *"
   workflow_dispatch:
@@ -206,7 +203,7 @@ jobs:
             **/surefire-reports/html/**
           retention-days: 1
       - name: Integration Test report on GitHub
-        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
         if: always()
         with:
           name: Integration Test report on GitHub

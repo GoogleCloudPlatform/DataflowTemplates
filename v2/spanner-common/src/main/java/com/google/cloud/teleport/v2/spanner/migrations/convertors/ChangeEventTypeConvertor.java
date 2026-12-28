@@ -20,6 +20,7 @@ import com.google.cloud.ByteArray;
 import com.google.cloud.Date;
 import com.google.cloud.Timestamp;
 import com.google.cloud.spanner.Value;
+import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.migrations.exceptions.ChangeEventConvertorException;
 import com.google.cloud.teleport.v2.spanner.type.Type;
 import java.math.BigDecimal;
@@ -232,7 +233,7 @@ public class ChangeEventTypeConvertor {
       // receives the resulting JSON tree, it cannot check the original Avro schema type,
       // so it checks if the source database type is PostgreSQL instead to safely decode
       // the Base64.
-      JsonNode sourceTypeNode = changeEvent.get("_metadata_source_type");
+      JsonNode sourceTypeNode = changeEvent.get(Constants.EVENT_SOURCE_TYPE_KEY);
       if (sourceTypeNode != null && "postgresql".equalsIgnoreCase(sourceTypeNode.asText())) {
         byte[] decodedBytes = Base64.getDecoder().decode(s);
         return ByteArray.copyFrom(decodedBytes);
@@ -284,7 +285,9 @@ public class ChangeEventTypeConvertor {
       if (dateString.equalsIgnoreCase("NULL")) {
         return null;
       }
-      return Date.fromJavaUtilDate(parseLenientDate(dateString));
+      LocalDate localDate = parseLenientDate(dateString);
+      return Date.fromYearMonthDay(
+          localDate.getYear(), localDate.getMonthValue(), localDate.getDayOfMonth());
     } catch (Exception e) {
       throw new ChangeEventConvertorException("Unable to convert field " + key + " to Date", e);
     }
@@ -344,11 +347,6 @@ public class ChangeEventTypeConvertor {
     return changeEvent.hasNonNull(key);
   }
 
-  private static java.util.Date parseDate(String date) {
-    LocalDate localDate = LocalDate.parse(date, DATASTREAM_DATE_FORMATTER);
-    return java.sql.Date.valueOf(localDate);
-  }
-
   private static ZonedDateTime convertToZonedDateTime(String timestamp) {
     ZonedDateTime zonedDateTime;
     try {
@@ -373,15 +371,15 @@ public class ChangeEventTypeConvertor {
   /* Datastream maps Oracle Date as Timestamp. This function tries to parse date
    * and then tries parse as Timestamp and extract date.
    */
-  private static java.util.Date parseLenientDate(String date) {
+  private static LocalDate parseLenientDate(String date) {
     try {
-      return parseDate(date);
+      return LocalDate.parse(date, DATASTREAM_DATE_FORMATTER);
     } catch (DateTimeParseException e) {
       /* Exception due to wrong format. Try parsing as Timestamp and extract date.
        * Datastream may have chosen to map date field as timestamp.
        */
       ZonedDateTime zonedDateTime = convertToZonedDateTime(date);
-      return parseDate(zonedDateTime.format(DATASTREAM_DATE_FORMATTER));
+      return zonedDateTime.toLocalDate();
     }
   }
 

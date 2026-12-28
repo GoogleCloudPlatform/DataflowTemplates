@@ -103,7 +103,8 @@ public final class OptionsToConfigBuilder {
       String workerMachineType) {
     AbstractJdbcSrcToSpSourceConnector connector =
         SourceConnectorFactory.getSourceJdbcConnectorByDialect(sqlDialect);
-    JdbcIOWrapperConfig.Builder builder = connector.getJdbcIOWrapperConfigBuilder();
+    JdbcIOWrapperConfig.Builder builder =
+        connector.getJdbcIOWrapperConfigBuilder(shard.getNamespace());
     SourceSchemaReference sourceSchemaReference =
         connector.getSourceSchemaReference(shard.getDbName(), shard.getNamespace());
     builder =

@@ -49,6 +49,20 @@ public abstract class SourceColumn implements Serializable {
 
   public abstract boolean isGenerated();
 
+  /**
+   * Collation of a character column (SQL Server only), e.g. {@code SQL_Latin1_General_CP1_CI_AS}.
+   */
+  @Nullable
+  public abstract String collation();
+
+  /**
+   * Code page of the {@link #collation()} (SQL Server only), the character set of non-Unicode
+   * ({@code varchar} / {@code char} / {@code text}) values of the column, e.g. 1252 or 65001
+   * (UTF-8).
+   */
+  @Nullable
+  public abstract Integer codePage();
+
   public static Builder builder(SourceDatabaseType sourceType) {
     return new AutoValue_SourceColumn.Builder()
         .sourceType(sourceType)
@@ -82,6 +96,10 @@ public abstract class SourceColumn implements Serializable {
     public abstract Builder columnOptions(ImmutableList<String> columnOptions);
 
     public abstract Builder sourceType(SourceDatabaseType sourceType);
+
+    public abstract Builder collation(String collation);
+
+    public abstract Builder codePage(Integer codePage);
 
     public abstract SourceColumn build();
   }

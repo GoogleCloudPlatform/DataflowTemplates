@@ -214,7 +214,12 @@ public interface BigQueryAnomalyDetection {
               + "Required keys: endpoint (http/https URL), body (JSON object/array). "
               + "Optional keys: method (POST/PUT/PATCH, default POST), "
               + "headers (object), scopes (list of OAuth scopes; default "
-              + "cloud-platform), timeout_seconds (default 600, i.e. 10 min), "
+              + "cloud-platform), restrict_credentials_to_google_apis (boolean, "
+              + "default true; Google default credentials (for the given "
+              + "scopes) are attached only to https://*.googleapis.com "
+              + "endpoints; if false, to any https endpoint; never to http "
+              + "endpoints), "
+              + "timeout_seconds (default 600, i.e. 10 min), "
               + "parallelism (max concurrent in-flight POSTs per worker, "
               + "default 5), callback_frequency_seconds (how often the "
               + "AsyncWrapper sweeps finished futures, default 30). "
@@ -240,4 +245,18 @@ public interface BigQueryAnomalyDetection {
               + "unaffected and records every anomaly. Set to 0 to disable "
               + "rate limiting. Default: 600 (10 minutes).")
   Double getAlertCooldownSeconds();
+
+  @TemplateParameter.KmsEncryptionKey(
+      order = 19,
+      optional = true,
+      name = "bigquery_kms_key",
+      description = "BigQuery KMS Key",
+      helpText =
+          "Cloud KMS key used to encrypt the temporary BigQuery dataset and tables created "
+              + "by the CDC read. The key location must match the BigQuery dataset location, "
+              + "and the BigQuery service agent needs the "
+              + "roles/cloudkms.cryptoKeyEncrypterDecrypter role on the key. If unset and "
+              + "temp_dataset is unset, the source table's Cloud KMS key, if any, is used.",
+      example = "projects/your-project/locations/global/keyRings/your-keyring/cryptoKeys/your-key")
+  String getBigqueryKmsKey();
 }

@@ -68,7 +68,7 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
    * records:
    *
    * <ul>
-   *   <li><b>Float/Real 32-bit Truncation Bounds</b>: While JDBC `ResultSet::getFloat()` limits
+   *   <li><b>BINARY_FLOAT 32-bit Truncation Bounds</b>: While JDBC `ResultSet::getFloat()` limits
    *       bounds to 32-bit extraction (e.g. `922337203685477L` becomes `9.2233718E14`), Gson
    *       serialization in Java can misrepresent native Double rounding boundaries (converting
    *       `9.2233718E14d` to `"9.2233718E14"`). Pipeline data validations actively assert against
@@ -131,7 +131,9 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
       if (tableName.endsWith("_to_bytes_table") && !tableName.equals("raw_to_bytes_table")) {
         continue;
       }
-      if (tableName.endsWith("_to_bytea_table") && !tableName.equals("raw_to_bytea_table")) {
+      if (tableName.endsWith("_to_bytea_table")
+          && !tableName.equals("raw_to_bytea_table")
+          && !tableName.equals("bfile_to_bytea_table")) {
         continue;
       }
       if (entry.getValue().isEmpty()) {
@@ -157,15 +159,14 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "timestamp_with_local_time_zone_to_varchar_table",
         java.util.Arrays.asList(
             Map.of(
-                "timestamp_with_local_time_zone_to_varchar_col",
-                "1754-08-30T22:43:41.128654848Z",
-                "id",
-                "1"),
+                "timestamp_with_local_time_zone_to_varchar_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of(
+                "timestamp_with_local_time_zone_to_varchar_col", "9999-12-31T23:59:59Z", "id", "2"),
             Map.of(
                 "timestamp_with_local_time_zone_to_varchar_col",
-                "1816-03-30T05:56:07.066277376Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                "2")));
+                "4")));
     expectedData.put(
         "nchar_varying_to_varchar_table",
         java.util.Arrays.asList(
@@ -215,13 +216,13 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "float_to_varchar_table",
         java.util.Arrays.asList(
-            Map.of("float_col", "9.2233718E14", "id", "1"),
-            Map.of("float_col", "-9.2233718E14", "id", "2"),
+            Map.of("float_col", "9.22337203685477E14", "id", "1"),
+            Map.of("float_col", "-9.22337203685477E14", "id", "2"),
             Map.of("float_col", "0.0", "id", "3"),
-            Map.of("float_col", "1.0E8", "id", "5"),
-            Map.of("float_col", "-1.0E8", "id", "6"),
+            Map.of("float_col", "9.999999999E7", "id", "5"),
+            Map.of("float_col", "-9.999999999E7", "id", "6"),
             Map.of("float_col", "0.0", "id", "7"),
-            Map.of("float_col", "1.0E8", "id", "8")));
+            Map.of("float_col", "9.999999999E7", "id", "8")));
     expectedData.put(
         "rowid_table",
         java.util.Arrays.asList(Map.of("rowid_col", "AAAB12AADAAAAwPAAA", "id", "1")));
@@ -265,8 +266,9 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "timestamp_to_varchar_table",
         java.util.Arrays.asList(
-            Map.of("timestamp_col", "0000-12-30T00:00:00Z", "id", "1"),
-            Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", "2")));
+            Map.of("timestamp_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of("timestamp_col", "9999-12-31T23:59:59Z", "id", "2"),
+            Map.of("timestamp_col", "2020-06-15T12:30:45.123456789Z", "id", "4")));
     expectedData.put("varchar2_to_varchar_table", java.util.Arrays.asList());
     expectedData.put(
         "binary_double_table",
@@ -327,13 +329,13 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "real_to_varchar_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "real_col", "9.2233718E14"),
-            Map.of("id", "2", "real_col", "-9.2233718E14"),
+            Map.of("id", "1", "real_col", "9.22337203685477E14"),
+            Map.of("id", "2", "real_col", "-9.22337203685477E14"),
             Map.of("id", "3", "real_col", "0.0"),
-            Map.of("id", "5", "real_col", "1.0E8"),
-            Map.of("id", "6", "real_col", "-1.0E8"),
+            Map.of("id", "5", "real_col", "9.999999999E7"),
+            Map.of("id", "6", "real_col", "-9.999999999E7"),
             Map.of("id", "7", "real_col", "0.0"),
-            Map.of("id", "8", "real_col", "1.0E8")));
+            Map.of("id", "8", "real_col", "9.999999999E7")));
     expectedData.put(
         "rowid_to_bytea_table",
         java.util.Arrays.asList(Map.of("rowid_col", "QUFBQjEyQUFEQUFBQXdQQUFB", "id", "1")));
@@ -354,23 +356,23 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "double_precision_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "double_precision_col", "9.2233718E14"),
-            Map.of("id", "2", "double_precision_col", "-9.2233718E14"),
+            Map.of("id", "1", "double_precision_col", "9.22337203685477E14"),
+            Map.of("id", "2", "double_precision_col", "-9.22337203685477E14"),
             Map.of("id", "3", "double_precision_col", "0.0"),
-            Map.of("id", "5", "double_precision_col", "1.0E8"),
-            Map.of("id", "6", "double_precision_col", "-1.0E8"),
+            Map.of("id", "5", "double_precision_col", "9.999999999E7"),
+            Map.of("id", "6", "double_precision_col", "-9.999999999E7"),
             Map.of("id", "7", "double_precision_col", "0.0"),
-            Map.of("id", "8", "double_precision_col", "1.0E8")));
+            Map.of("id", "8", "double_precision_col", "9.999999999E7")));
     expectedData.put(
         "double_precision_to_numeric_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "double_precision_col", "922337180000000.000000000"),
-            Map.of("id", "2", "double_precision_col", "-922337180000000.000000000"),
+            Map.of("id", "1", "double_precision_col", "922337203685477.000000000"),
+            Map.of("id", "2", "double_precision_col", "-922337203685477.000000000"),
             Map.of("id", "3", "double_precision_col", "0.000000000"),
-            Map.of("id", "5", "double_precision_col", "100000000.000000000"),
-            Map.of("id", "6", "double_precision_col", "-100000000.000000000"),
+            Map.of("id", "5", "double_precision_col", "99999999.990000000"),
+            Map.of("id", "6", "double_precision_col", "-99999999.990000000"),
             Map.of("id", "7", "double_precision_col", "0.000000000"),
-            Map.of("id", "8", "double_precision_col", "100000000.000000000")));
+            Map.of("id", "8", "double_precision_col", "99999999.990000000")));
     expectedData.put(
         "raw_table",
         java.util.Arrays.asList(
@@ -418,32 +420,47 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("int_col", "0", "id", "3"),
             Map.of("int_col", "922337203685476", "id", "5")));
     expectedData.put(
+        "date_table",
+        java.util.Arrays.asList(
+            Map.of("id", "1", "date_col", "0001-01-01T00:00:00Z"),
+            Map.of("id", "2", "date_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", "4", "date_col", "1582-10-04T12:30:45Z")));
+    expectedData.put(
         "date_to_date_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "date_col", "0001-12-30"),
-            Map.of("id", "2", "date_col", "9999-12-31")));
+            Map.of("id", "1", "date_col", "0001-01-01"),
+            Map.of("id", "2", "date_col", "9999-12-31"),
+            Map.of("id", "4", "date_col", "1582-10-04")));
     expectedData.put(
         "interval_day_to_second_table",
         java.util.Arrays.asList(
-            Map.of("interval_day_to_second_col", "99 23:59:59.999999", "id", "3")));
+            Map.of("interval_day_to_second_col", "+99 23:59:59.999999", "id", "3"),
+            Map.of("interval_day_to_second_col", "+01 02:03:04.500000", "id", "4")));
+    expectedData.put(
+        "interval_day3_to_second0_table",
+        java.util.Arrays.asList(
+            Map.of("interval_day3_to_second0_col", "+001 02:03:04", "id", "1")));
+    expectedData.put(
+        "interval_day2_to_second9_table",
+        java.util.Arrays.asList(
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.123456789", "id", "1"),
+            Map.of("interval_day2_to_second9_col", "+01 02:03:04.500000000", "id", "2")));
     expectedData.put(
         "timestamp_with_time_zone_to_varchar_table",
         java.util.Arrays.asList(
+            Map.of("timestamp_with_time_zone_to_varchar_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of("timestamp_with_time_zone_to_varchar_col", "9999-12-31T23:59:59Z", "id", "2"),
             Map.of(
                 "timestamp_with_time_zone_to_varchar_col",
-                "1754-08-30T22:43:41.128654848Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                "1"),
-            Map.of(
-                "timestamp_with_time_zone_to_varchar_col",
-                "1816-03-30T05:56:07.066277376Z",
-                "id",
-                "2")));
+                "4")));
     expectedData.put(
         "timestamp_with_time_zone_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "timestamp_with_time_zone_col", "1754-08-30T22:43:41.128654848Z"),
-            Map.of("id", "2", "timestamp_with_time_zone_col", "1816-03-30T05:56:07.066277376Z")));
+            Map.of("id", "1", "timestamp_with_time_zone_col", "0001-01-01T00:00:00Z"),
+            Map.of("id", "2", "timestamp_with_time_zone_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", "4", "timestamp_with_time_zone_col", "2020-06-15T12:30:45.123456789Z")));
     expectedData.put(
         "number_to_varchar_table",
         java.util.Arrays.asList(
@@ -456,13 +473,13 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "float_to_numeric_table",
         java.util.Arrays.asList(
-            Map.of("float_col", "922337180000000.000000000", "id", "1"),
-            Map.of("float_col", "-922337180000000.000000000", "id", "2"),
+            Map.of("float_col", "922337203685477.000000000", "id", "1"),
+            Map.of("float_col", "-922337203685477.000000000", "id", "2"),
             Map.of("float_col", "0.000000000", "id", "3"),
-            Map.of("float_col", "100000000.000000000", "id", "5"),
-            Map.of("float_col", "-100000000.000000000", "id", "6"),
+            Map.of("float_col", "99999999.990000000", "id", "5"),
+            Map.of("float_col", "-99999999.990000000", "id", "6"),
             Map.of("float_col", "0.000000000", "id", "7"),
-            Map.of("float_col", "100000000.000000000", "id", "8")));
+            Map.of("float_col", "99999999.990000000", "id", "8")));
     expectedData.put(
         "integer_to_varchar_table",
         java.util.Arrays.asList(
@@ -481,13 +498,13 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "real_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "real_col", "9.2233718E14"),
-            Map.of("id", "2", "real_col", "-9.2233718E14"),
+            Map.of("id", "1", "real_col", "9.22337203685477E14"),
+            Map.of("id", "2", "real_col", "-9.22337203685477E14"),
             Map.of("id", "3", "real_col", "0.0"),
-            Map.of("id", "5", "real_col", "1.0E8"),
-            Map.of("id", "6", "real_col", "-1.0E8"),
+            Map.of("id", "5", "real_col", "9.999999999E7"),
+            Map.of("id", "6", "real_col", "-9.999999999E7"),
             Map.of("id", "7", "real_col", "0.0"),
-            Map.of("id", "8", "real_col", "1.0E8")));
+            Map.of("id", "8", "real_col", "9.999999999E7")));
     expectedData.put("nvarchar2_table", java.util.Arrays.asList());
     expectedData.put(
         "dec_to_bigint_table",
@@ -518,13 +535,16 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "float_table",
         java.util.Arrays.asList(
-            Map.of("float_col", "9.2233718E14", "id", "1"),
-            Map.of("float_col", "-9.2233718E14", "id", "2"),
+            Map.of("float_col", "9.22337203685477E14", "id", "1"),
+            Map.of("float_col", "-9.22337203685477E14", "id", "2"),
             Map.of("float_col", "0.0", "id", "3"),
-            Map.of("float_col", "1.0E8", "id", "5"),
-            Map.of("float_col", "-1.0E8", "id", "6"),
+            Map.of("float_col", "9.999999999E7", "id", "5"),
+            Map.of("float_col", "-9.999999999E7", "id", "6"),
             Map.of("float_col", "0.0", "id", "7"),
-            Map.of("float_col", "1.0E8", "id", "8")));
+            Map.of("float_col", "9.999999999E7", "id", "8"),
+            Map.of("float_col", "9.007199254740992E15", "id", "9"),
+            Map.of("float_col", "2.2250738585072013E-100", "id", "10"),
+            Map.of("float_col", "1.7976931348623157E100", "id", "11")));
     expectedData.put("xmltype_table", java.util.Arrays.asList());
     expectedData.put(
         "nchar_table",
@@ -535,23 +555,23 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "double_precision_to_varchar_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "double_precision_col", "9.2233718E14"),
-            Map.of("id", "2", "double_precision_col", "-9.2233718E14"),
+            Map.of("id", "1", "double_precision_col", "9.22337203685477E14"),
+            Map.of("id", "2", "double_precision_col", "-9.22337203685477E14"),
             Map.of("id", "3", "double_precision_col", "0.0"),
-            Map.of("id", "5", "double_precision_col", "1.0E8"),
-            Map.of("id", "6", "double_precision_col", "-1.0E8"),
+            Map.of("id", "5", "double_precision_col", "9.999999999E7"),
+            Map.of("id", "6", "double_precision_col", "-9.999999999E7"),
             Map.of("id", "7", "double_precision_col", "0.0"),
-            Map.of("id", "8", "double_precision_col", "1.0E8")));
+            Map.of("id", "8", "double_precision_col", "9.999999999E7")));
     expectedData.put(
         "real_to_numeric_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "real_col", "922337180000000.000000000"),
-            Map.of("id", "2", "real_col", "-922337180000000.000000000"),
+            Map.of("id", "1", "real_col", "922337203685477.000000000"),
+            Map.of("id", "2", "real_col", "-922337203685477.000000000"),
             Map.of("id", "3", "real_col", "0.000000000"),
-            Map.of("id", "5", "real_col", "100000000.000000000"),
-            Map.of("id", "6", "real_col", "-100000000.000000000"),
+            Map.of("id", "5", "real_col", "99999999.990000000"),
+            Map.of("id", "6", "real_col", "-99999999.990000000"),
             Map.of("id", "7", "real_col", "0.000000000"),
-            Map.of("id", "8", "real_col", "100000000.000000000")));
+            Map.of("id", "8", "real_col", "99999999.990000000")));
     expectedData.put(
         "numeric_table",
         java.util.Arrays.asList(
@@ -569,8 +589,9 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "date_to_varchar_table",
         java.util.Arrays.asList(
-            Map.of("id", "1", "date_col", "0000-12-30T00:00:00Z"),
-            Map.of("id", "2", "date_col", "9999-12-31T23:59:59Z")));
+            Map.of("id", "1", "date_col", "0001-01-01T00:00:00Z"),
+            Map.of("id", "2", "date_col", "9999-12-31T23:59:59Z"),
+            Map.of("id", "4", "date_col", "1582-10-04T12:30:45Z")));
     expectedData.put(
         "varchar_table",
         java.util.Arrays.asList(
@@ -641,13 +662,13 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "timestamp_with_local_time_zone_table",
         java.util.Arrays.asList(
-            Map.of(
-                "timestamp_with_local_time_zone_col", "1754-08-30T22:43:41.128654848Z", "id", "1"),
+            Map.of("timestamp_with_local_time_zone_col", "0001-01-01T00:00:00Z", "id", "1"),
+            Map.of("timestamp_with_local_time_zone_col", "9999-12-31T23:59:59Z", "id", "2"),
             Map.of(
                 "timestamp_with_local_time_zone_col",
-                "1816-03-30T05:56:07.066277376Z",
+                "2020-06-15T12:30:45.123456789Z",
                 "id",
-                "2")));
+                "4")));
     expectedData.put(
         "long_to_bytea_table",
         java.util.Arrays.asList(
@@ -667,7 +688,10 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("id", "3", "decimal_col", "0.0"),
             Map.of("id", "4", "decimal_col", "9.22337203685476E14"),
             Map.of("id", "5", "decimal_col", "-9.22337203685476E14")));
-    expectedData.put("bfile_table", java.util.Arrays.asList());
+    expectedData.put(
+        "bfile_table",
+        java.util.Arrays.asList(
+            Map.of("id", "1", "bfile_col", "NULL"), Map.of("id", "2", "bfile_col", "NULL")));
     expectedData.put(
         "national_character_table",
         java.util.Arrays.asList(
@@ -686,8 +710,14 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "interval_year_to_month_table",
         java.util.Arrays.asList(
-            Map.of("interval_year_to_month_col", "99-11", "id", "1"),
-            Map.of("interval_year_to_month_col", "-99-11", "id", "2")));
+            Map.of("interval_year_to_month_col", "+99-11", "id", "1"),
+            Map.of("interval_year_to_month_col", "-99-11", "id", "2"),
+            Map.of("interval_year_to_month_col", "+01-02", "id", "3"),
+            Map.of("interval_year_to_month_col", "+00-05", "id", "4"),
+            Map.of("interval_year_to_month_col", "-00-06", "id", "5")));
+    expectedData.put(
+        "interval_year4_to_month_table",
+        java.util.Arrays.asList(Map.of("interval_year4_to_month_col", "+0001-02", "id", "1")));
     expectedData.put(
         "int_to_double_precision_table",
         java.util.Arrays.asList(
@@ -731,7 +761,10 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("smallint_col", "-922337203685477.000000000", "id", "2"),
             Map.of("smallint_col", "0.000000000", "id", "3"),
             Map.of("smallint_col", "922337203685476.000000000", "id", "5")));
-    expectedData.put("bfile_to_varchar_url_table", java.util.Arrays.asList());
+    expectedData.put(
+        "bfile_to_varchar_url_table",
+        java.util.Arrays.asList(
+            Map.of("id", "1", "bfile_col", "NULL"), Map.of("id", "2", "bfile_col", "NULL")));
     expectedData.put(
         "national_character_to_varchar_table",
         java.util.Arrays.asList(
@@ -813,7 +846,10 @@ public class OracleDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             Map.of("national_char_varying_col", "DROP TABLE", "id", "3"),
             Map.of(
                 "national_char_varying_col", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA...", "id", "4")));
-    expectedData.put("bfile_to_bytea_table", java.util.Arrays.asList());
+    expectedData.put(
+        "bfile_to_bytea_table",
+        java.util.Arrays.asList(
+            Map.of("id", "1", "bfile_col", "NULL"), Map.of("id", "2", "bfile_col", "NULL")));
     expectedData.put(
         "varchar2_to_bytea_table",
         java.util.Arrays.asList(

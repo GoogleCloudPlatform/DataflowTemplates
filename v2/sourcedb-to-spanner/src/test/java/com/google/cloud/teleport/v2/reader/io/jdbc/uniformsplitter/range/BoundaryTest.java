@@ -307,6 +307,58 @@ public class BoundaryTest {
     // double values that cause issues when compared as doubles (1.003 - 1.002 returns 0.000999999
     // which is less than 0.001)
     assertThat(doubleBoundary.areValuesEqual(1.003, 1.002)).isEqualTo(false);
+
+    // BigDecimal numeric-value equality (scale-insensitive, e.g. Oracle trailing-zero stripping)
+    Boundary<BigDecimal> decimalBoundary =
+        Boundary.<BigDecimal>builder()
+            .setColumnTypeName("NUMBER")
+            .setColName("id")
+            .setColClass(BigDecimal.class)
+            .setStart(new BigDecimal("0"))
+            .setEnd(new BigDecimal("0.01"))
+            .setNumericScale(2)
+            .setBoundarySplitter(BoundarySplitterFactory.create(BigDecimal.class))
+            .setTableIdentifier(
+                TableIdentifier.builder()
+                    .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
+                    .setTableName("testTable")
+                    .build())
+            .build();
+    assertThat(decimalBoundary.areValuesEqual(new BigDecimal("0"), new BigDecimal("0.00")))
+        .isTrue();
+    assertThat(decimalBoundary.areValuesEqual(new BigDecimal("-1.25"), new BigDecimal("-1.250")))
+        .isTrue();
+    assertThat(decimalBoundary.areValuesEqual(new BigDecimal("0"), new BigDecimal("0.01")))
+        .isFalse();
+    assertThat(decimalBoundary.areValuesEqual(new BigDecimal("0"), null)).isFalse();
+    assertThat(decimalBoundary.isSplittable(null)).isFalse();
+    assertThat(decimalBoundary.toBuilder().setEnd(new BigDecimal("0")).build().isSplittable(null))
+        .isFalse();
+    // Adjacent negative-scale keys (e.g. Oracle NUMBER(5,-2) returned at scale 0) are not
+    // splittable
+    Boundary<BigDecimal> negScaleAdjacent =
+        decimalBoundary.toBuilder()
+            .setNumericScale(-2)
+            .setStart(new BigDecimal("100"))
+            .setEnd(new BigDecimal("200"))
+            .build();
+    assertThat(negScaleAdjacent.isSplittable(null)).isFalse();
+
+    // BigDecimal merge across differing trailing-zero scales
+    Boundary<BigDecimal> leftDecimal =
+        decimalBoundary.toBuilder()
+            .setStart(new BigDecimal("-1.25"))
+            .setEnd(new BigDecimal("0"))
+            .build();
+    Boundary<BigDecimal> rightDecimal =
+        decimalBoundary.toBuilder()
+            .setStart(new BigDecimal("0.00"))
+            .setEnd(new BigDecimal("99999999.99"))
+            .build();
+    assertThat(leftDecimal.isMergable(rightDecimal)).isTrue();
+    Boundary<BigDecimal> mergedDecimal = leftDecimal.merge(rightDecimal);
+    assertThat(mergedDecimal.start()).isEqualTo(new BigDecimal("-1.25"));
+    assertThat(mergedDecimal.end()).isEqualTo(new BigDecimal("99999999.99"));
   }
 
   @Test

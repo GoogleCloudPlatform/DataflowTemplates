@@ -35,6 +35,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.values.KV;
@@ -56,8 +58,16 @@ public abstract class DatastreamToDML
 
   private static String rowIdColumnName = "rowid";
   private static List<String> defaultPrimaryKeys;
-  private static MappedObjectCache<List<String>, Map<String, String>> tableCache;
-  private static MappedObjectCache<List<String>, List<String>> primaryKeyCache;
+  // Shared per JVM for each (DataSourceConfiguration, refresh minutes), like
+  // CdcJdbcIO.DataSourceProviderFromDataSourceConfiguration does for DataSources.
+  private static final ConcurrentHashMap<
+          List<Object>, MappedObjectCache<List<String>, Map<String, String>>>
+      TABLE_CACHES = new ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<
+          List<Object>, MappedObjectCache<List<String>, List<String>>>
+      PRIMARY_KEY_CACHES = new ConcurrentHashMap<>();
+  private transient volatile MappedObjectCache<List<String>, Map<String, String>> tableCache;
+  private transient volatile MappedObjectCache<List<String>, List<String>> primaryKeyCache;
   private CdcJdbcIO.DataSourceConfiguration dataSourceConfiguration;
   private DataSource dataSource;
   public String quoteCharacter;
@@ -215,17 +225,33 @@ public abstract class DatastreamToDML
   private synchronized void setUpTableCache() {
     if (tableCache == null) {
       tableCache =
-          new JdbcTableCache(this.getDataSource())
-              .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes);
+          cacheFor(
+              TABLE_CACHES,
+              () ->
+                  new JdbcTableCache(this.getDataSource())
+                      .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes));
     }
   }
 
   private synchronized void setUpPrimaryKeyCache() {
     if (primaryKeyCache == null) {
       primaryKeyCache =
-          new JdbcPrimaryKeyCache(this.getDataSource())
-              .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes);
+          cacheFor(
+              PRIMARY_KEY_CACHES,
+              () ->
+                  new JdbcPrimaryKeyCache(this.getDataSource())
+                      .withCacheResetTimeUnitValue(this.schemaCacheRefreshMinutes));
     }
+  }
+
+  private <V> V cacheFor(ConcurrentHashMap<List<Object>, V> sharedCaches, Supplier<V> create) {
+    // Without a configuration (e.g. a subclass overriding getDataSource()) the cache is not shared.
+    if (this.dataSourceConfiguration == null) {
+      return create.get();
+    }
+    return sharedCaches.computeIfAbsent(
+        Arrays.asList(this.dataSourceConfiguration, this.schemaCacheRefreshMinutes),
+        k -> create.get());
   }
 
   public Map<String, String> getTableSchema(
@@ -384,19 +410,28 @@ public abstract class DatastreamToDML
   }
 
   public String getValueSql(JsonNode rowObj, String columnName, Map<String, String> tableSchema) {
-    String columnValue;
     JsonNode columnObj = rowObj.get(columnName);
     if (columnObj == null) {
       LOG.warn("Missing Required Value: {} in {}", columnName, rowObj.toString());
       return "";
     }
-    if (columnObj.isTextual()) {
-      columnValue = "\'" + cleanSql(columnObj.textValue()) + "\'";
-    } else {
-      columnValue = columnObj.toString();
-    }
     return cleanDataTypeValueSql(
-        columnValue, applyCasingLogic(columnName, this.columnCasing), tableSchema);
+        jsonNodeToSql(columnObj), applyCasingLogic(columnName, this.columnCasing), tableSchema);
+  }
+
+  /**
+   * Returns {@code node} as SQL: strings, objects and arrays as quoted string literals, other
+   * values (numbers, booleans, null) as their JSON text.
+   */
+  protected String jsonNodeToSql(JsonNode node) {
+    if (node.isTextual()) {
+      return "'" + escapeStringLiteral(node.textValue()) + "'";
+    }
+    if (node.isContainerNode()) {
+      // Objects and arrays are passed as their JSON text.
+      return "'" + escapeStringLiteral(node.toString()) + "'";
+    }
+    return node.toString();
   }
 
   public String cleanDataTypeValueSql(
@@ -406,6 +441,11 @@ public abstract class DatastreamToDML
 
   public String getNullValueSql() {
     return "NULL";
+  }
+
+  /** Returns {@code str} escaped for use inside a single-quoted SQL string literal. */
+  protected String escapeStringLiteral(String str) {
+    return cleanSql(str);
   }
 
   public static String cleanSql(String str) {

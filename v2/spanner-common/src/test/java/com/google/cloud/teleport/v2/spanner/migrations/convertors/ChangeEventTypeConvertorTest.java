@@ -720,6 +720,40 @@ public final class ChangeEventTypeConvertorTest {
         Date.parseDate("2020-12-30"));
     assertNull(ChangeEventTypeConvertor.toDate(ce, "field6", /* requiredField= */ false));
     assertNull(ChangeEventTypeConvertor.toDate(ce, "field6", /* requiredField= */ true));
+
+    // Proleptic Gregorian pre-1582 boundaries and the 1582-10-05..1582-10-14 Gregorian cutover gap.
+    JSONObject pre1582Event = new JSONObject();
+    pre1582Event.put("min", "0001-01-01");
+    pre1582Event.put("before_cutover", "1582-10-04");
+    pre1582Event.put("cutover_start", "1582-10-05");
+    pre1582Event.put("cutover_mid", "1582-10-10");
+    pre1582Event.put("cutover_end", "1582-10-14");
+    pre1582Event.put("after_cutover", "1582-10-15");
+    pre1582Event.put("cutover_ts", "1582-10-10T12:30:00Z");
+    pre1582Event.put("max", "9999-12-31");
+    JsonNode pre1582Ce = getJsonNode(pre1582Event.toString());
+    assertEquals(
+        Date.parseDate("0001-01-01"), ChangeEventTypeConvertor.toDate(pre1582Ce, "min", true));
+    assertEquals(
+        Date.parseDate("1582-10-04"),
+        ChangeEventTypeConvertor.toDate(pre1582Ce, "before_cutover", true));
+    assertEquals(
+        Date.parseDate("1582-10-05"),
+        ChangeEventTypeConvertor.toDate(pre1582Ce, "cutover_start", true));
+    assertEquals(
+        Date.parseDate("1582-10-10"),
+        ChangeEventTypeConvertor.toDate(pre1582Ce, "cutover_mid", true));
+    assertEquals(
+        Date.parseDate("1582-10-14"),
+        ChangeEventTypeConvertor.toDate(pre1582Ce, "cutover_end", true));
+    assertEquals(
+        Date.parseDate("1582-10-15"),
+        ChangeEventTypeConvertor.toDate(pre1582Ce, "after_cutover", true));
+    assertEquals(
+        Date.parseDate("1582-10-10"),
+        ChangeEventTypeConvertor.toDate(pre1582Ce, "cutover_ts", true));
+    assertEquals(
+        Date.parseDate("9999-12-31"), ChangeEventTypeConvertor.toDate(pre1582Ce, "max", true));
   }
 
   @Test(expected = ChangeEventConvertorException.class)

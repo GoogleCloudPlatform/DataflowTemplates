@@ -13,8 +13,8 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 
 ### Required parameters
 
-* **sinkType**: The type of sink to generate data for. Supported values: SPANNER, MYSQL.
-* **sinkOptions**: GCS Path to a file containing JSON Options for the sink. For Spanner: {"projectId": "...", "instanceId": "...", "databaseId": "..."}. For MySQL: {"driverClassName": "...", "connectionUrl": "...", "username": "...", "password": "..."} or {"shardFilePath": "gs://..."} For example, `gs://your-bucket/path/to/sink_options.json`.
+* **sinkType**: The type of sink to generate data for. Supported values: SPANNER, MYSQL, ORACLE.
+* **sinkOptions**: GCS Path to a file containing JSON Options for the sink. For Spanner: {"projectId": "...", "instanceId": "...", "databaseId": "..."}. For MySQL/Oracle: {"driverClassName": "...", "connectionUrl": "...", "username": "...", "password": "..."} or {"shardFilePath": "gs://..."} For example, `gs://your-bucket/path/to/sink_options.json`.
 
 ### Optional parameters
 
@@ -22,7 +22,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **insertQps**: The target Insert QPS for each table. Default is 1000.
 * **updateQps**: The target Update QPS for each table. Default is 0.
 * **deleteQps**: The target Delete QPS for each table. Default is 0.
-* **jdbcPoolSize**: The maximum number of connections to open per logical shard for JDBC (MySQL) sink. Default is 10.
+* **jdbcPoolSize**: The maximum number of connections to open per logical shard for JDBC (MySQL, Oracle) sinks. Default is 10.
 * **updateInterval**: Interval cadence between successive UPDATEs for a given row. Default is 5 seconds.
 * **deleteInterval**: Interval cadence trailing standard updates before a trailing DELETE is scheduled. Default is 5 seconds.
 * **schemaConfig**: GCS Path to a file containing JSON overrides for data generation. For example, `gs://your-bucket/path/to/schema_config.json`.
@@ -31,7 +31,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **customJarPath**: GCS path to a custom JAR file containing the custom data generator implementation. For example, `gs://your-bucket/path/to/custom.jar`.
 * **customClassName**: The fully qualified class name of the custom data generator implementation. This is required if customJarPath is provided. For example, `com.mycompany.MyCustomGenerator`.
 * **disabledAlgorithms**: Comma separated algorithms to disable. If this value is set to `none`, no algorithm is disabled. Use this parameter with caution, because the algorithms disabled by default might have vulnerabilities or performance issues. For example, `SSLv3, RC4`.
-* **extraFilesToStage**: Comma separated Cloud Storage paths or Secret Manager secrets for files to stage in the worker. These files are saved in the /extra_files directory in each worker. For example, `gs://<BUCKET_NAME>/file.txt,projects/<PROJECT_ID>/secrets/<SECRET_ID>/versions/<VERSION_ID>`.
+* **extraFilesToStage**: Comma separated Cloud Storage paths or Secret Manager secrets for files to stage in the worker. the `/extra_files` directory in each worker. Cloud Storage files retain their original filename (`/extra_files/file.txt`), while Secret Manager secrets are saved with the `<SECRET_ID>` as the filename (`/extra_files/<SECRET_ID>`).  For example, `gs://<BUCKET_NAME>/file.txt,projects/<PROJECT_ID>/secrets/<SECRET_ID>/versions/<VERSION_ID>`.
 
 
 

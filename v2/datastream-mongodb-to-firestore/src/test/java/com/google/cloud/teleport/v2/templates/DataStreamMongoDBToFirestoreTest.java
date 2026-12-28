@@ -104,6 +104,22 @@ public final class DataStreamMongoDBToFirestoreTest {
   }
 
   @Test
+  public void inputArgs_connectionUri_invalid_messageOmitsUri() {
+    String[] args = new String[] {"--connectionUri=http://appuser:pass@host:27017/db"};
+    DataStreamMongoDBToFirestore.Options options =
+        PipelineOptionsFactory.fromArgs(args)
+            .withValidation()
+            .as(DataStreamMongoDBToFirestore.Options.class);
+
+    IllegalArgumentException e =
+        assertThrows(
+            IllegalArgumentException.class, () -> DataStreamMongoDBToFirestore.run(options));
+
+    assertEquals(
+        "Invalid connectionUri, must start with 'mongodb://' or 'mongodb+srv://'", e.getMessage());
+  }
+
+  @Test
   public void inputArgs_inputFileFormat_json() {
     String[] args = new String[] {"--inputFileFormat=json"};
     DataStreamMongoDBToFirestore.Options options =

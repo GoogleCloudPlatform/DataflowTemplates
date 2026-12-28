@@ -16,7 +16,10 @@
 package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.columnboundary;
 
 import static com.google.common.truth.Truth.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,6 +31,10 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableId
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter;
 import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter.MySqlVersion;
+import com.google.cloud.teleport.v2.source.postgres.reader.io.jdbc.dialectadapter.postgresql.PostgreSQLDialectAdapter;
+import com.google.cloud.teleport.v2.source.postgres.reader.io.jdbc.dialectadapter.postgresql.PostgreSQLDialectAdapter.PostgreSQLVersion;
+import com.google.cloud.teleport.v2.source.sqlserver.reader.io.jdbc.dialectadapter.sqlserver.SqlServerDialectAdapter;
+import com.google.cloud.teleport.v2.source.sqlserver.reader.io.jdbc.dialectadapter.sqlserver.SqlServerUniqueIdentifier;
 import com.google.common.collect.ImmutableList;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -35,13 +42,16 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalTime;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.postgresql.util.PGobject;
 
 /** Test class for {@link ColumnForBoundaryQueryPreparedStatementSetter}. */
 @RunWith(MockitoJUnitRunner.class)
@@ -121,7 +131,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
             .build();
 
     ColumnForBoundaryQueryPreparedStatementSetter setter =
-        new ColumnForBoundaryQueryPreparedStatementSetter(ImmutableList.of(tableSplitSpec));
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(tableSplitSpec), new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     PreparedStatement mockStatement = mock(PreparedStatement.class);
 
     ColumnForBoundaryQuery initialColumn =
@@ -168,7 +179,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
             .setInitialSplitHeight(1L)
             .build();
     ColumnForBoundaryQueryPreparedStatementSetter setter =
-        new ColumnForBoundaryQueryPreparedStatementSetter(ImmutableList.of(tableSplitSpec));
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(tableSplitSpec), new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     PreparedStatement mockStatement = mock(PreparedStatement.class);
 
     Range parentRange =
@@ -237,7 +249,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
             .setInitialSplitHeight(1L)
             .build();
     ColumnForBoundaryQueryPreparedStatementSetter setter =
-        new ColumnForBoundaryQueryPreparedStatementSetter(ImmutableList.of(tableSplitSpec));
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(tableSplitSpec), new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     PreparedStatement mockStatement = mock(PreparedStatement.class);
 
     Range childRange =
@@ -318,7 +331,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
             .setInitialSplitHeight(1L)
             .build();
     ColumnForBoundaryQueryPreparedStatementSetter setter =
-        new ColumnForBoundaryQueryPreparedStatementSetter(ImmutableList.of(tableSplitSpec));
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(tableSplitSpec), new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     PreparedStatement mockStatement = mock(PreparedStatement.class);
 
     // Directly mock Range and stub only relevant public methods
@@ -386,7 +400,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
             .setInitialSplitHeight(1L)
             .build();
     ColumnForBoundaryQueryPreparedStatementSetter setter =
-        new ColumnForBoundaryQueryPreparedStatementSetter(ImmutableList.of(tableSplitSpec));
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(tableSplitSpec), new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     PreparedStatement mockStatement = mock(PreparedStatement.class);
 
     // Directly mock child Range
@@ -463,7 +478,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
                     .setApproxRowCount(1L)
                     .setSplitStagesCount(1L)
                     .setInitialSplitHeight(1L)
-                    .build()));
+                    .build()),
+            new MysqlDialectAdapter(MySqlVersion.DEFAULT));
     ColumnForBoundaryQuery initialColumn =
         ColumnForBoundaryQuery.builder()
             .setColumnTypeName("dummy")
@@ -546,7 +562,8 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
             .setInitialSplitHeight(1L)
             .build();
     ColumnForBoundaryQueryPreparedStatementSetter columnForBoundaryQueryPreparedStatementSetter =
-        new ColumnForBoundaryQueryPreparedStatementSetter(ImmutableList.of(tableSplitSpec));
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(tableSplitSpec), new MysqlDialectAdapter(MySqlVersion.DEFAULT));
 
     // Test for initial column boundary discovery (no parent range)
     ColumnForBoundaryQuery initialColumn =
@@ -660,11 +677,195 @@ public class ColumnForBoundaryQueryPreparedStatementSetterTest {
 
     PreparedStatement mockStatement = mock(PreparedStatement.class);
     ColumnForBoundaryQueryPreparedStatementSetter setter =
-        new ColumnForBoundaryQueryPreparedStatementSetter(ImmutableList.of(splitSpec));
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(splitSpec), new PostgreSQLDialectAdapter(PostgreSQLVersion.DEFAULT));
     setter.setParameters(query, mockStatement);
 
     verify(mockStatement, times(1)).setObject(2, new java.util.UUID(0L, 0L));
     verify(mockStatement, times(1)).setObject(3, new java.util.UUID(-1L, -1L));
+  }
+
+  /**
+   * Composite key whose leading column is a SQL Server {@code uniqueidentifier}: the parent range's
+   * byte[] boundaries (held in SQL Server comparison order) must be bound as canonical UUID
+   * strings, not as raw VARBINARY.
+   */
+  @Test
+  public void testSetParameters_withSqlServerUniqueIdentifierParentColumn() throws Exception {
+    // Non-symmetric GUIDs so that any byte-order mistake changes the rendered string.
+    String startGuid = "01020304-0506-0708-090a-0b0c0d0e0f10";
+    String endGuid = "f1e2d3c4-b5a6-9788-7968-5a4b3c2d1e0f";
+    byte[] startBytes = sqlServerSortableBytes(startGuid);
+    byte[] endBytes = sqlServerSortableBytes(endGuid);
+
+    TableIdentifier tableId =
+        TableIdentifier.builder()
+            .setDataSourceId("test_ds")
+            .setTableName("test_guid_composite_table")
+            .build();
+    PartitionColumn guidCol =
+        PartitionColumn.builder()
+            .setColumnName("guid_col")
+            .setColumnClass(byte[].class)
+            .setColumnTypeName("uniqueidentifier")
+            .build();
+    PartitionColumn intCol =
+        PartitionColumn.builder()
+            .setColumnName("int_col")
+            .setColumnClass(Integer.class)
+            .setColumnTypeName("int")
+            .build();
+
+    TableSplitSpecification splitSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of(guidCol, intCol))
+            .setApproxRowCount(1000L)
+            .build();
+
+    Range parentRange =
+        Range.builder()
+            .setColumnTypeName("uniqueidentifier")
+            .setTableIdentifier(tableId)
+            .setBoundarySplitter(BoundarySplitterFactory.create(byte[].class))
+            .setColName("guid_col")
+            .setColClass(byte[].class)
+            .setStart(startBytes)
+            .setEnd(endBytes)
+            .setCount(1000L)
+            .setIsFirst(true)
+            .setIsLast(false)
+            .build();
+
+    ColumnForBoundaryQuery query =
+        ColumnForBoundaryQuery.builder()
+            .setColumnTypeName("int")
+            .setTableIdentifier(tableId)
+            .setColumnName("int_col")
+            .setColumnClass(Integer.class)
+            .setParentRange(parentRange)
+            .build();
+
+    PreparedStatement mockStatement = mock(PreparedStatement.class);
+    ColumnForBoundaryQueryPreparedStatementSetter setter =
+        new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(splitSpec), new SqlServerDialectAdapter());
+    setter.setParameters(query, mockStatement);
+
+    // Parameters for guid_col: enabled, start, end, isLast, end.
+    verify(mockStatement, times(1)).setObject(1, true);
+    verify(mockStatement, times(1)).setObject(2, startGuid);
+    verify(mockStatement, times(1)).setObject(3, endGuid);
+    verify(mockStatement, times(1)).setObject(4, false);
+    verify(mockStatement, times(1)).setObject(5, endGuid);
+    // Raw bytes must never be bound.
+    verify(mockStatement, never()).setObject(anyInt(), eq(startBytes));
+    verify(mockStatement, never()).setObject(anyInt(), eq(endBytes));
+  }
+
+  /** Mirrors the extraction performed by {@code SqlServerDialectAdapter} for uniqueidentifier. */
+  private static byte[] sqlServerSortableBytes(String guid) {
+    return SqlServerUniqueIdentifier.toSortableBytes(guid);
+  }
+
+  /**
+   * Composite key whose leading column is a Postgres {@code time}: a parent range ending at {@link
+   * LocalTime#MAX} (the stand-in for 24:00:00) must be bound as a PGobject with "24:00:00".
+   */
+  @Test
+  public void testSetParameters_withPostgresTimeParentColumnAtEndOfDay() throws Exception {
+    PGobject end =
+        (PGobject)
+            boundParentEnd(
+                PartitionColumn.builder()
+                    .setColumnName("time_col")
+                    .setColumnClass(LocalTime.class)
+                    .setColumnTypeName("time")
+                    .setDatetimePrecision(6)
+                    .build(),
+                Range.builder()
+                    .setBoundarySplitter(BoundarySplitterFactory.create(LocalTime.class))
+                    .setColClass(LocalTime.class)
+                    .setStart(LocalTime.NOON)
+                    .setEnd(LocalTime.MAX));
+
+    assertThat(end.getType()).isEqualTo("time");
+    assertThat(end.getValue()).isEqualTo("24:00:00");
+  }
+
+  /**
+   * Composite key whose leading column is a Postgres {@code bit}: parent range values must be bound
+   * as PGobjects of type bit, not as varchar.
+   */
+  @Test
+  public void testSetParameters_withPostgresBitParentColumn() throws Exception {
+    PGobject end =
+        (PGobject)
+            boundParentEnd(
+                PartitionColumn.builder()
+                    .setColumnName("bit_col")
+                    .setColumnClass(String.class)
+                    .setColumnTypeName("bit")
+                    .build(),
+                Range.builder()
+                    .setBoundarySplitter(BoundarySplitterFactory.createBitSplitter())
+                    .setColClass(String.class)
+                    .setStart("0001")
+                    .setEnd("1110"));
+
+    assertThat(end.getType()).isEqualTo("bit");
+    assertThat(end.getValue()).isEqualTo("1110");
+  }
+
+  /**
+   * Builds a boundary query on {@code int_col} under a parent range on {@code parentColumn}, binds
+   * it with the Postgres adapter, and returns the object bound for the parent range's end
+   * (parameters 3 and 5 must match).
+   */
+  private static Object boundParentEnd(PartitionColumn parentColumn, Range.Builder parentRange)
+      throws Exception {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("test_ds").setTableName("test_pg_table").build();
+    PartitionColumn intCol =
+        PartitionColumn.builder()
+            .setColumnName("int_col")
+            .setColumnClass(Integer.class)
+            .setColumnTypeName("int")
+            .build();
+    TableSplitSpecification splitSpec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setPartitionColumns(ImmutableList.of(parentColumn, intCol))
+            .setApproxRowCount(1000L)
+            .build();
+    ColumnForBoundaryQuery query =
+        ColumnForBoundaryQuery.builder()
+            .setColumnTypeName("int")
+            .setTableIdentifier(tableId)
+            .setColumnName("int_col")
+            .setColumnClass(Integer.class)
+            .setParentRange(
+                parentRange
+                    .setTableIdentifier(tableId)
+                    .setColName(parentColumn.columnName())
+                    .setColumnTypeName(parentColumn.columnTypeName())
+                    .setIsFirst(true)
+                    .setIsLast(false)
+                    .build())
+            .build();
+    PreparedStatement mockStatement = mock(PreparedStatement.class);
+
+    new ColumnForBoundaryQueryPreparedStatementSetter(
+            ImmutableList.of(splitSpec), new PostgreSQLDialectAdapter(PostgreSQLVersion.DEFAULT))
+        .setParameters(query, mockStatement);
+
+    ArgumentCaptor<Object> end = ArgumentCaptor.forClass(Object.class);
+    ArgumentCaptor<Object> endAgain = ArgumentCaptor.forClass(Object.class);
+    verify(mockStatement).setObject(eq(3), end.capture());
+    verify(mockStatement).setObject(eq(5), endAgain.capture());
+    assertThat(end.getValue()).isInstanceOf(PGobject.class);
+    assertThat(endAgain.getValue()).isEqualTo(end.getValue());
+    return end.getValue();
   }
 
   @After

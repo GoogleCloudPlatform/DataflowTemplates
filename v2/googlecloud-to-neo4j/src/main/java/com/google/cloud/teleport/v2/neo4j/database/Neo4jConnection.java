@@ -18,7 +18,6 @@ package com.google.cloud.teleport.v2.neo4j.database;
 import com.google.cloud.teleport.v2.neo4j.model.connection.ConnectionParams;
 import com.google.cloud.teleport.v2.neo4j.telemetry.Neo4jTelemetry;
 import com.google.common.annotations.VisibleForTesting;
-import java.io.Serializable;
 import java.util.Collections;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -29,13 +28,13 @@ import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Logging;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.SessionConfig;
+import org.neo4j.driver.TransactionCallback;
 import org.neo4j.driver.TransactionConfig;
-import org.neo4j.driver.TransactionWork;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Neo4j connection helper object wraps Neo4j java APIs. */
-public class Neo4jConnection implements AutoCloseable, Serializable {
+public class Neo4jConnection implements AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(Neo4jConnection.class);
   private final Supplier<Driver> driverSupplier;
@@ -99,9 +98,10 @@ public class Neo4jConnection implements AutoCloseable, Serializable {
   }
 
   /** Write transaction. */
-  public <T> T writeTransaction(TransactionWork<T> transactionWork, TransactionConfig txConfig) {
+  public <T> T writeTransaction(
+      TransactionCallback<T> transactionWork, TransactionConfig txConfig) {
     try (Session session = getSession()) {
-      return session.writeTransaction(transactionWork, txConfig);
+      return session.executeWrite(transactionWork, txConfig);
     }
   }
 
@@ -128,6 +128,7 @@ public class Neo4jConnection implements AutoCloseable, Serializable {
                         CONSTRAINTS, and SHOW/DROP INDEXES. To skip reset, set 'reset_db' to false in the job
                         specification.""",
           exception);
+      throw exception;
     }
   }
 
@@ -142,8 +143,16 @@ public class Neo4jConnection implements AutoCloseable, Serializable {
       runAutocommit(
           cypher, Map.of("db", database), databaseResetMetadata("create-replace-database"));
     } catch (Exception ex) {
-      deleteData();
-      dropSchema();
+      try {
+        LOG.warn(
+            "CREATE OR REPLACE DATABASE failed, falling back to deleting data and dropping schema",
+            ex);
+        deleteData();
+        dropSchema();
+      } catch (Exception fallbackEx) {
+        fallbackEx.addSuppressed(ex);
+        throw new RuntimeException("Fallback database reset failed", fallbackEx);
+      }
     }
   }
 

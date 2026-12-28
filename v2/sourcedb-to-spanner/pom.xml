@@ -28,6 +28,13 @@
 
     <artifactId>sourcedb-to-spanner</artifactId>
 
+    <properties>
+        <!-- Reruns of a failed IT in this module (1 = the first run plus at most 1 retry) when the
+             rerunTransientItFailures profile is active; override with -DbulkItRerunFailingTestsCount=N. -->
+        <bulkItRerunFailingTestsCount>1</bulkItRerunFailingTestsCount>
+        <bouncycastle.version>1.85</bouncycastle.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.google.cloud.teleport</groupId>
@@ -166,12 +173,6 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>com.google.cloud.teleport.v2</groupId>
-            <artifactId>datastream-to-spanner</artifactId>
-            <version>${project.version}</version>
-            <scope>compile</scope>
-        </dependency>
-        <dependency>
             <groupId>com.github.nosan</groupId>
             <artifactId>embedded-cassandra</artifactId>
             <version>5.0.4</version>
@@ -223,8 +224,8 @@
         </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
-            <artifactId>bcpkix-jdk15on</artifactId>
-            <version>1.70</version>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -245,6 +246,11 @@
                 <groupId>org.apache.cassandra</groupId>
                 <artifactId>java-driver-core</artifactId>
                 <version>${cassandra-java-driver-core.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk18on</artifactId>
+                <version>${bouncycastle.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -315,6 +321,32 @@
                                  combine.self="override" is required so the empty value clears the
                                  parent's ${direct-runner.tests} exclusion instead of inheriting it. -->
                             <excludedGroups combine.self="override"></excludedGroups>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <!-- Re-runs failed ITs of this module, only where IT_SKIP_RERUN_OF_GENUINE_FAILURES=true
+                 is set (the Spanner PR workflow's IT step), so SkipRerunOfGenuineFailuresRule (see
+                 SourceDbToSpannerITBase) is on and only transient failures are retried. Elsewhere
+                 (local runs, release workflows) the usual -Dsurefire.rerunFailingTestsCount applies.
+                 Set explicitly rather than via that property, so the PR workflow's default
+                 -Dsurefire.rerunFailingTestsCount=0 does not override it. -->
+            <id>rerunTransientItFailures</id>
+            <activation>
+                <property>
+                    <name>env.IT_SKIP_RERUN_OF_GENUINE_FAILURES</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <rerunFailingTestsCount>${bulkItRerunFailingTestsCount}</rerunFailingTestsCount>
                         </configuration>
                     </plugin>
                 </plugins>

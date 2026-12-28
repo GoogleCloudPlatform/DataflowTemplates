@@ -17,8 +17,12 @@ options:
         type: text
       - order: 3
         name: "password"
-        description: "Password for the JDBC connection."
-        help: "The database password."
+        description: "Password for the JDBC connection or Secret Manager JSON spec."
+        help: >
+          The database password. Can be specified as a plain password when
+          secretManager is unset, or as a Secret Manager JSON specification such
+          as {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when
+          secretManager is set.
         example: "my_secret_password"
         required: false
         type: password
@@ -41,6 +45,66 @@ options:
         description: "The SQL query/statement to execute."
         help: "The SQL query/statement to execute on the source/sink."
         example: "SELECT * FROM my_table WHERE status = 'active'"
+        required: false
+        type: text
+      - order: 7
+        name: "secretManager"
+        description: "Secret manager to use for fetching secret values."
+        help: >
+          Secret manager to use for fetching secret values. Available options:
+          GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If
+          unset, no secret manager is used and password is treated as a plain
+          password.
+        example: "GoogleCloudSecretManager"
+        required: false
+        type: text
+
+  - name: "alloydb_connection_options"
+    parameters:
+      - order: 1
+        name: "jdbcUrl"
+        description: "AlloyDB JDBC connection URL."
+        help: >
+          The PostgreSQL JDBC connection URL for the target AlloyDB instance
+          (reachable over VPC Private IP or via the AlloyDB Auth Proxy
+          SocketFactory).
+        example: "jdbc:postgresql://your-alloydb-host:5432/your-db"
+        required: true
+        type: text
+      - order: 2
+        name: "username"
+        description: "AlloyDB username."
+        help: "The database username for authenticating to AlloyDB."
+        example: "postgres"
+        required: false
+        type: text
+      - order: 3
+        name: "password"
+        description: "AlloyDB password or Secret Manager JSON spec."
+        help: >
+          Plain database password when secretManager is unset, or a Secret
+          Manager JSON specification such as
+          {\"name\": \"my-db-secret\", \"project\": \"my-project\"} when
+          secretManager is set.
+        example: '{"name": "my-db-secret", "project": "my-project"}'
+        required: false
+        type: password
+      - order: 4
+        name: "secretManager"
+        description: "Secret manager for fetching the AlloyDB password."
+        help: >
+          Secret manager used to resolve the password secret specification.
+          Available options: GoogleCloudSecretManager,
+          GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is
+          used and password is treated as a plain password.
+        example: "GoogleCloudSecretManager"
+        required: false
+        type: text
+      - order: 5
+        name: "connectionProperties"
+        description: "JDBC connection properties."
+        help: "A semicolon-separated list of key-value pairs for the JDBC connection."
+        example: "connectTimeout=30"
         required: false
         type: text
 
