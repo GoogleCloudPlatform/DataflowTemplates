@@ -116,3 +116,25 @@ options:
         default: "us-central1"
         required: false
         type: text
+
+  - name: "sentence_transformer_embeddings_options"
+    parameters:
+      - order: 1
+        name: "embeddingModelName"
+        description: "SentenceTransformer model name on Hugging Face Hub."
+        help: >
+          The Hugging Face Hub model identifier compatible with
+          sentence-transformers used to generate text embeddings.
+        example: "Qwen/Qwen3-Embedding-0.6B"
+        default: "Qwen/Qwen3-Embedding-0.6B"
+        required: false
+        type: text
+      - order: 2
+        name: "largeModel"
+        description: "Share the loaded model across worker processes."
+        help: >
+          If true, shares a single loaded SentenceTransformer model across
+          processes on each worker to reduce memory pressure for large models.
+        example: true
+        required: false
+        type: boolean
