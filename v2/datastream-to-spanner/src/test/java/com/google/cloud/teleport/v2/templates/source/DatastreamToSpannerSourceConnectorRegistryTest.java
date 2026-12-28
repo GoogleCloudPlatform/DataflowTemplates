@@ -26,6 +26,7 @@ import com.google.api.services.datastream.v1.model.PostgresqlSourceConfig;
 import com.google.api.services.datastream.v1.model.SourceConfig;
 import com.google.api.services.datastream.v1.model.SqlServerSourceConfig;
 import com.google.cloud.teleport.v2.templates.source.mysql.MySqlDsToSpSourceConnector;
+import com.google.cloud.teleport.v2.templates.source.neptune.NeptuneDsToSpSourceConnector;
 import com.google.cloud.teleport.v2.templates.source.oracle.OracleDsToSpSourceConnector;
 import com.google.cloud.teleport.v2.templates.source.postgresql.PostgresqlDsToSpSourceConnector;
 import com.google.cloud.teleport.v2.templates.source.sqlserver.SqlServerDsToSpSourceConnector;
@@ -39,11 +40,12 @@ public class DatastreamToSpannerSourceConnectorRegistryTest {
   public void testGetSupportedSourceTypes() {
     Set<String> supportedTypes =
         DatastreamToSpannerSourceConnectorRegistry.getSupportedSourceTypes();
-    assertEquals(4, supportedTypes.size());
+    assertEquals(5, supportedTypes.size());
     assertTrue(supportedTypes.contains("mysql"));
     assertTrue(supportedTypes.contains("postgresql"));
     assertTrue(supportedTypes.contains("oracle"));
     assertTrue(supportedTypes.contains("sqlserver"));
+    assertTrue(supportedTypes.contains("neptune"));
   }
 
   @Test
@@ -63,6 +65,12 @@ public class DatastreamToSpannerSourceConnectorRegistryTest {
     assertThat(
         DatastreamToSpannerSourceConnectorRegistry.getSourceConnector("sqlserver"),
         instanceOf(SqlServerDsToSpSourceConnector.class));
+    assertThat(
+        DatastreamToSpannerSourceConnectorRegistry.getSourceConnector("neptune"),
+        instanceOf(NeptuneDsToSpSourceConnector.class));
+    assertThat(
+        DatastreamToSpannerSourceConnectorRegistry.getSourceConnector("NEPTUNE"),
+        instanceOf(NeptuneDsToSpSourceConnector.class));
   }
 
   @Test(expected = IllegalArgumentException.class)
@@ -82,7 +90,7 @@ public class DatastreamToSpannerSourceConnectorRegistryTest {
 
   @Test
   public void testGetConnectors() {
-    assertEquals(4, DatastreamToSpannerSourceConnectorRegistry.getConnectors().size());
+    assertEquals(5, DatastreamToSpannerSourceConnectorRegistry.getConnectors().size());
   }
 
   @Test

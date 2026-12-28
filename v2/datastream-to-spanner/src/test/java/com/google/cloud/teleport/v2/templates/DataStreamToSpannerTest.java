@@ -524,4 +524,32 @@ public class DataStreamToSpannerTest {
 
     assertNotNull(pipeline);
   }
+
+  @Test
+  public void testBuildPipeline_neptuneDirectStreams() {
+    String[] args =
+        new String[] {
+          "--projectId=project-id",
+          "--instanceId=instance-id",
+          "--databaseId=database-id",
+          "--spannerHost=https://batch-spanner.googleapis.com",
+          "--shouldCreateShadowTables=true",
+          "--shadowTablePrefix=shadow_",
+          "--datastreamSourceType=neptune",
+          "--neptuneEndpoint=test-cluster.cluster-abc.us-east-1.neptune.amazonaws.com",
+          "--neptuneRegion=us-east-1",
+          "--neptuneIteratorType=TRIM_HORIZON",
+          "--runMode=" + Constants.RUN_MODE_REGULAR,
+          "--tempLocation=gs://test-bucket/temp/",
+          "--workerMachineType=n2-standard-4"
+        };
+
+    DataStreamToSpannerOptions options =
+        PipelineOptionsFactory.fromArgs(args).as(DataStreamToSpannerOptions.class);
+
+    DataStreamToSpanner.validateSourceType(options);
+    Pipeline pipeline = DataStreamToSpanner.buildPipeline(options);
+
+    assertNotNull(pipeline);
+  }
 }
