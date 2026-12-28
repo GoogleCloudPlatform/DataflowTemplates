@@ -24,6 +24,9 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.auth.dbauth.LocalCredentialsProvider;
@@ -37,7 +40,12 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.JdbcIoWrappe
 import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.SQLDialect;
 import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.TableConfig;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.DataSourceProvider;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableReadSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
@@ -60,9 +68,11 @@ import java.sql.SQLException;
 import java.util.stream.Collectors;
 import org.apache.beam.sdk.io.jdbc.JdbcIO;
 import org.apache.beam.sdk.transforms.PTransform;
+import org.apache.beam.sdk.util.FluentBackoff;
 import org.apache.beam.sdk.values.PBegin;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.commons.dbcp2.BasicDataSource;
+import org.joda.time.Duration;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -1396,6 +1406,269 @@ public class JdbcIoWrapperTest {
     assertThat(tableReferencesBuilder.build()).isEmpty();
     assertThat(splitSpecsBuilder.build()).isEmpty();
     assertThat(readSpecsBuilder.build()).isEmpty();
+  }
+
+  @Test
+  public void testAccumulateSpecs_physicalPartitionTables() {
+    SourceSchemaReference schemaRef =
+        SourceSchemaReference.ofJdbc(JdbcSchemaReference.builder().setDbName("testDB").build());
+    JdbcIOWrapperConfig config =
+        builderWithMySqlDefaults()
+            .setSourceDbURL("jdbc:mysql://localhost/test")
+            .setDbAuth(
+                LocalCredentialsProvider.builder().setUserName("user").setPassword("pass").build())
+            .setJdbcDriverJars("")
+            .setJdbcDriverClassName("com.mysql.cj.jdbc.Driver")
+            .setSourceSchemaReference(schemaRef)
+            .build();
+    SourceColumnType colType = new SourceColumnType("INTEGER", new Long[] {}, null);
+    PartitionColumn idColumn =
+        PartitionColumn.builder()
+            .setColumnTypeName("dummy")
+            .setColumnName("ID")
+            .setColumnClass(Long.class)
+            .build();
+    SourceSchema.Builder sourceSchemaBuilder = SourceSchema.builder().setSchemaReference(schemaRef);
+    for (String table : ImmutableList.of("heap", "heapWithHint", "iot")) {
+      sourceSchemaBuilder.addTableSchema(
+          SourceTableSchema.builder(
+                  new UnifiedTypeMapper(new MySqlSrcToSpSourceConnector().getTypeMapping()))
+              .setTableName(table)
+              .setTableSchemaUUID("uuid-" + table)
+              .setEstimatedRowSize(100L)
+              .addSourceColumnNameToSourceColumnType("ID", colType)
+              .build());
+    }
+    PhysicalPartitionTarget sourceDefaults =
+        PhysicalPartitionTarget.builder()
+            .setMinPartitionBytes(1024L * 1024L)
+            .setTargetPartitionBytes(32L * 1024L * 1024L)
+            .setMaxPartitionBytes(256L * 1024L * 1024L)
+            .build();
+    PhysicalPartitionTable heapTable =
+        PhysicalPartitionTable.builder()
+            .setOwner("O")
+            .setTableName("heap")
+            .setApproxTableBytes(10L)
+            .build();
+    PhysicalPartitionTable heapWithHintTable =
+        PhysicalPartitionTable.builder().setOwner("O").setTableName("heapWithHint").build();
+    PhysicalPartitionMetadata heapMeta =
+        PhysicalPartitionMetadata.create(heapTable, sourceDefaults);
+    PhysicalPartitionMetadata heapWithHintMeta =
+        PhysicalPartitionMetadata.create(heapWithHintTable, sourceDefaults);
+
+    JdbcIoWrapper.PerSourceDiscovery discovery =
+        JdbcIoWrapper.PerSourceDiscovery.builder()
+            .setConfig(config)
+            .setDataSourceConfiguration(JdbcIO.DataSourceConfiguration.create("driver", "url"))
+            .setTableConfigs(
+                ImmutableList.of(
+                    TableConfig.builder("heap")
+                        .setDataSourceId(config.id())
+                        .setApproxRowCount(1000L)
+                        .withPartitionColum(idColumn)
+                        .build(),
+                    TableConfig.builder("heapWithHint")
+                        .setDataSourceId(config.id())
+                        .setApproxRowCount(1000L)
+                        .setMaxPartitions(64)
+                        .withPartitionColum(idColumn)
+                        .build(),
+                    TableConfig.builder("iot")
+                        .setDataSourceId(config.id())
+                        .setApproxRowCount(1000L)
+                        .withPartitionColum(idColumn)
+                        .build()))
+            .setSourceSchema(sourceSchemaBuilder.build())
+            .setPartitionMetadata(
+                ImmutableMap.<String, PartitionMetadata>of(
+                    "heap", heapMeta, "heapWithHint", heapWithHintMeta))
+            .build();
+    ImmutableList.Builder<TableSplitSpecification> splitSpecsBuilder = ImmutableList.builder();
+
+    JdbcIoWrapper.accumulateSpecs(
+        ImmutableList.of(discovery),
+        ImmutableList.builder(),
+        splitSpecsBuilder,
+        ImmutableMap.builder());
+
+    ImmutableList<TableSplitSpecification> splitSpecs = splitSpecsBuilder.build();
+    assertThat(splitSpecs).hasSize(3);
+    assertThat(splitSpecs.get(0).partitionStrategy())
+        .isEqualTo(PartitionStrategy.PHYSICAL_PARTITION);
+    PhysicalPartitionMetadata actualHeapMeta =
+        (PhysicalPartitionMetadata) splitSpecs.get(0).partitionMetadata();
+    assertThat(actualHeapMeta.table()).isEqualTo(heapTable);
+    assertThat(actualHeapMeta.target().numPartitionsHint()).isNull();
+    assertThat(actualHeapMeta.target().maxPartitions())
+        .isEqualTo(PhysicalPartitionTarget.DEFAULT_MAX_PARTITIONS);
+
+    assertThat(splitSpecs.get(1).partitionStrategy())
+        .isEqualTo(PartitionStrategy.PHYSICAL_PARTITION);
+    PhysicalPartitionMetadata actualHintMeta =
+        (PhysicalPartitionMetadata) splitSpecs.get(1).partitionMetadata();
+    assertThat(actualHintMeta.table()).isEqualTo(heapWithHintTable);
+    assertThat(actualHintMeta.target()).isEqualTo(sourceDefaults.withPipelineLimits(64L));
+
+    assertThat(splitSpecs.get(2).partitionStrategy()).isEqualTo(PartitionStrategy.PRIMARY_KEY);
+    assertThat(splitSpecs.get(2).partitionMetadata()).isNull();
+  }
+
+  @Test
+  public void testDiscoverPartitionMetadata_returnsAdapterMetadata() throws Exception {
+    PhysicalPartitionMetadata heapMeta =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("O").setTableName("t1").build(),
+            PhysicalPartitionTarget.builder()
+                .setMinPartitionBytes(1024L * 1024L)
+                .setTargetPartitionBytes(32L * 1024L * 1024L)
+                .setMaxPartitionBytes(256L * 1024L * 1024L)
+                .build());
+    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
+        .thenReturn(ImmutableMap.of("t1", heapMeta));
+
+    assertThat(
+            JdbcIoWrapper.discoverPartitionMetadata(
+                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1", "t2")))
+        .containsExactly("t1", heapMeta);
+
+    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any())).thenReturn(null);
+    assertThat(
+            JdbcIoWrapper.discoverPartitionMetadata(
+                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")))
+        .isEmpty();
+  }
+
+  @Test
+  public void testDiscoverPartitionMetadata_retriesThenFallsBackToPrimaryKey() throws Exception {
+    PhysicalPartitionMetadata heapMeta =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("O").setTableName("t1").build(),
+            PhysicalPartitionTarget.builder()
+                .setMinPartitionBytes(1024L * 1024L)
+                .setTargetPartitionBytes(32L * 1024L * 1024L)
+                .setMaxPartitionBytes(256L * 1024L * 1024L)
+                .build());
+    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
+        .thenThrow(new RetriableSchemaDiscoveryException(new SQLException("transient")))
+        .thenReturn(ImmutableMap.of("t1", heapMeta));
+
+    // One retry succeeds.
+    assertThat(
+            JdbcIoWrapper.discoverPartitionMetadata(
+                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")))
+        .containsExactly("t1", heapMeta);
+
+    // Retries run out: all tables fall back to primary-key partitioning.
+    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
+        .thenThrow(new RetriableSchemaDiscoveryException(new SQLException("transient")));
+    assertThat(
+            JdbcIoWrapper.discoverPartitionMetadata(
+                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")))
+        .isEmpty();
+    verify(mockDialectAdapter, times(4)).discoverPartitionMetadata(any(), any(), any());
+  }
+
+  @Test
+  public void testDiscoverPartitionMetadata_fatalErrorFailsTheJob() throws Exception {
+    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
+        .thenThrow(new SchemaDiscoveryException(new SQLException("grant SELECT on DBA_EXTENTS")));
+
+    assertThrows(
+        SchemaDiscoveryException.class,
+        () ->
+            JdbcIoWrapper.discoverPartitionMetadata(
+                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")));
+  }
+
+  @Test
+  public void testGetPerSourceDiscovery_partitionMetadataWiring() throws Exception {
+    SourceSchemaReference schemaRef =
+        SourceSchemaReference.ofJdbc(JdbcSchemaReference.builder().setDbName("testDB").build());
+    PhysicalPartitionMetadata heapMeta =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("O").setTableName("t1").build(),
+            PhysicalPartitionTarget.builder()
+                .setMinPartitionBytes(1024L * 1024L)
+                .setTargetPartitionBytes(32L * 1024L * 1024L)
+                .setMaxPartitionBytes(256L * 1024L * 1024L)
+                .build());
+    when(mockDialectAdapter.discoverTables(any(), (SourceSchemaReference) any()))
+        .thenReturn(ImmutableList.of("t1"));
+    when(mockDialectAdapter.discoverTableIndexes(any(), (SourceSchemaReference) any(), any()))
+        .thenReturn(
+            ImmutableMap.of(
+                "t1",
+                ImmutableList.of(
+                    SourceColumnIndexInfo.builder()
+                        .setColumnTypeName("dummy")
+                        .setIndexType(IndexType.NUMERIC)
+                        .setIndexName("PRIMARY")
+                        .setIsPrimary(true)
+                        .setCardinality(42L)
+                        .setColumnName("ID")
+                        .setIsUnique(true)
+                        .setOrdinalPosition(1)
+                        .build())));
+    when(mockDialectAdapter.discoverTableSchema(any(), (SourceSchemaReference) any(), any()))
+        .thenReturn(
+            ImmutableMap.of(
+                "t1", ImmutableMap.of("ID", new SourceColumnType("INTEGER", new Long[] {}, null))));
+    lenient()
+        .when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
+        .thenReturn(ImmutableMap.of("t1", heapMeta));
+
+    JdbcIOWrapperConfig enabledConfig =
+        builderWithMySqlDefaults()
+            .setSourceDbURL("jdbc:derby://myhost/memory:db1;create=true")
+            .setSourceSchemaReference(schemaRef)
+            .setShardID("shard1")
+            .setDbAuth(LocalCredentialsProvider.builder().setUserName("u").setPassword("p").build())
+            .setJdbcDriverJars("")
+            .setJdbcDriverClassName("org.apache.derby.jdbc.EmbeddedDriver")
+            .setDialectAdapter(mockDialectAdapter)
+            .setReadWithUniformPartitionsFeatureEnabled(true)
+            .build();
+    JdbcIOWrapperConfig disabledConfig =
+        enabledConfig.toBuilder().setReadWithUniformPartitionsFeatureEnabled(false).build();
+
+    try (MockedConstruction<BasicDataSource> mocked = mockConstruction(BasicDataSource.class)) {
+      ImmutableList<JdbcIoWrapper.PerSourceDiscovery> disabledResult =
+          JdbcIoWrapper.getPerSourceDiscoveries(
+              JdbcIoWrapperConfigGroup.builder()
+                  .setSourceDbDialect(SQLDialect.MYSQL)
+                  .addShardConfig(disabledConfig)
+                  .build());
+      assertThat(disabledResult).hasSize(1);
+      assertThat(disabledResult.get(0).partitionMetadata()).isEmpty();
+      verify(mockDialectAdapter, never()).discoverPartitionMetadata(any(), any(), any());
+
+      ImmutableList<JdbcIoWrapper.PerSourceDiscovery> enabledResult =
+          JdbcIoWrapper.getPerSourceDiscoveries(
+              JdbcIoWrapperConfigGroup.builder()
+                  .setSourceDbDialect(SQLDialect.MYSQL)
+                  .addShardConfig(enabledConfig)
+                  .build());
+      assertThat(enabledResult).hasSize(1);
+      assertThat(enabledResult.get(0).partitionMetadata()).containsExactly("t1", heapMeta);
+      verify(mockDialectAdapter, times(1)).discoverPartitionMetadata(any(), any(), any());
+    }
+  }
+
+  private JdbcIOWrapperConfig partitionDiscoveryConfig() {
+    return builderWithMySqlDefaults()
+        .setSourceDbURL("jdbc:mysql://localhost/test")
+        .setDbAuth(
+            LocalCredentialsProvider.builder().setUserName("user").setPassword("pass").build())
+        .setJdbcDriverJars("")
+        .setJdbcDriverClassName("com.mysql.cj.jdbc.Driver")
+        .setSourceSchemaReference(
+            SourceSchemaReference.ofJdbc(JdbcSchemaReference.builder().setDbName("testDB").build()))
+        .setDialectAdapter(mockDialectAdapter)
+        .setSchemaDiscoveryBackOff(
+            FluentBackoff.DEFAULT.withMaxRetries(1).withInitialBackoff(Duration.millis(1)))
+        .build();
   }
 
   /**

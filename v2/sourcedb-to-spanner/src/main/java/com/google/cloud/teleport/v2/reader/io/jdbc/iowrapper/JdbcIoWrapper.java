@@ -18,6 +18,8 @@ package com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper;
 import com.google.auto.value.AutoValue;
 import com.google.cloud.teleport.v2.reader.io.IoWrapper;
 import com.google.cloud.teleport.v2.reader.io.datasource.DataSource;
+import com.google.cloud.teleport.v2.reader.io.exception.RetriableSchemaDiscoveryException;
+import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.exception.SuitableIndexNotFoundException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.JdbcIOWrapperConfig;
@@ -27,6 +29,8 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.DataSourceProvider;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.DataSourceProviderImpl;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableReadSpecification;
@@ -49,6 +53,7 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -60,6 +65,7 @@ import org.apache.beam.sdk.io.jdbc.JdbcIO.ReadWithPartitions;
 import org.apache.beam.sdk.transforms.PTransform;
 import org.apache.beam.sdk.transforms.SerializableFunction;
 import org.apache.beam.sdk.transforms.Wait.OnSignal;
+import org.apache.beam.sdk.util.BackOff;
 import org.apache.beam.sdk.values.KV;
 import org.apache.beam.sdk.values.PBegin;
 import org.apache.beam.sdk.values.PCollection;
@@ -184,6 +190,15 @@ public final class JdbcIoWrapper implements IoWrapper {
       perSourceDiscoveryBuilder.setDataSourceConfiguration(getDataSourceConfiguration(config));
       perSourceDiscoveryBuilder.setSourceSchema(sourceSchema);
       perSourceDiscoveryBuilder.setTableConfigs(tableConfigs);
+      if (config.readWithUniformPartitionsFeatureEnabled() && !tableConfigs.isEmpty()) {
+        perSourceDiscoveryBuilder.setPartitionMetadata(
+            discoverPartitionMetadata(
+                config,
+                dataSource,
+                tableConfigs.stream()
+                    .map(TableConfig::tableName)
+                    .collect(ImmutableList.toImmutableList())));
+      }
     } finally {
       try {
         dataSource.close();
@@ -192,6 +207,80 @@ public final class JdbcIoWrapper implements IoWrapper {
       }
     }
     return perSourceDiscoveryBuilder.build();
+  }
+
+  /**
+   * Asks the dialect adapter which tables should use a non-default {@link PartitionStrategy} (such
+   * as {@link PartitionStrategy#PHYSICAL_PARTITION}).
+   *
+   * <p>Retriable errors are retried with the same backoff as schema discovery. If retries are
+   * exhausted, every table keeps {@link PartitionStrategy#PRIMARY_KEY} and a warning is logged. A
+   * fatal {@link SchemaDiscoveryException} (for example, missing permissions to read table layout
+   * metadata) propagates and fails the job.
+   *
+   * @param config source configuration.
+   * @param dataSource data source for the discovery queries.
+   * @param tables tables to migrate.
+   * @return discovered partition metadata keyed by table name.
+   */
+  @VisibleForTesting
+  protected static ImmutableMap<String, PartitionMetadata> discoverPartitionMetadata(
+      JdbcIOWrapperConfig config, javax.sql.DataSource dataSource, ImmutableList<String> tables) {
+    if (tables.isEmpty()) {
+      return ImmutableMap.of();
+    }
+    BackOff backoff = config.schemaDiscoveryBackOff().backoff();
+    while (true) {
+      try {
+        ImmutableMap<String, PartitionMetadata> partitionMetadata =
+            config
+                .dialectAdapter()
+                .discoverPartitionMetadata(
+                    dataSource, config.sourceSchemaReference().jdbc(), tables);
+        if (partitionMetadata == null) {
+          return ImmutableMap.of();
+        }
+        if (!partitionMetadata.isEmpty()) {
+          Map<PartitionStrategy, Long> countsByStrategy =
+              partitionMetadata.values().stream()
+                  .collect(
+                      Collectors.groupingBy(
+                          PartitionMetadata::partitionStrategy, Collectors.counting()));
+          LOG.info(
+              "Source {}: discovered alternate partition strategies for {} of {} tables: {}",
+              config.id(),
+              partitionMetadata.size(),
+              tables.size(),
+              countsByStrategy);
+          LOG.debug(
+              "Source {}: tables using alternate partition strategies: {}",
+              config.id(),
+              partitionMetadata.keySet());
+        }
+        return partitionMetadata;
+      } catch (RetriableSchemaDiscoveryException e) {
+        long nextBackOffMillis = backoff.nextBackOffMillis();
+        if (nextBackOffMillis == BackOff.STOP) {
+          LOG.warn(
+              "Source {}: could not discover alternate partition strategies for {} tables;"
+                  + " falling back to primary key partitioning. Cause: {}",
+              config.id(),
+              tables.size(),
+              e.toString());
+          return ImmutableMap.of();
+        }
+        try {
+          Thread.sleep(nextBackOffMillis);
+        } catch (InterruptedException interruptedException) {
+          Thread.currentThread().interrupt();
+          LOG.warn(
+              "Source {}: interrupted while retrying partition metadata discovery; falling back to"
+                  + " primary key partitioning.",
+              config.id());
+          return ImmutableMap.of();
+        }
+      }
+    }
   }
 
   /**
@@ -722,6 +811,16 @@ public final class JdbcIoWrapper implements IoWrapper {
               tableSplitSpecificationBuilder.setSplitStagesCount(
                   (long) config.splitStageCountHint());
         }
+        PartitionMetadata partitionMetadata =
+            perSourceDiscovery.partitionMetadata().get(tableConfig.tableName());
+        if (partitionMetadata != null) {
+          Long maxPartitionsHint =
+              tableConfig.maxPartitions() == null ? null : (long) tableConfig.maxPartitions();
+          tableSplitSpecificationBuilder =
+              tableSplitSpecificationBuilder
+                  .setPartitionStrategy(partitionMetadata.partitionStrategy())
+                  .setPartitionMetadata(partitionMetadata.withMaxPartitionsHint(maxPartitionsHint));
+        }
         splitSpecsBuilder.add(tableSplitSpecificationBuilder.build());
 
         TableReadSpecification.Builder<SourceRow> tableReadSpecificationBuilder =
@@ -833,8 +932,15 @@ public final class JdbcIoWrapper implements IoWrapper {
 
     abstract SourceSchema sourceSchema();
 
+    /**
+     * Non-default partition metadata discovered for tables, keyed by table name. Empty if all
+     * tables use {@link PartitionStrategy#PRIMARY_KEY}.
+     */
+    abstract ImmutableMap<String, PartitionMetadata> partitionMetadata();
+
     static Builder builder() {
-      return new AutoValue_JdbcIoWrapper_PerSourceDiscovery.Builder();
+      return new AutoValue_JdbcIoWrapper_PerSourceDiscovery.Builder()
+          .setPartitionMetadata(ImmutableMap.of());
     }
 
     /** Builder for {@link PerSourceDiscovery}. */
@@ -848,6 +954,8 @@ public final class JdbcIoWrapper implements IoWrapper {
       public abstract Builder setTableConfigs(ImmutableList<TableConfig> value);
 
       public abstract Builder setSourceSchema(SourceSchema value);
+
+      public abstract Builder setPartitionMetadata(ImmutableMap<String, PartitionMetadata> value);
 
       public abstract PerSourceDiscovery build();
     }
