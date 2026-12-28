@@ -193,6 +193,20 @@ public class ColumnTest {
     assertEquals(
         Type.array(Type.int64()),
         Column.builder().name("col").parseType("ARRAY<INT64>").autoBuild().type());
+    assertEquals(
+        Type.array(Type.float32()),
+        Column.builder()
+            .name("embedding")
+            .parseType("ARRAY<FLOAT32>(vector_length=>128)")
+            .autoBuild()
+            .type());
+    assertEquals(
+        Type.array(Type.float64()),
+        Column.builder()
+            .name("embedding64")
+            .parseType("ARRAY<FLOAT64>(vector_length=>64)")
+            .autoBuild()
+            .type());
   }
 
   @Test

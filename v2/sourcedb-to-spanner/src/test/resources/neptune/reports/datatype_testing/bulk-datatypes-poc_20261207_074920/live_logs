@@ -1,0 +1,1446 @@
+[INFO] Loaded 1 groupId for remote repository apache.snapshots
+[INFO] Error stacktraces are turned on.
+[INFO] Scanning for projects...
+[INFO] Loaded 1 groupId for remote repository splunk-artifactory
+[INFO] Loaded 1 groupId for remote repository apache.snapshots
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for com.google.cloud.teleport.v2:datastream-to-spanner:jar:1.0-SNAPSHOT
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-failsafe-plugin is missing. @ line 163, column 29
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for com.google.cloud.teleport.v2:gcs-spanner-dv:jar:1.0-SNAPSHOT
+[WARNING] 'dependencies.dependency.version' for org.mockito:mockito-inline:jar is either LATEST or RELEASE (both of them are being deprecated) @ line 86, column 22
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for com.google.cloud.teleport.v2:sourcedb-to-spanner:jar:1.0-SNAPSHOT
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-failsafe-plugin is missing. @ line 352, column 29
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for com.google.cloud.teleport.v2:spanner-to-sourcedb:jar:1.0-SNAPSHOT
+[WARNING] 'dependencies.dependency.version' for org.mockito:mockito-inline:jar is either LATEST or RELEASE (both of them are being deprecated) @ line 110, column 22
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-failsafe-plugin is missing. @ line 207, column 29
+[WARNING] 
+[WARNING] It is highly recommended to fix these problems because they threaten the stability of your build.
+[WARNING] 
+[WARNING] For this reason, future Maven versions might no longer support building such malformed projects.
+[WARNING] 
+[INFO] ------------------------------------------------------------------------
+[INFO] Detecting the operating system and CPU architecture
+[INFO] ------------------------------------------------------------------------
+[INFO] os.detected.name: linux
+[INFO] os.detected.arch: x86_64
+[INFO] os.detected.bitness: 64
+[INFO] os.detected.version: 6.8
+[INFO] os.detected.version.major: 6
+[INFO] os.detected.version.minor: 8
+[INFO] os.detected.release: ubuntu
+[INFO] os.detected.release.version: 22.04
+[INFO] os.detected.release.like.ubuntu: true
+[INFO] os.detected.release.like.debian: true
+[INFO] os.detected.classifier: linux-x86_64
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] Google Cloud Dataflow Templates                                    [pom]
+[INFO] Templates Metadata Module                                          [jar]
+[INFO] structured-logging                                                 [jar]
+[INFO] integration-testing-lib                                            [pom]
+[INFO] it-google-cloud-platform                                           [jar]
+[INFO] it-conditions                                                      [jar]
+[INFO] it-jdbc                                                            [jar]
+[INFO] plaintext-logging                                                  [jar]
+[INFO] Google Cloud Teleport Dynamic                                      [pom]
+[INFO] common                                                             [jar]
+[INFO] spanner-migrations-sdk                                             [jar]
+[INFO] spanner-common                                                     [jar]
+[INFO] jdbc-common                                                        [jar]
+[INFO] real-spanner-service                                               [jar]
+[INFO] sourcedb-to-spanner                                                [jar]
+[INFO] 
+[INFO] ----------------< com.google.cloud.teleport:templates >-----------------
+[INFO] Building Google Cloud Dataflow Templates 1.0-SNAPSHOT             [1/15]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ templates ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] Rule 2: org.apache.maven.enforcer.rules.version.RequireJavaVersion passed
+[INFO] Rule 3: org.apache.maven.enforcer.rules.version.RequireMavenVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ templates ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ templates ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ templates ---
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ templates ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ templates ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ templates ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ templates ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ templates ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ------------< com.google.cloud.teleport.metadata:metadata >-------------
+[INFO] Building Templates Metadata Module 1.0-SNAPSHOT                   [2/15]
+[INFO]   from metadata/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ metadata ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ metadata ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ metadata ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ metadata ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/metadata/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ metadata ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ metadata ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/metadata/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ metadata ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ metadata ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ metadata ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ metadata ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ metadata ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ metadata ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ metadata ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ metadata ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ metadata ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ------------< com.google.cloud.teleport:structured-logging >------------
+[INFO] Building structured-logging 1.0-SNAPSHOT                          [3/15]
+[INFO]   from structured-logging/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ structured-logging ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ structured-logging ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ structured-logging ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ structured-logging ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ structured-logging ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ structured-logging ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/structured-logging/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ structured-logging ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ structured-logging ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ structured-logging ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ structured-logging ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ structured-logging ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ structured-logging ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ structured-logging ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ structured-logging ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ structured-logging ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ---------< com.google.cloud.teleport:integration-testing-lib >----------
+[INFO] Building integration-testing-lib 1.0-SNAPSHOT                     [4/15]
+[INFO]   from it/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ integration-testing-lib ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ integration-testing-lib ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ integration-testing-lib ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ integration-testing-lib ---
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ integration-testing-lib ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ integration-testing-lib ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ integration-testing-lib ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ integration-testing-lib ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ integration-testing-lib ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ---------< com.google.cloud.teleport:it-google-cloud-platform >---------
+[INFO] Building it-google-cloud-platform 1.0-SNAPSHOT                    [5/15]
+[INFO]   from it/google-cloud-platform/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ it-google-cloud-platform ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ it-google-cloud-platform ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ it-google-cloud-platform ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ it-google-cloud-platform ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ it-google-cloud-platform ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ it-google-cloud-platform ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/it/google-cloud-platform/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ it-google-cloud-platform ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ it-google-cloud-platform ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ it-google-cloud-platform ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ it-google-cloud-platform ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ it-google-cloud-platform ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ it-google-cloud-platform ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ it-google-cloud-platform ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ it-google-cloud-platform ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ it-google-cloud-platform ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] --------------< com.google.cloud.teleport:it-conditions >---------------
+[INFO] Building it-conditions 1.0-SNAPSHOT                               [6/15]
+[INFO]   from it/conditions/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ it-conditions ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ it-conditions ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ it-conditions ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ it-conditions ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/it/conditions/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ it-conditions ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ it-conditions ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/it/conditions/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ it-conditions ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ it-conditions ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ it-conditions ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ it-conditions ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ it-conditions ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ it-conditions ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ it-conditions ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ it-conditions ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ it-conditions ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] -----------------< com.google.cloud.teleport:it-jdbc >------------------
+[INFO] Building it-jdbc 1.0-SNAPSHOT                                     [7/15]
+[INFO]   from it/jdbc/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ it-jdbc ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ it-jdbc ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ it-jdbc ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ it-jdbc ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/it/jdbc/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ it-jdbc ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ it-jdbc ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/it/jdbc/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ it-jdbc ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ it-jdbc ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ it-jdbc ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ it-jdbc ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ it-jdbc ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ it-jdbc ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ it-jdbc ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ it-jdbc ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ it-jdbc ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ------------< com.google.cloud.teleport:plaintext-logging >-------------
+[INFO] Building plaintext-logging 1.0-SNAPSHOT                           [8/15]
+[INFO]   from plaintext-logging/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ plaintext-logging ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ plaintext-logging ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ plaintext-logging ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ plaintext-logging ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ plaintext-logging ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ plaintext-logging ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/plaintext-logging/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ plaintext-logging ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ plaintext-logging ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ plaintext-logging ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ plaintext-logging ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ plaintext-logging ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ plaintext-logging ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ plaintext-logging ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ plaintext-logging ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ plaintext-logging ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] -----------< com.google.cloud.teleport.v2:dynamic-templates >-----------
+[INFO] Building Google Cloud Teleport Dynamic 1.0-SNAPSHOT               [9/15]
+[INFO]   from v2/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ dynamic-templates ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] Rule 2: org.apache.maven.enforcer.rules.version.RequireJavaVersion passed
+[INFO] Rule 3: org.apache.maven.enforcer.rules.version.RequireMavenVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ dynamic-templates ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ dynamic-templates ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ dynamic-templates ---
+[INFO] Skipping mojo execution for project with packaging type 'pom'
+[INFO] 
+[INFO] --- protobuf:0.6.1:test-compile (default) @ dynamic-templates ---
+[INFO] Skipping mojo execution for project with packaging type 'pom'
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ dynamic-templates ---
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ dynamic-templates ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- dependency:3.11.0:copy-dependencies (copy-dependencies) @ dynamic-templates ---
+[INFO] org.conscrypt:conscrypt-openjdk-uber:jar:2.7.0 already exists in destination.
+[INFO] 
+[INFO] --- dependency:3.11.0:analyze-only (analyze-dependencies) @ dynamic-templates ---
+[INFO] Skipping plugin execution
+[INFO] 
+[INFO] >>> source:3.4.0:jar (attach-sources) > generate-sources @ dynamic-templates >>>
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ dynamic-templates ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ dynamic-templates ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ dynamic-templates ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ dynamic-templates ---
+[INFO] Skipping mojo execution for project with packaging type 'pom'
+[INFO] 
+[INFO] <<< source:3.4.0:jar (attach-sources) < generate-sources @ dynamic-templates <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (attach-sources) @ dynamic-templates ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ dynamic-templates ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ dynamic-templates ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ dynamic-templates ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ dynamic-templates ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ----------------< com.google.cloud.teleport.v2:common >-----------------
+[INFO] Building common 1.0-SNAPSHOT                                     [10/15]
+[INFO]   from v2/common/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ common ---
+[INFO] Copying 11 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- protobuf:0.6.1:test-compile (default) @ common ---
+[INFO] Will write descriptor set:
+[INFO]  /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/target/generated-test-sources/protobuf/schema/schema.pb
+[INFO] Compiling 4 proto file(s) to /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/target/generated-test-sources/protobuf/java
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ common ---
+[INFO] Copying 28 resources from src/test/resources to target/test-classes
+[INFO] Copying 4 resources from src/test/proto to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ common ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 44 source files with javac [debug parameters target 17] to target/test-classes
+[WARNING] system modules path not set in conjunction with -source 17
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/src/test/java/com/google/cloud/teleport/v2/io/WindowedFilenamePolicyTest.java: Some input files use or override a deprecated API.
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/src/test/java/com/google/cloud/teleport/v2/io/WindowedFilenamePolicyTest.java: Recompile with -Xlint:deprecation for details.
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/src/test/java/com/google/cloud/teleport/v2/coders/FailsafeElementCoderTest.java: /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/src/test/java/com/google/cloud/teleport/v2/coders/FailsafeElementCoderTest.java uses unchecked or unsafe operations.
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/src/test/java/com/google/cloud/teleport/v2/coders/FailsafeElementCoderTest.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ common ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ common ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ common ---
+[INFO] 
+[INFO] --- dependency:3.11.0:copy-dependencies (copy-dependencies) @ common ---
+[INFO] org.conscrypt:conscrypt-openjdk-uber:jar:2.7.0 already exists in destination.
+[INFO] 
+[INFO] --- dependency:3.11.0:analyze-only (analyze-dependencies) @ common ---
+[INFO] Skipping plugin execution
+[INFO] 
+[INFO] >>> source:3.4.0:jar (attach-sources) > generate-sources @ common >>>
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/common/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] <<< source:3.4.0:jar (attach-sources) < generate-sources @ common <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (attach-sources) @ common ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ common ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ common ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ common ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] --------< com.google.cloud.teleport.v2:spanner-migrations-sdk >---------
+[INFO] Building spanner-migrations-sdk 1.0-SNAPSHOT                     [11/15]
+[INFO]   from v2/spanner-migrations-sdk/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ spanner-migrations-sdk ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ spanner-migrations-sdk ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ spanner-migrations-sdk ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ spanner-migrations-sdk ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-migrations-sdk/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ spanner-migrations-sdk ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-migrations-sdk/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ spanner-migrations-sdk ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- protobuf:0.6.1:test-compile (default) @ spanner-migrations-sdk ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-migrations-sdk/src/test/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ spanner-migrations-sdk ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-migrations-sdk/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ spanner-migrations-sdk ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ spanner-migrations-sdk ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ spanner-migrations-sdk ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] No tests to run.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ spanner-migrations-sdk ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ spanner-migrations-sdk ---
+[INFO] 
+[INFO] --- dependency:3.11.0:copy-dependencies (copy-dependencies) @ spanner-migrations-sdk ---
+[INFO] org.conscrypt:conscrypt-openjdk-uber:jar:2.7.0 already exists in destination.
+[INFO] 
+[INFO] --- dependency:3.11.0:analyze-only (analyze-dependencies) @ spanner-migrations-sdk ---
+[INFO] Skipping plugin execution
+[INFO] 
+[INFO] >>> source:3.4.0:jar (attach-sources) > generate-sources @ spanner-migrations-sdk >>>
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ spanner-migrations-sdk ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ spanner-migrations-sdk ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ spanner-migrations-sdk ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ spanner-migrations-sdk ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-migrations-sdk/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] <<< source:3.4.0:jar (attach-sources) < generate-sources @ spanner-migrations-sdk <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (attach-sources) @ spanner-migrations-sdk ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ spanner-migrations-sdk ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ spanner-migrations-sdk ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ spanner-migrations-sdk ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ spanner-migrations-sdk ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ------------< com.google.cloud.teleport.v2:spanner-common >-------------
+[INFO] Building spanner-common 1.0-SNAPSHOT                             [12/15]
+[INFO]   from v2/spanner-common/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ spanner-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ spanner-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ spanner-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ spanner-common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-common/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ spanner-common ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-common/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ spanner-common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- protobuf:0.6.1:test-compile (default) @ spanner-common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-common/src/test/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ spanner-common ---
+[INFO] Copying 21 resources from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ spanner-common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ spanner-common ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ spanner-common ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ spanner-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ spanner-common ---
+[INFO] 
+[INFO] --- dependency:3.11.0:copy-dependencies (copy-dependencies) @ spanner-common ---
+[INFO] org.conscrypt:conscrypt-openjdk-uber:jar:2.7.0 already exists in destination.
+[INFO] 
+[INFO] --- dependency:3.11.0:analyze-only (analyze-dependencies) @ spanner-common ---
+[INFO] Skipping plugin execution
+[INFO] 
+[INFO] >>> source:3.4.0:jar (attach-sources) > generate-sources @ spanner-common >>>
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ spanner-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ spanner-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ spanner-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ spanner-common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/spanner-common/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] <<< source:3.4.0:jar (attach-sources) < generate-sources @ spanner-common <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (attach-sources) @ spanner-common ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ spanner-common ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ spanner-common ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ spanner-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ spanner-common ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] --------------< com.google.cloud.teleport.v2:jdbc-common >--------------
+[INFO] Building jdbc-common 1.0-SNAPSHOT                                [13/15]
+[INFO]   from v2/jdbc-common/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ jdbc-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ jdbc-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ jdbc-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ jdbc-common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/jdbc-common/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ jdbc-common ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/jdbc-common/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ jdbc-common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- protobuf:0.6.1:test-compile (default) @ jdbc-common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/jdbc-common/src/test/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ jdbc-common ---
+[INFO] Copying 1 resource from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ jdbc-common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ jdbc-common ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ jdbc-common ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ jdbc-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ jdbc-common ---
+[INFO] 
+[INFO] --- dependency:3.11.0:copy-dependencies (copy-dependencies) @ jdbc-common ---
+[INFO] org.conscrypt:conscrypt-openjdk-uber:jar:2.7.0 already exists in destination.
+[INFO] 
+[INFO] --- dependency:3.11.0:analyze-only (analyze-dependencies) @ jdbc-common ---
+[INFO] Skipping plugin execution
+[INFO] 
+[INFO] >>> source:3.4.0:jar (attach-sources) > generate-sources @ jdbc-common >>>
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ jdbc-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ jdbc-common ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ jdbc-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ jdbc-common ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/jdbc-common/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] <<< source:3.4.0:jar (attach-sources) < generate-sources @ jdbc-common <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (attach-sources) @ jdbc-common ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ jdbc-common ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ jdbc-common ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ jdbc-common ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ jdbc-common ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ---------< com.google.cloud.teleport.v2:real-spanner-service >----------
+[INFO] Building real-spanner-service 1.0-SNAPSHOT                       [14/15]
+[INFO]   from v2/real-spanner-service/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ real-spanner-service ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ real-spanner-service ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ real-spanner-service ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ real-spanner-service ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/real-spanner-service/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ real-spanner-service ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/real-spanner-service/src/main/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ real-spanner-service ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- protobuf:0.6.1:test-compile (default) @ real-spanner-service ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/real-spanner-service/src/test/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ real-spanner-service ---
+[INFO] skip non existing resourceDirectory /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/real-spanner-service/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ real-spanner-service ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ real-spanner-service ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ real-spanner-service ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ real-spanner-service ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ real-spanner-service ---
+[INFO] 
+[INFO] --- dependency:3.11.0:copy-dependencies (copy-dependencies) @ real-spanner-service ---
+[INFO] org.conscrypt:conscrypt-openjdk-uber:jar:2.7.0 already exists in destination.
+[INFO] 
+[INFO] --- dependency:3.11.0:analyze-only (analyze-dependencies) @ real-spanner-service ---
+[INFO] Skipping plugin execution
+[INFO] 
+[INFO] >>> source:3.4.0:jar (attach-sources) > generate-sources @ real-spanner-service >>>
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ real-spanner-service ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ real-spanner-service ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ real-spanner-service ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ real-spanner-service ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/real-spanner-service/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] <<< source:3.4.0:jar (attach-sources) < generate-sources @ real-spanner-service <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (attach-sources) @ real-spanner-service ---
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ real-spanner-service ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ real-spanner-service ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ real-spanner-service ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ real-spanner-service ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] 
+[INFO] ----------< com.google.cloud.teleport.v2:sourcedb-to-spanner >----------
+[INFO] Building sourcedb-to-spanner 1.0-SNAPSHOT                        [15/15]
+[INFO]   from v2/sourcedb-to-spanner/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+Downloading from central: https://repo.maven.apache.org/maven2/org/apache/maven/plugins/maven-failsafe-plugin/maven-metadata.xml
+Progress (1): 2.2 kB                    Downloaded from central: https://repo.maven.apache.org/maven2/org/apache/maven/plugins/maven-failsafe-plugin/maven-metadata.xml (2.2 kB at 6.1 kB/s)
+Downloading from confluent: https://packages.confluent.io/maven/junit/junit-dep/maven-metadata.xml
+Downloading from central: https://repo.maven.apache.org/maven2/junit/junit-dep/maven-metadata.xml
+Progress (1): 563 B                   Downloaded from central: https://repo.maven.apache.org/maven2/junit/junit-dep/maven-metadata.xml (563 B at 17 kB/s)
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ sourcedb-to-spanner ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ sourcedb-to-spanner ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ sourcedb-to-spanner ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] argLine set to empty
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ sourcedb-to-spanner ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/sourcedb-to-spanner/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ sourcedb-to-spanner ---
+[INFO] Copying 3 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ sourcedb-to-spanner ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- protobuf:0.6.1:test-compile (default) @ sourcedb-to-spanner ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/sourcedb-to-spanner/src/test/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ sourcedb-to-spanner ---
+[INFO] Copying 151 resources from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ sourcedb-to-spanner ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- checkstyle:3.6.0:check (default) @ sourcedb-to-spanner ---
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ sourcedb-to-spanner ---
+[WARNING]  Parameter 'systemProperties' is deprecated: Use systemPropertyVariables instead.
+[INFO] Surefire report directory: /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/sourcedb-to-spanner/target/surefire-reports
+[INFO] Using configured provider org.apache.maven.surefire.junitcore.JUnitCoreProvider
+[INFO] parallel='none', perCoreThreadCount=false, threadCount=2, useUnlimitedThreads=false, threadCountSuites=0, threadCountClasses=1, threadCountMethods=1, parallelOptimized=true, enableOutErrElements=false, enablePropertiesElement=false
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.google.cloud.teleport.v2.templates.neptune.NeptuneDataTypesIT
+SLF4J(W): Class path contains multiple SLF4J providers.
+SLF4J(W): Found provider [ch.qos.logback.classic.spi.LogbackServiceProvider@4c12331b]
+SLF4J(W): Found provider [org.slf4j.simple.SimpleServiceProvider@7586beff]
+SLF4J(W): See https://www.slf4j.org/codes.html#multiple_bindings for an explanation.
+SLF4J(I): Actual provider is of type [ch.qos.logback.classic.spi.LogbackServiceProvider@4c12331b]
+07:47:35.446 [main] INFO o.a.beam.it.gcp.TemplateTestBase - Starting integration test com.google.cloud.teleport.v2.templates.neptune.NeptuneDataTypesIT.testNeptunePropertyGraphToSpannerGraphEndToEnd
+07:47:40.281 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading '/home/dhwanilpatel_google_com/.m2/repository/mysql/mysql-connector-java/8.0.30/mysql-connector-java-8.0.30.jar' to file 'jars/mysql-connector-java-8.0.30.jar' under 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5'
+07:47:40.291 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading 2513563 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/mysql-connector-java-8.0.30.jar' under bucket 'dhwanilpatel-test'
+07:47:40.978 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Successfully uploaded 2513563 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/mysql-connector-java-8.0.30.jar' under bucket 'dhwanilpatel-test'
+07:47:40.979 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading '/home/dhwanilpatel_google_com/.m2/repository/org/postgresql/postgresql/42.6.1/postgresql-42.6.1.jar' to file 'jars/postgresql-42.6.1.jar' under 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5'
+07:47:40.983 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading 1074658 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/postgresql-42.6.1.jar' under bucket 'dhwanilpatel-test'
+07:47:41.140 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Successfully uploaded 1074658 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/postgresql-42.6.1.jar' under bucket 'dhwanilpatel-test'
+07:47:41.140 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading '/home/dhwanilpatel_google_com/.m2/repository/com/oracle/database/jdbc/ojdbc8/23.9.0.25.07/ojdbc8-23.9.0.25.07.jar' to file 'jars/ojdbc8-23.9.0.25.07.jar' under 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5'
+07:47:41.153 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading 7364220 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/ojdbc8-23.9.0.25.07.jar' under bucket 'dhwanilpatel-test'
+07:47:41.553 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Successfully uploaded 7364220 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/ojdbc8-23.9.0.25.07.jar' under bucket 'dhwanilpatel-test'
+07:47:41.553 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading '/home/dhwanilpatel_google_com/.m2/repository/com/microsoft/sqlserver/mssql-jdbc/13.2.1.jre11/mssql-jdbc-13.2.1.jre11.jar' to file 'jars/mssql-jdbc-13.2.1.jre11.jar' under 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5'
+07:47:41.555 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading 1259811 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/mssql-jdbc-13.2.1.jre11.jar' under bucket 'dhwanilpatel-test'
+07:47:41.682 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Successfully uploaded 1259811 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/jars/mssql-jdbc-13.2.1.jre11.jar' under bucket 'dhwanilpatel-test'
+07:47:42.189 [main] INFO o.a.t.g.s.util.DefaultGraphManager - Graph [graph] was successfully configured via [/tmp/neptune-tinkergraph-16594100837405842636.properties].
+07:47:42.191 [main] INFO o.a.t.g.s.util.ServerGremlinExecutor - Initialized Gremlin thread pool.  Threads in pool named with pattern gremlin-*
+07:47:42.214 [main] INFO o.a.t.g.s.util.ServerGremlinExecutor - Initialized GremlinExecutor and preparing GremlinScriptEngines instances.
+07:47:44.343 [main] INFO o.a.t.g.s.util.ServerGremlinExecutor - Initialized gremlin-groovy GremlinScriptEngine and registered metrics
+07:47:44.365 [main] INFO o.a.t.gremlin.server.op.OpLoader - Adding the standard OpProcessor.
+07:47:44.686 [main] INFO o.a.t.gremlin.server.op.OpLoader - Adding the session OpProcessor.
+07:47:44.691 [main] INFO o.a.t.gremlin.server.op.OpLoader - Adding the traversal OpProcessor.
+07:47:44.741 [main] INFO o.a.t.gremlin.server.GremlinServer - idleConnectionTimeout was set to 0 which resolves to 0 seconds when configuring this value - this feature will be disabled
+07:47:44.742 [main] INFO o.a.t.gremlin.server.GremlinServer - keepAliveInterval was set to 0 which resolves to 0 seconds when configuring this value - this feature will be disabled
+07:47:44.744 [main] INFO o.a.t.g.server.AbstractChannelizer - Configured application/vnd.graphbinary-v1.0 with org.apache.tinkerpop.gremlin.util.ser.GraphBinaryMessageSerializerV1
+07:47:44.842 [gremlin-server-boss-1] INFO o.a.t.gremlin.server.GremlinServer - Gremlin Server configured with worker thread pool of 1, gremlin pool of 8 and boss thread pool of 1.
+07:47:44.843 [gremlin-server-boss-1] INFO o.a.t.gremlin.server.GremlinServer - Channel started at port 41493.
+07:47:44.844 [main] INFO c.g.c.t.v.t.n.NeptuneResourceManager - Started embedded TinkerPop GremlinServer for graph 'testNeptunePropertyGraphToSpannerGraphEndToEnd' on 0.0.0.0:41493 (advertised host: 127.0.0.1)
+Dec 07, 2026 7:47:45 AM io.opentelemetry.api.GlobalOpenTelemetry maybeAutoConfigureAndSetGlobal
+INFO: AutoConfiguredOpenTelemetrySdk found on classpath but automatic configuration is disabled. To enable, run your JVM with -Dotel.java.global-autoconfigure.enabled=true
+Dec 07, 2026 7:47:46 AM com.google.cloud.grpc.GcpManagedChannel initMetrics
+INFO: pool-1: OpenTelemetry meter detected. Using OpenTelemetry metrics.
+Dec 07, 2026 7:47:46 AM com.google.cloud.grpc.GcpManagedChannel initMetrics
+INFO: pool-2: OpenTelemetry meter detected. Using OpenTelemetry metrics.
+Dec 07, 2026 7:47:46 AM io.grpc.netty.shaded.io.grpc.netty.TcpMetrics loadEpollInfo
+INFO: Epoll available during static init of TcpMetrics:true
+Dec 07, 2026 7:47:46 AM com.google.cloud.grpc.GcpManagedChannel initMetrics
+INFO: pool-3: OpenTelemetry meter detected. Using OpenTelemetry metrics.
+Dec 07, 2026 7:47:46 AM com.google.cloud.spanner.SpannerImpl logSpannerOptions
+INFO: Spanner options: 
+Project ID: span-cloud-migrations-testing
+Host: https://batch-spanner.googleapis.com
+Num gRPC channels: 8
+Leader aware routing enabled: true
+Direct access enabled: false
+Active Tracing Framework: OPEN_CENSUS
+API tracing enabled: false
+Extended tracing enabled: false
+End to end tracing enabled: false
+Built-in metrics enabled: true
+Dec 07, 2026 7:47:46 AM com.google.cloud.spanner.SpannerImpl logSpannerOptions
+INFO: Session pool options (deprecated, no longer used): 
+Session pool min sessions: 100
+Session pool max sessions: 400
+Multiplexed sessions enabled: true
+Multiplexed sessions enabled for RW: true
+Multiplexed sessions enabled for blind write: true
+Multiplexed sessions enabled for partitioned ops: true
+Dec 07, 2026 7:47:46 AM com.google.cloud.grpc.GcpManagedChannel initMetrics
+INFO: pool-4: OpenTelemetry meter detected. Using OpenTelemetry metrics.
+07:47:47.313 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:47:47.314 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:47:47.586 [main] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:47:47.597 [globalEventExecutor-1-2] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:47:47.598 [main] INFO c.g.c.t.v.t.SourceDbToSpannerITBase - Creating spanner DDL
+07:47:47.633 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Not creating Spanner instance - reusing static dhwanilpatel-neptune
+07:47:47.635 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Creating database testnep_20261207_074746_x34uaq in instance dhwanilpatel-neptune.
+07:47:49.686 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Successfully created database testnep_20261207_074746_x34uaq: READY.
+07:47:49.687 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Executing DDL statements '[CREATE TABLE Person (   id STRING(MAX) NOT NULL,   name STRING(MAX),   age_byte INT64,   rank_short INT64,   score_int INT64,   visits_long INT64,   balance_unsigned NUMERIC,   rating_f32 FLOAT32,   rating_f64 FLOAT64,   active BOOL,   external_uuid UUID,   avatar_bytes BYTES(MAX),   birth_date DATE,   created_at TIMESTAMP,   duration_str STRING(MAX),   location_wkt STRING(MAX),   tags ARRAY<STRING(MAX)>,   scores ARRAY<INT64>,   embedding ARRAY<FLOAT32>(vector_length=>3),   metadata JSON,   properties JSON ) PRIMARY KEY (id),   CREATE TABLE Organization (   id STRING(MAX) NOT NULL,   org_name STRING(MAX),   founded_year STRING(MAX),   founded_at TIMESTAMP,   properties JSON ) PRIMARY KEY (id),   CREATE TABLE KNOWS (   id STRING(MAX) NOT NULL,   from_id STRING(MAX) NOT NULL,   to_id STRING(MAX) NOT NULL,   since INT64,   strength FLOAT64,   verified BOOL,   created_at TIMESTAMP,   properties JSON,   CONSTRAINT fk_knows_from FOREIGN KEY (from_id) REFERENCES Person (id),   CONSTRAINT fk_knows_to FOREIGN KEY (to_id) REFERENCES Person (id) ) PRIMARY KEY (id),   CREATE TABLE WORKS_AT (   id STRING(MAX) NOT NULL,   from_id STRING(MAX) NOT NULL,   to_id STRING(MAX) NOT NULL,   role STRING(MAX),   start_date DATE,   properties JSON,   CONSTRAINT fk_works_at_from FOREIGN KEY (from_id) REFERENCES Person (id),   CONSTRAINT fk_works_at_to FOREIGN KEY (to_id) REFERENCES Organization (id) ) PRIMARY KEY (id),   CREATE PROPERTY GRAPH SocialGraph   NODE TABLES (     Person KEY (id),     Organization KEY (id)   )   EDGE TABLES (     KNOWS       KEY (id)       SOURCE KEY (from_id) REFERENCES Person (id)       DESTINATION KEY (to_id) REFERENCES Person (id),     WORKS_AT       KEY (id)       SOURCE KEY (from_id) REFERENCES Person (id)       DESTINATION KEY (to_id) REFERENCES Organization (id)   )]' on database testnep_20261207_074746_x34uaq.
+07:48:52.282 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Successfully executed DDL statements '[CREATE TABLE Person (   id STRING(MAX) NOT NULL,   name STRING(MAX),   age_byte INT64,   rank_short INT64,   score_int INT64,   visits_long INT64,   balance_unsigned NUMERIC,   rating_f32 FLOAT32,   rating_f64 FLOAT64,   active BOOL,   external_uuid UUID,   avatar_bytes BYTES(MAX),   birth_date DATE,   created_at TIMESTAMP,   duration_str STRING(MAX),   location_wkt STRING(MAX),   tags ARRAY<STRING(MAX)>,   scores ARRAY<INT64>,   embedding ARRAY<FLOAT32>(vector_length=>3),   metadata JSON,   properties JSON ) PRIMARY KEY (id),   CREATE TABLE Organization (   id STRING(MAX) NOT NULL,   org_name STRING(MAX),   founded_year STRING(MAX),   founded_at TIMESTAMP,   properties JSON ) PRIMARY KEY (id),   CREATE TABLE KNOWS (   id STRING(MAX) NOT NULL,   from_id STRING(MAX) NOT NULL,   to_id STRING(MAX) NOT NULL,   since INT64,   strength FLOAT64,   verified BOOL,   created_at TIMESTAMP,   properties JSON,   CONSTRAINT fk_knows_from FOREIGN KEY (from_id) REFERENCES Person (id),   CONSTRAINT fk_knows_to FOREIGN KEY (to_id) REFERENCES Person (id) ) PRIMARY KEY (id),   CREATE TABLE WORKS_AT (   id STRING(MAX) NOT NULL,   from_id STRING(MAX) NOT NULL,   to_id STRING(MAX) NOT NULL,   role STRING(MAX),   start_date DATE,   properties JSON,   CONSTRAINT fk_works_at_from FOREIGN KEY (from_id) REFERENCES Person (id),   CONSTRAINT fk_works_at_to FOREIGN KEY (to_id) REFERENCES Organization (id) ) PRIMARY KEY (id),   CREATE PROPERTY GRAPH SocialGraph   NODE TABLES (     Person KEY (id),     Organization KEY (id)   )   EDGE TABLES (     KNOWS       KEY (id)       SOURCE KEY (from_id) REFERENCES Person (id)       DESTINATION KEY (to_id) REFERENCES Person (id),     WORKS_AT       KEY (id)       SOURCE KEY (from_id) REFERENCES Person (id)       DESTINATION KEY (to_id) REFERENCES Organization (id)   )]' on database testnep_20261207_074746_x34uaq.
+07:48:52.283 [main] INFO c.g.c.t.v.t.SourceDbToSpannerITBase - Successfully created spanner DDL
+07:48:52.302 [main] INFO c.g.c.t.v.t.SourceDbToSpannerITBase - Neptune connection config JSON: {"host":"127.0.0.1","port":41493,"enableSsl":false,"sslSkipCertValidation":false,"trustStorePath":"","trustStorePassword":"","useIamAuth":false,"awsRegion":"","awsAccessKeyId":"","awsSecretAccessKey":"","awsSessionToken":"","secretManagerUri":"","protocol":"gremlin","graphName":"testNeptunePropertyGraphToSpannerGraphEndToEnd","fetchSize":2,"maxConnections":4,"idColumnName":"id","fromIdColumnName":"from_id","toIdColumnName":"to_id","labelColumnName":"label","overflowPropertiesColumnName":"properties","vertexLabels":[],"edgeLabels":[]}
+07:48:52.303 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Uploading 539 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/neptune-config.json' under bucket 'dhwanilpatel-test'
+07:48:52.461 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Successfully uploaded 539 bytes to 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/neptune-config.json' under bucket 'dhwanilpatel-test'
+07:48:52.508 [main] INFO o.a.b.i.g.d.DirectRunnerClient - Getting ready to launch neptune-data-types-i-t-20261207074852466-20261207074852467-dgvc3ol3 in us-central1 under span-cloud-migrations-testing
+07:48:52.515 [main] INFO o.a.b.i.g.d.DirectRunnerClient - Using parameters:
+{
+  "resourceHints": "cpu_count\u003d4",
+  "fetchSize": "2",
+  "enforceImmutability": "false",
+  "targetParallelism": "15",
+  "sourceDbDialect": "NEPTUNE",
+  "sourceConfigURL": "gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/neptune-config.json",
+  "tempLocation": "gs://dhwanilpatel-test/temp/",
+  "instanceId": "dhwanilpatel-neptune",
+  "numPartitions": "4",
+  "outputDirectory": "gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/",
+  "databaseId": "testnep_20261207_074746_x34uaq",
+  "enforceEncodability": "false",
+  "projectId": "span-cloud-migrations-testing",
+  "maxConnections": "4"
+}
+07:48:52.532 [Thread-21] INFO o.a.b.i.g.d.DirectRunnerClient - Starting job direct-2026-12-07_07_48_52-1796629732516...
+07:48:52.534 [main] INFO o.a.beam.it.gcp.TemplateTestBase - Dataflow Console link for testNeptunePropertyGraphToSpannerGraphEndToEnd: https://console.cloud.google.com/dataflow/jobs/us-central1/direct-2026-12-07_07_48_52-1796629732516?project=span-cloud-migrations-testing
+07:48:52.580 [main] INFO o.a.beam.it.common.PipelineOperator - Job direct-2026-12-07_07_48_52-1796629732516 is in state JOB_STATE_RUNNING
+07:48:52.580 [main] INFO o.a.beam.it.common.PipelineOperator - Job not finished and conditions not met. Will check again in 5 seconds (total wait: 0s of max 900s)
+07:48:55.187 [Thread-21] INFO c.g.c.t.v.t.SourceDbToSpanner - Parsing source shards configuration file: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/neptune-config.json
+07:48:55.713 [Thread-21] INFO o.a.b.s.extensions.gcp.util.GcsUtil - Using GcsUtilV2 (java-storage) for GCS operations.
+07:48:56.133 [Thread-21] INFO o.a.b.s.i.g.spanner.SpannerAccessor - Connecting to SpannerConfig{projectId=span-cloud-migrations-testing, instanceId=dhwanilpatel-neptune, databaseId=testnep_20261207_074746_x34uaq, host=https://batch-spanner.googleapis.com, emulatorHost=null, experimentalHost=null, isLocalChannelProvider=null, commitDeadline=PT15S, maxCumulativeBackoff=PT900S, executeStreamingSqlRetrySettings=null, commitRetrySettings=null, retryableCodes=null, rpcPriority=HIGH, maxCommitDelay=null, databaseRole=null, directedReadOptions=null, partitionQueryTimeout=null, partitionReadTimeout=null, plainText=null, clientCertPath=null, clientCertKeyPath=null, serviceFactory=null, dataBoostEnabled=null, credentials=null, waitForSessionCreationDuration=null, enableOpenTelemetryTracing=null, excludeTxnFromChangeStreams=null, transactionTag=null}
+Dec 07, 2026 7:48:56 AM com.google.cloud.spanner.SpannerImpl logSpannerOptions
+INFO: Spanner options: 
+Project ID: span-cloud-migrations-testing
+Host: https://batch-spanner.googleapis.com
+Num gRPC channels: 4
+Leader aware routing enabled: true
+Direct access enabled: false
+Active Tracing Framework: OPEN_CENSUS
+API tracing enabled: false
+Extended tracing enabled: false
+End to end tracing enabled: false
+Built-in metrics enabled: true
+Dec 07, 2026 7:48:56 AM com.google.cloud.spanner.SpannerImpl logSpannerOptions
+INFO: Session pool options (deprecated, no longer used): 
+Session pool min sessions: 100
+Session pool max sessions: 400
+Multiplexed sessions enabled: true
+Multiplexed sessions enabled for RW: true
+Multiplexed sessions enabled for blind write: true
+Multiplexed sessions enabled for partitioned ops: true
+07:48:56.866 [Thread-21] INFO o.a.b.s.i.g.spanner.SpannerAccessor - Successfully connected to SpannerConfig{projectId=span-cloud-migrations-testing, instanceId=dhwanilpatel-neptune, databaseId=testnep_20261207_074746_x34uaq, host=https://batch-spanner.googleapis.com, emulatorHost=null, experimentalHost=null, isLocalChannelProvider=null, commitDeadline=PT15S, maxCumulativeBackoff=PT900S, executeStreamingSqlRetrySettings=null, commitRetrySettings=null, retryableCodes=null, rpcPriority=HIGH, maxCommitDelay=null, databaseRole=null, directedReadOptions=null, partitionQueryTimeout=null, partitionReadTimeout=null, plainText=null, clientCertPath=null, clientCertKeyPath=null, serviceFactory=null, dataBoostEnabled=null, credentials=null, waitForSessionCreationDuration=null, enableOpenTelemetryTracing=null, excludeTxnFromChangeStreams=null, transactionTag=null}
+07:48:57.580 [main] INFO o.a.beam.it.common.PipelineOperator - Job direct-2026-12-07_07_48_52-1796629732516 is in state JOB_STATE_RUNNING
+07:48:57.727 [Thread-21] INFO c.g.c.t.v.s.d.InformationSchemaScanner - spanner ddl: CREATE TABLE `KNOWS` (
+	`id`                                    STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`from_id`                               STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`to_id`                                 STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`since`                                 INT64 OPTIONS (locality_group="default"),
+	`strength`                              FLOAT64 OPTIONS (locality_group="default"),
+	`verified`                              BOOL OPTIONS (locality_group="default"),
+	`created_at`                            TIMESTAMP OPTIONS (locality_group="default"),
+	`properties`                            JSON OPTIONS (locality_group="default"),
+) PRIMARY KEY (`id` ASC)
+
+ALTER TABLE `KNOWS` ADD CONSTRAINT `fk_knows_from` FOREIGN KEY (`from_id`) REFERENCES `Person` (`id`)
+ALTER TABLE `KNOWS` ADD CONSTRAINT `fk_knows_to` FOREIGN KEY (`to_id`) REFERENCES `Person` (`id`)
+CREATE TABLE `Organization` (
+	`id`                                    STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`org_name`                              STRING(MAX) OPTIONS (locality_group="default"),
+	`founded_year`                          STRING(MAX) OPTIONS (locality_group="default"),
+	`founded_at`                            TIMESTAMP OPTIONS (locality_group="default"),
+	`properties`                            JSON OPTIONS (locality_group="default"),
+) PRIMARY KEY (`id` ASC)
+
+
+CREATE TABLE `Person` (
+	`id`                                    STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`name`                                  STRING(MAX) OPTIONS (locality_group="default"),
+	`age_byte`                              INT64 OPTIONS (locality_group="default"),
+	`rank_short`                            INT64 OPTIONS (locality_group="default"),
+	`score_int`                             INT64 OPTIONS (locality_group="default"),
+	`visits_long`                           INT64 OPTIONS (locality_group="default"),
+	`balance_unsigned`                      NUMERIC OPTIONS (locality_group="default"),
+	`rating_f32`                            FLOAT32 OPTIONS (locality_group="default"),
+	`rating_f64`                            FLOAT64 OPTIONS (locality_group="default"),
+	`active`                                BOOL OPTIONS (locality_group="default"),
+	`external_uuid`                         UUID OPTIONS (locality_group="default"),
+	`avatar_bytes`                          BYTES(MAX) OPTIONS (locality_group="default"),
+	`birth_date`                            DATE OPTIONS (locality_group="default"),
+	`created_at`                            TIMESTAMP OPTIONS (locality_group="default"),
+	`duration_str`                          STRING(MAX) OPTIONS (locality_group="default"),
+	`location_wkt`                          STRING(MAX) OPTIONS (locality_group="default"),
+	`tags`                                  ARRAY<STRING(MAX)> OPTIONS (locality_group="default"),
+	`scores`                                ARRAY<INT64> OPTIONS (locality_group="default"),
+	`embedding`                             ARRAY<FLOAT32> OPTIONS (locality_group="default"),
+	`metadata`                              JSON OPTIONS (locality_group="default"),
+	`properties`                            JSON OPTIONS (locality_group="default"),
+) PRIMARY KEY (`id` ASC)
+
+
+CREATE TABLE `WORKS_AT` (
+	`id`                                    STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`from_id`                               STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`to_id`                                 STRING(MAX) NOT NULL OPTIONS (locality_group="default"),
+	`role`                                  STRING(MAX) OPTIONS (locality_group="default"),
+	`start_date`                            DATE OPTIONS (locality_group="default"),
+	`properties`                            JSON OPTIONS (locality_group="default"),
+) PRIMARY KEY (`id` ASC)
+
+ALTER TABLE `WORKS_AT` ADD CONSTRAINT `fk_works_at_from` FOREIGN KEY (`from_id`) REFERENCES `Person` (`id`)
+ALTER TABLE `WORKS_AT` ADD CONSTRAINT `fk_works_at_to` FOREIGN KEY (`to_id`) REFERENCES `Organization` (`id`)
+07:48:57.728 [Thread-21] INFO o.a.b.s.i.g.spanner.SpannerAccessor - Closing SpannerConfig{projectId=span-cloud-migrations-testing, instanceId=dhwanilpatel-neptune, databaseId=testnep_20261207_074746_x34uaq, host=https://batch-spanner.googleapis.com, emulatorHost=null, experimentalHost=null, isLocalChannelProvider=null, commitDeadline=PT15S, maxCumulativeBackoff=PT900S, executeStreamingSqlRetrySettings=null, commitRetrySettings=null, retryableCodes=null, rpcPriority=HIGH, maxCommitDelay=null, databaseRole=null, directedReadOptions=null, partitionQueryTimeout=null, partitionReadTimeout=null, plainText=null, clientCertPath=null, clientCertKeyPath=null, serviceFactory=null, dataBoostEnabled=null, credentials=null, waitForSessionCreationDuration=null, enableOpenTelemetryTracing=null, excludeTxnFromChangeStreams=null, transactionTag=null} 
+07:48:57.759 [Thread-21] INFO c.g.c.t.v2.templates.TableSelector - using tables from mapper as no overrides provided: [KNOWS, Organization, Person, WORKS_AT]
+07:48:57.759 [Thread-21] INFO c.g.c.t.v2.templates.TableSelector - 4 Spanner tables in final selection for migration: [Person, KNOWS, Organization, WORKS_AT]
+07:48:57.760 [Thread-21] INFO c.g.c.t.v2.templates.TableSelector - level based tables generated. level: 0 tables: [Person, Organization]
+07:48:57.760 [Thread-21] INFO c.g.c.t.v2.templates.TableSelector - level based tables generated. level: 1 tables: [KNOWS, WORKS_AT]
+07:48:57.760 [Thread-21] INFO c.g.c.t.v.t.SourceDbToSpanner - processing level: 0 spanner tables: [Person, Organization]
+07:48:57.760 [Thread-21] INFO c.g.c.t.v.t.SourceDbToSpanner - level: 0 source tables: [Person, Organization]
+07:48:57.780 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:48:57.781 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:48:57.807 [Thread-21] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:48:57.813 [globalEventExecutor-1-4] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:48:57.815 [Thread-21] INFO c.g.c.t.v.s.neptune.NeptuneIoWrapper - Neptune IO Wrapper: requestedTables=[Person, Organization], discoveredLabels=[KNOWS, Organization, Person, WORKS_AT], tablesToRead=[Person, Organization]
+07:48:57.921 [Thread-21] WARN o.a.b.sdk.coders.SerializableCoder - Can't verify serialized elements of type NeptunePartition have well defined equals method. This may produce incorrect results on some PipelineRunner implementations
+07:48:58.312 [Thread-21] WARN o.a.b.sdk.coders.SerializableCoder - Can't verify serialized elements of type SourceRow have well defined equals method. This may produce incorrect results on some PipelineRunner implementations
+07:48:58.409 [Thread-21] WARN o.a.b.sdk.coders.SerializableCoder - Can't verify serialized elements of type RowContext have well defined equals method. This may produce incorrect results on some PipelineRunner implementations
+07:48:58.409 [Thread-21] INFO c.g.c.t.v2.writer.SpannerWriter - initiating write to spanner
+07:48:58.641 [Thread-21] INFO c.g.c.t.v.t.MigrateTableTransform - DLQ directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/dlq/severe/
+07:48:58.646 [Thread-21] WARN c.g.c.t.v2.writer.DeadLetterQueue - added mutation output to pipeline
+07:48:58.656 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - setting up dead letter queue directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/dlq/severe/
+07:48:58.907 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - added dlq stage after writer
+07:48:58.908 [Thread-21] WARN c.g.c.t.v2.writer.DeadLetterQueue - added failed transformation output to pipeline
+07:48:58.911 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - setting up dead letter queue directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/dlq/severe/
+07:48:58.936 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - added dlq stage after transformer
+07:48:58.936 [Thread-21] INFO c.g.c.t.v.t.MigrateTableTransform - Filtered events directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/filteredEvents/
+07:48:58.936 [Thread-21] WARN c.g.c.t.v2.writer.DeadLetterQueue - added filtered transformation output to pipeline
+07:48:58.940 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - setting up dead letter queue directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/filteredEvents/
+07:48:58.964 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - added filtering dlq stage after transformer
+07:48:58.964 [Thread-21] INFO c.g.c.t.v.t.SourceDbToSpanner - processing level: 1 spanner tables: [KNOWS, WORKS_AT]
+07:48:58.964 [Thread-21] INFO c.g.c.t.v.t.SourceDbToSpanner - level: 1 source tables: [KNOWS, WORKS_AT]
+07:48:58.975 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:48:58.976 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:48:58.991 [Thread-21] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:48:58.996 [globalEventExecutor-1-5] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:48:58.997 [Thread-21] INFO c.g.c.t.v.s.neptune.NeptuneIoWrapper - Neptune IO Wrapper: requestedTables=[KNOWS, WORKS_AT], discoveredLabels=[KNOWS, Organization, Person, WORKS_AT], tablesToRead=[KNOWS, WORKS_AT]
+07:48:59.099 [Thread-21] INFO c.g.c.t.v2.writer.SpannerWriter - initiating write to spanner
+07:48:59.119 [Thread-21] INFO c.g.c.t.v.t.MigrateTableTransform - DLQ directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/dlq/severe/
+07:48:59.119 [Thread-21] WARN c.g.c.t.v2.writer.DeadLetterQueue - added mutation output to pipeline
+07:48:59.122 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - setting up dead letter queue directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/dlq/severe/
+07:48:59.152 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - added dlq stage after writer
+07:48:59.153 [Thread-21] WARN c.g.c.t.v2.writer.DeadLetterQueue - added failed transformation output to pipeline
+07:48:59.156 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - setting up dead letter queue directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/dlq/severe/
+07:48:59.182 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - added dlq stage after transformer
+07:48:59.182 [Thread-21] INFO c.g.c.t.v.t.MigrateTableTransform - Filtered events directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/filteredEvents/
+07:48:59.182 [Thread-21] WARN c.g.c.t.v2.writer.DeadLetterQueue - added filtered transformation output to pipeline
+07:48:59.183 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - setting up dead letter queue directory: gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/filteredEvents/
+07:48:59.199 [Thread-21] INFO c.g.c.t.v2.writer.DeadLetterQueue - added filtering dlq stage after transformer
+07:49:01.610 [direct-runner-worker] INFO o.a.b.s.i.g.spanner.SpannerAccessor - Connecting to SpannerConfig{projectId=span-cloud-migrations-testing, instanceId=dhwanilpatel-neptune, databaseId=testnep_20261207_074746_x34uaq, host=https://batch-spanner.googleapis.com, emulatorHost=null, experimentalHost=null, isLocalChannelProvider=null, commitDeadline=PT15S, maxCumulativeBackoff=PT900S, executeStreamingSqlRetrySettings=null, commitRetrySettings=null, retryableCodes=null, rpcPriority=HIGH, maxCommitDelay=null, databaseRole=null, directedReadOptions=null, partitionQueryTimeout=null, partitionReadTimeout=null, plainText=null, clientCertPath=null, clientCertKeyPath=null, serviceFactory=null, dataBoostEnabled=null, credentials=null, waitForSessionCreationDuration=null, enableOpenTelemetryTracing=null, excludeTxnFromChangeStreams=true, transactionTag=null}
+Dec 07, 2026 7:49:01 AM com.google.cloud.spanner.SpannerImpl logSpannerOptions
+INFO: Spanner options: 
+Project ID: span-cloud-migrations-testing
+Host: https://batch-spanner.googleapis.com
+Num gRPC channels: 4
+Leader aware routing enabled: true
+Direct access enabled: false
+Active Tracing Framework: OPEN_CENSUS
+API tracing enabled: false
+Extended tracing enabled: false
+End to end tracing enabled: false
+Built-in metrics enabled: true
+Dec 07, 2026 7:49:01 AM com.google.cloud.spanner.SpannerImpl logSpannerOptions
+INFO: Session pool options (deprecated, no longer used): 
+Session pool min sessions: 100
+Session pool max sessions: 400
+Multiplexed sessions enabled: true
+Multiplexed sessions enabled for RW: true
+Multiplexed sessions enabled for blind write: true
+Multiplexed sessions enabled for partitioned ops: true
+07:49:01.987 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Organization' partition 0/4 [null, 9) with batchSize=2
+07:49:01.988 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Person' partition 0/4 [null, 9) with batchSize=2
+07:49:01.990 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Person' partition 2/4 [P, h) with batchSize=2
+07:49:01.992 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Person' partition 1/4 [9, P) with batchSize=2
+07:49:01.992 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Organization' partition 1/4 [9, P) with batchSize=2
+07:49:01.993 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Organization' partition 3/4 [h, null) with batchSize=2
+07:49:01.994 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Organization' partition 2/4 [P, h) with batchSize=2
+07:49:01.994 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for VERTEX 'Person' partition 3/4 [h, null) with batchSize=2
+07:49:02.016 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.017 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.042 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.042 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.043 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.043 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.043 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.043 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.045 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.047 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.047 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.049 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.049 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.052 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.076 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.077 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.078 [direct-runner-worker] INFO o.a.b.s.i.g.spanner.SpannerAccessor - Successfully connected to SpannerConfig{projectId=span-cloud-migrations-testing, instanceId=dhwanilpatel-neptune, databaseId=testnep_20261207_074746_x34uaq, host=https://batch-spanner.googleapis.com, emulatorHost=null, experimentalHost=null, isLocalChannelProvider=null, commitDeadline=PT15S, maxCumulativeBackoff=PT900S, executeStreamingSqlRetrySettings=null, commitRetrySettings=null, retryableCodes=null, rpcPriority=HIGH, maxCommitDelay=null, databaseRole=null, directedReadOptions=null, partitionQueryTimeout=null, partitionReadTimeout=null, plainText=null, clientCertPath=null, clientCertKeyPath=null, serviceFactory=null, dataBoostEnabled=null, credentials=null, waitForSessionCreationDuration=null, enableOpenTelemetryTracing=null, excludeTxnFromChangeStreams=true, transactionTag=null}
+07:49:02.101 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Person' partition 1/4: 0 elements
+07:49:02.101 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Organization' partition 2/4: 0 elements
+07:49:02.103 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Person' partition 0/4: 0 elements
+07:49:02.105 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Organization' partition 0/4: 0 elements
+07:49:02.107 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Person' partition 2/4: 0 elements
+07:49:02.116 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Organization' partition 1/4: 0 elements
+07:49:02.126 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Organization' partition 3/4: 2 elements
+07:49:02.153 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for VERTEX 'Person' partition 3/4: 4 elements
+07:49:02.234 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.236 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.277 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column name is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.278 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column age_byte is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.278 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column rank_short is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.279 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column score_int is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.279 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column visits_long is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.279 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column balance_unsigned is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.283 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column org_name is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.283 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column founded_year is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.283 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column founded_at is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.285 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column rating_f32 is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.285 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column rating_f64 is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.286 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column active is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.290 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column external_uuid is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.291 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column avatar_bytes is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.294 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column birth_date is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.295 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column properties is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.295 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column created_at is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.296 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column duration_str is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.297 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column location_wkt is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.297 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column tags is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.299 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column scores is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.300 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column embedding is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.301 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column metadata is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.301 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column properties is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.586 [main] INFO o.a.beam.it.common.PipelineOperator - Job direct-2026-12-07_07_48_52-1796629732516 is in state JOB_STATE_RUNNING
+07:49:02.856 [direct-runner-worker] INFO c.g.c.t.v.t.IncrementTableCounter - Completed spanner table: Person
+07:49:02.857 [direct-runner-worker] INFO c.g.c.t.v.t.IncrementTableCounter - Completed spanner table: Organization
+07:49:02.874 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'KNOWS' partition 2/4 [P, h) with batchSize=2
+07:49:02.886 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'KNOWS' partition 3/4 [h, null) with batchSize=2
+07:49:02.887 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'KNOWS' partition 0/4 [null, 9) with batchSize=2
+07:49:02.889 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.889 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.892 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'WORKS_AT' partition 1/4 [9, P) with batchSize=2
+07:49:02.888 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'KNOWS' partition 1/4 [9, P) with batchSize=2
+07:49:02.899 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'WORKS_AT' partition 2/4 [P, h) with batchSize=2
+07:49:02.916 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.916 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.917 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.917 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.919 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'WORKS_AT' partition 3/4 [h, null) with batchSize=2
+07:49:02.920 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.921 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.921 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Starting Neptune read for EDGE 'WORKS_AT' partition 0/4 [null, 9) with batchSize=2
+07:49:02.929 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.929 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.929 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.932 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.936 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'KNOWS' partition 0/4: 0 elements
+07:49:02.936 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'WORKS_AT' partition 1/4: 0 elements
+07:49:02.942 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'KNOWS' partition 3/4: 0 elements
+07:49:02.945 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'KNOWS' partition 2/4: 2 elements
+07:49:02.947 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'KNOWS' partition 1/4: 0 elements
+07:49:02.947 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.948 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.949 [gremlin-driver-conn-scheduler-1] INFO o.a.t.gremlin.driver.Connection - Created new connection for ws://localhost:41493/gremlin
+07:49:02.950 [gremlin-driver-host-scheduler-1] INFO o.a.t.gremlin.driver.ConnectionPool - Opening connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:02.957 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.957 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column from_id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.957 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column to_id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.957 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column since is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.957 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column strength is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.957 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column verified is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.957 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column created_at is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.958 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column properties is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.967 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'WORKS_AT' partition 2/4: 2 elements
+07:49:02.968 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'WORKS_AT' partition 0/4: 0 elements
+07:49:02.970 [direct-runner-worker] INFO c.g.c.t.v.s.n.NeptuneTableReaderTransform - Completed Neptune read for EDGE 'WORKS_AT' partition 3/4: 0 elements
+07:49:02.979 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.979 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column from_id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.980 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column to_id is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.980 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column role is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.980 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column start_date is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:02.980 [direct-runner-worker] INFO c.g.c.t.v.s.d.a.c.CassandraAnnotations - Cassandra Type for column properties is [], Annotation is CassandraAnnotations{cassandraType=CassandraType{none}}
+07:49:03.108 [direct-runner-worker] INFO c.g.c.t.v.t.IncrementTableCounter - Completed spanner table: KNOWS
+07:49:03.109 [direct-runner-worker] INFO c.g.c.t.v.t.IncrementTableCounter - Completed spanner table: WORKS_AT
+07:49:03.118 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.122 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.123 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.128 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.129 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.134 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.135 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.140 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.141 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.149 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.150 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.157 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.158 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.163 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.163 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.168 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.169 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.176 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.177 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.181 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.182 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.187 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.187 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.192 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.193 [direct-runner-worker] INFO o.a.b.s.i.g.spanner.SpannerAccessor - Closing SpannerConfig{projectId=span-cloud-migrations-testing, instanceId=dhwanilpatel-neptune, databaseId=testnep_20261207_074746_x34uaq, host=https://batch-spanner.googleapis.com, emulatorHost=null, experimentalHost=null, isLocalChannelProvider=null, commitDeadline=PT15S, maxCumulativeBackoff=PT900S, executeStreamingSqlRetrySettings=null, commitRetrySettings=null, retryableCodes=null, rpcPriority=HIGH, maxCommitDelay=null, databaseRole=null, directedReadOptions=null, partitionQueryTimeout=null, partitionReadTimeout=null, plainText=null, clientCertPath=null, clientCertKeyPath=null, serviceFactory=null, dataBoostEnabled=null, credentials=null, waitForSessionCreationDuration=null, enableOpenTelemetryTracing=null, excludeTxnFromChangeStreams=true, transactionTag=null} 
+07:49:03.200 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.206 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.207 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.211 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.212 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.218 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:03.219 [direct-runner-worker] INFO o.a.t.gremlin.driver.ConnectionPool - Signalled closing of connection pool on Host{address=localhost/127.0.0.1:41493, hostUri=ws://localhost:41493/gremlin} with core size of 1
+07:49:03.223 [globalEventExecutor-1-7] INFO o.a.tinkerpop.gremlin.driver.Cluster - Closed Cluster for hosts [localhost/127.0.0.1:41493]
+07:49:07.587 [main] INFO o.a.beam.it.common.PipelineOperator - Job direct-2026-12-07_07_48_52-1796629732516 is in state JOB_STATE_DONE
+07:49:07.587 [main] INFO o.a.beam.it.common.PipelineOperator - Detected that launch was finished, checking conditions once more.
+07:49:12.588 [main] INFO o.a.beam.it.common.PipelineOperator - Launch was finished, stop checking.
+07:49:12.706 [main] INFO c.g.c.t.v.t.n.NeptuneDataTypesIT - Checking DLQ path gs://dhwanilpatel-test/NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5/neptune/output/dlq/, found files: []
+07:49:12.708 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loading columns [id, name, age_byte, rank_short, score_int, visits_long, balance_unsigned, rating_f32, rating_f64, active, external_uuid, avatar_bytes, birth_date, created_at, duration_str, location_wkt, tags, scores, embedding, metadata, properties] from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.Person
+07:49:13.107 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loaded 4 records from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.Person
+07:49:13.117 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loading columns [id, org_name, founded_year, founded_at, properties] from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.Organization
+07:49:13.135 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loaded 2 records from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.Organization
+07:49:13.136 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loading columns [id, from_id, to_id, since, strength, verified, created_at, properties] from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.KNOWS
+07:49:13.210 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loaded 2 records from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.KNOWS
+07:49:13.211 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loading columns [id, from_id, to_id, role, start_date, properties] from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.WORKS_AT
+07:49:13.230 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loaded 2 records from dhwanilpatel-neptune.testnep_20261207_074746_x34uaq.WORKS_AT
+07:49:13.314 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Loaded 2 rows from GRAPH SocialGraph MATCH (p:Person)-[k:KNOWS]->(f:Person)-[w:WORKS_AT]->(o:Organization) RETURN p.id AS person_id, p.name AS person_name, f.name AS friend_name, o.org_name AS org_name, k.since AS since, w.role AS role ORDER BY p.id
+07:49:13.314 [main] INFO c.g.c.t.v.t.n.NeptuneDataTypesIT - Spanner Graph GQL traversal results: [[person-1, Alice 🚀, Bob 日本語, Google, 2020, Staff Engineer], [person-2, Bob 日本語, Carol, Acme Corp, 2023, Advisor]]
+07:49:13.316 [main] INFO o.a.b.i.c.utils.ResourceManagerUtils - Cleaning up resource manager SpannerResourceManager
+07:49:14.794 [main] INFO o.a.b.i.g.s.SpannerResourceManager - Manager successfully cleaned up.
+07:49:14.795 [main] INFO o.a.b.i.c.utils.ResourceManagerUtils - Cleaning up resource manager NeptuneResourceManager
+07:49:14.795 [main] INFO c.g.c.t.v.t.n.NeptuneResourceManager - Stopping embedded TinkerPop GremlinServer on port 41493
+07:49:14.796 [main] INFO o.a.t.gremlin.server.GremlinServer - Shutting down OpProcessor[]
+07:49:14.796 [main] INFO o.a.t.gremlin.server.GremlinServer - Shutting down OpProcessor[session]
+07:49:14.798 [main] INFO o.a.t.gremlin.server.GremlinServer - Shutting down OpProcessor[traversal]
+07:49:14.799 [main] INFO o.a.t.gremlin.server.GremlinServer - Shutting down thread pools.
+07:49:16.809 [gremlin-server-stop] INFO o.a.t.gremlin.server.GremlinServer - Closed GraphTraversalSource instance [g]
+07:49:16.810 [gremlin-server-stop] INFO o.a.t.gremlin.server.GremlinServer - Closed Graph instance [graph]
+07:49:16.811 [gremlin-server-stop] INFO o.a.t.gremlin.server.GremlinServer - Gremlin Server - shutdown complete
+07:49:16.812 [main] INFO o.a.beam.it.gcp.TemplateTestBase - Invoking tearDownBase cleanups for testNeptunePropertyGraphToSpannerGraphEndToEnd - test-20261207074735465-7cfa8l8m2y
+07:49:16.812 [main] INFO o.a.b.i.g.storage.GcsResourceManager - managed temp dir size : 1
+07:49:16.812 [main] INFO o.a.b.i.g.storage.GcsResourceManager - Cleaning up everything under 'NeptuneDataTypesIT/20261207-0fb091e9-2003-4e03-ba7a-e5db6ac44ef5' under bucket 'dhwanilpatel-test'
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 102.0 s -- in com.google.cloud.teleport.v2.templates.neptune.NeptuneDataTypesIT
+07:49:17.105 [Thread-22] WARN o.a.b.i.g.d.DirectRunnerClient - Cancelling direct runner job direct-2026-12-07_07_48_52-1796629732516.
+07:49:17.106 [Thread-22] WARN o.a.beam.it.gcp.TemplateTestBase - Job direct-2026-12-07_07_48_52-1796629732516 was shutdown by the hook to prevent resources leak.
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jacoco:0.8.15:report (default-report) @ sourcedb-to-spanner ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- jar:3.5.0:jar (default-jar) @ sourcedb-to-spanner ---
+[INFO] Building jar: /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/sourcedb-to-spanner/target/sourcedb-to-spanner-1.0-SNAPSHOT.jar
+[INFO] 
+[INFO] --- dependency:3.11.0:copy-dependencies (copy-dependencies) @ sourcedb-to-spanner ---
+[INFO] 
+[INFO] --- dependency:3.11.0:analyze-only (analyze-dependencies) @ sourcedb-to-spanner ---
+[INFO] Skipping plugin execution
+[INFO] 
+[INFO] >>> source:3.4.0:jar (attach-sources) > generate-sources @ sourcedb-to-spanner >>>
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce) @ sourcedb-to-spanner ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.BanDuplicatePomDependencyVersions passed
+[INFO] Rule 1: org.codehaus.mojo.extraenforcer.dependencies.EnforceBytecodeVersion passed
+[INFO] 
+[INFO] --- enforcer:3.6.3:enforce (enforce-banned-dependencies) @ sourcedb-to-spanner ---
+[INFO] Rule 0: org.apache.maven.enforcer.rules.dependency.BannedDependencies passed
+[INFO] 
+[INFO] --- jacoco:0.8.15:prepare-agent (default-prepare-agent) @ sourcedb-to-spanner ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ sourcedb-to-spanner ---
+[INFO] /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/sourcedb-to-spanner/src/main/proto does not exist. Review the configuration or consider disabling the plugin.
+[INFO] 
+[INFO] <<< source:3.4.0:jar (attach-sources) < generate-sources @ sourcedb-to-spanner <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (attach-sources) @ sourcedb-to-spanner ---
+[INFO] Building jar: /mnt/disks/MyStorage/Neptune/DataflowTemplates/v2/sourcedb-to-spanner/target/sourcedb-to-spanner-1.0-SNAPSHOT-sources.jar
+[INFO] 
+[INFO] --- exec:3.6.3:exec (clean-surefire-xml) @ sourcedb-to-spanner ---
+[INFO] 
+[INFO] --- spotless:3.11.0:check (default) @ sourcedb-to-spanner ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.15:report-aggregate (report-aggregate) @ sourcedb-to-spanner ---
+[INFO] Skipping JaCoCo execution because property jacoco.skip is set.
+[INFO] 
+[INFO] --- surefire-report:3.5.5:report-only (generate-html-report) @ sourcedb-to-spanner ---
+[INFO] Skipping org.apache.maven.plugins:maven-surefire-report-plugin:3.5.5:report-only report goal
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for Google Cloud Dataflow Templates 1.0-SNAPSHOT:
+[INFO] 
+[INFO] Google Cloud Dataflow Templates .................... SUCCESS [  2.262 s]
+[INFO] Templates Metadata Module .......................... SUCCESS [  1.147 s]
+[INFO] structured-logging ................................. SUCCESS [  0.261 s]
+[INFO] integration-testing-lib ............................ SUCCESS [  1.129 s]
+[INFO] it-google-cloud-platform ........................... SUCCESS [  2.939 s]
+[INFO] it-conditions ...................................... SUCCESS [  0.713 s]
+[INFO] it-jdbc ............................................ SUCCESS [  1.671 s]
+[INFO] plaintext-logging .................................. SUCCESS [  0.138 s]
+[INFO] Google Cloud Teleport Dynamic ...................... SUCCESS [  3.959 s]
+[INFO] common ............................................. SUCCESS [  8.764 s]
+[INFO] spanner-migrations-sdk ............................. SUCCESS [  2.470 s]
+[INFO] spanner-common ..................................... SUCCESS [  4.375 s]
+[INFO] jdbc-common ........................................ SUCCESS [  3.642 s]
+[INFO] real-spanner-service ............................... SUCCESS [  2.314 s]
+[INFO] sourcedb-to-spanner ................................ SUCCESS [01:49 min]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  02:27 min
+[INFO] Finished at: 2026-12-07T07:49:20Z
+[INFO] ------------------------------------------------------------------------

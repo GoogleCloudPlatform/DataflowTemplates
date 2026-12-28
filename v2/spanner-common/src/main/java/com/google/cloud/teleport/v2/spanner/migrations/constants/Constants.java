@@ -36,6 +36,9 @@ public class Constants {
   /* The value for Spanner databases in the source type key */
   public static final String SPANNER_SOURCE_TYPE = "spanner";
 
+  /* The value for Neptune databases in the source type key */
+  public static final String NEPTUNE_SOURCE_TYPE = "neptune";
+
   /* The run mode for retryDLQ */
   public static final String RUN_MODE_RETRY_DLQ = "retryDLQ";
 

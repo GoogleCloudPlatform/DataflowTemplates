@@ -379,6 +379,31 @@ public class SourceConfigParserTest {
   }
 
   @Test
+  public void testParseConfiguration_Neptune_Success() throws Exception {
+    File tempFile = tempFolder.newFile("neptune-config.json");
+    String neptuneJson =
+        "{\n"
+            + "  \"exportDirectory\": \"gs://test-bucket/neptune-export/run-1\",\n"
+            + "  \"graphName\": \"social_graph\",\n"
+            + "  \"idColumnName\": \"neptune_id\",\n"
+            + "  \"vertexLabels\": [\"Person\"],\n"
+            + "  \"edgeLabels\": [\"KNOWS\"]\n"
+            + "}";
+    Files.writeString(tempFile.toPath(), neptuneJson);
+
+    SourceConnectionConfig config =
+        parser.parseConfiguration("neptune", tempFile.getAbsolutePath());
+    assertNotNull(config);
+    assertEquals(NeptuneConnectionConfig.class, config.getClass());
+    NeptuneConnectionConfig neptuneConfig = (NeptuneConnectionConfig) config;
+    assertEquals("gs://test-bucket/neptune-export/run-1", neptuneConfig.getExportDirectory());
+    assertEquals("social_graph", neptuneConfig.getGraphName());
+    assertEquals("neptune_id", neptuneConfig.getIdColumnName());
+    assertEquals(Collections.singletonList("Person"), neptuneConfig.getVertexLabels());
+    assertEquals(Collections.singletonList("KNOWS"), neptuneConfig.getEdgeLabels());
+  }
+
+  @Test
   public void testParseConfiguration_UnsupportedSourceType() {
     Exception exception =
         assertThrows(
