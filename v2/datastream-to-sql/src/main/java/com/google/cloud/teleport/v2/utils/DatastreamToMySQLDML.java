@@ -93,6 +93,9 @@ public class DatastreamToMySQLDML extends DatastreamToDML {
   @Override
   public String cleanDataTypeValueSql(
       String columnValue, String columnName, Map<String, String> tableSchema) {
+    if (columnValue == null || tableSchema == null) {
+      return columnValue;
+    }
     String dataType = tableSchema.get(columnName);
     if (!("TIMESTAMP".equalsIgnoreCase(dataType) || "DATETIME".equalsIgnoreCase(dataType))
         || columnValue.length() < 2
@@ -103,6 +106,8 @@ public class DatastreamToMySQLDML extends DatastreamToDML {
     try {
       OffsetDateTime timestamp =
           OffsetDateTime.parse(columnValue.substring(1, columnValue.length() - 1));
+      // The literal is UTC with the offset dropped. MySQL reads TIMESTAMP literals in the session
+      // time zone, so this assumes that is UTC, the default on Cloud SQL.
       return "'"
           + TIMESTAMP_FORMATTER.format(timestamp.withOffsetSameInstant(ZoneOffset.UTC))
           + "'";

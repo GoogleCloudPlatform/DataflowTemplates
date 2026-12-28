@@ -123,7 +123,10 @@ public class DatastreamToDMLTest {
       {"2025-08-01T09:15:00Z", "2025-08-01 09:15:00"},
       {"2025-08-01T09:15:00.000123Z", "2025-08-01 09:15:00.000123"},
       {"2025-08-01T09:15:00.123Z", "2025-08-01 09:15:00.123"},
-      {"2025-08-01T00:15:00+02:00", "2025-07-31 22:15:00"}
+      {"2025-08-01T09:15:00.123456789Z", "2025-08-01 09:15:00.123456"},
+      {"2025-08-01T09:15:00.000000Z", "2025-08-01 09:15:00"},
+      {"2025-08-01T00:15:00+02:00", "2025-07-31 22:15:00"},
+      {"2025-08-01T21:15:00-05:00", "2025-08-02 02:15:00"}
     };
     for (String type : Arrays.asList("TIMESTAMP", "DATETIME")) {
       tableSchema.put("created_at", type);
@@ -159,6 +162,17 @@ public class DatastreamToDMLTest {
     assertEquals(
         "'2025-08-01T09:15:00Z'",
         DatastreamToPostgresDML.of(null).getValueSql(rowObj, "created_at", tableSchema));
+  }
+
+  @Test
+  public void testMySqlCleanDataTypeValueSqlNullInputs() {
+    DatastreamToDML dml = DatastreamToMySQLDML.of(null);
+    Map<String, String> tableSchema = new HashMap<>();
+    tableSchema.put("created_at", "TIMESTAMP");
+    assertNull(dml.cleanDataTypeValueSql(null, "created_at", tableSchema));
+    assertEquals(
+        "'2025-08-01T09:15:00Z'",
+        dml.cleanDataTypeValueSql("'2025-08-01T09:15:00Z'", "created_at", null));
   }
 
   @Test
