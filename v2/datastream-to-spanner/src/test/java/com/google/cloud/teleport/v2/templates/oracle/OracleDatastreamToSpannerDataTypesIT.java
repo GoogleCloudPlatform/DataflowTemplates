@@ -284,20 +284,6 @@ public class OracleDatastreamToSpannerDataTypesIT extends DataStreamToSpannerITB
    *       above.
    * </ul>
    *
-   * <p><b>TIMESTAMP WITH TIME ZONE / WITH LOCAL TIME ZONE offsets are restricted</b> (all {@code
-   * timestamp_tz*} and {@code timestamp_ltz*} tables) to avoid an open bug; non-UTC matrix edge
-   * cases that would hit it are not validated:
-   *
-   * <ul>
-   *   <li><b>Non-UTC offsets are stored as the wrong instant &mdash; open bug (b/579256484)</b>:
-   *       for Oracle, Datastream puts the local wall-clock time in the {@code
-   *       timestampTz.timestamp} field and the offset separately, but <code>
-   *       FormatDatastreamRecordToJson</code> treats {@code timestamp} as the instant, so the
-   *       offset is ignored (e.g. {@code 10:30 +05:30} is stored as {@code 10:30Z} instead of
-   *       {@code 05:00Z}). Only UTC values ({@code +00:00} / {@code UTC}) are validated; the test
-   *       database and session time zone are {@code +00:00}.
-   * </ul>
-   *
    * <p>Other behaviours that differ from the matrix but are asserted as expected:
    *
    * <ul>

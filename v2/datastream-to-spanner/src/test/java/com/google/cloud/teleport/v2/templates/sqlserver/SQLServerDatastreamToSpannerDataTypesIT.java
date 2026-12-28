@@ -69,10 +69,6 @@ import org.slf4j.LoggerFactory;
  *       FormatDatastreamRecordToJson} renders that record as an ISO-8601 UTC wall-clock string, so
  *       these columns are asserted as TIMESTAMP, STRING (ISO-8601) and primary keys; {@code
  *       datetime2} values are truncated to microsecond precision by Datastream.
- *   <li>{@code FormatDatastreamRecordToJson} ignores the offset of the {@code timestampTz} record
- *       (Datastream encodes the local wall-clock plus the offset), so non-UTC {@code
- *       datetimeoffset} values land shifted by their offset. Only UTC-offset values are used for
- *       {@code datetimeoffset*} tables.
  *   <li>SQL Server CDC records computed columns as NULL. When the computed column is the source
  *       primary key, CDC DELETE/INSERT events cannot be applied due to a bug, so expectations for
  *       {@code generated_pk_column} and {@code generated_to_non_generated_column} are skipped.
@@ -622,25 +618,28 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
         "datetimeoffset",
         createRows(
             "datetimeoffset",
-            "2022-08-05T08:23:11.123456000Z",
+            "2022-08-05T02:53:11.123456000Z",
             "0001-01-01T00:00:00Z",
-            "9999-12-31T23:59:59.999999000Z",
-            "NULL"));
+            "9999-12-31T09:59:59.999999000Z",
+            "NULL",
+            "2024-03-01T04:00:00Z"));
     expectedData.put(
         "datetimeoffset_to_string",
         createRows(
             "datetimeoffset_to_string",
-            "2022-08-05T08:23:11.123456Z",
+            "2022-08-05T02:53:11.123456Z",
             "0001-01-01T00:00:00Z",
-            "9999-12-31T23:59:59.999999Z",
-            "NULL"));
+            "9999-12-31T09:59:59.999999Z",
+            "NULL",
+            "2024-03-01T04:00:00Z"));
     expectedData.put(
         "datetimeoffset_pk",
         createRows(
             "datetimeoffset_pk",
-            "2022-08-05T08:23:11.123456000Z",
+            "2022-08-05T02:53:11.123456000Z",
             "0001-01-01T00:00:00Z",
-            "9999-12-31T23:59:59.999999000Z"));
+            "9999-12-31T09:59:59.999999000Z",
+            "2024-03-01T04:00:00Z"));
 
     expectedData.put(
         "datetime",

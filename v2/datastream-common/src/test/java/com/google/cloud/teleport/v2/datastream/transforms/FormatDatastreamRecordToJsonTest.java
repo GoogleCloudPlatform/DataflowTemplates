@@ -58,7 +58,7 @@ public class FormatDatastreamRecordToJsonTest {
   private static final String EXPECTED_FIRST_RECORD =
       "{\"LOCATION_ID\":1000.0,\"STREET_ADDRESS\":\"1297 Via Cola di Rie\","
           + "\"POSTAL_CODE\":\"00989\",\"CITY\":\"Roma\",\"STATE_PROVINCE\":null,"
-          + "\"COUNTRY_ID\":\"IT\",\"timestamp_with_tz\":\"2022-10-13T14:30:00.000056Z\","
+          + "\"COUNTRY_ID\":\"IT\",\"timestamp_with_tz\":\"2022-10-13T13:30:00.000056Z\","
           + "\"update_timestamp_micros\":1705320821122571751,\"update_timestamp_millis\":1705320821122571751,"
           + "\"update_time_micros\":1705320821122571751,\"update_time_millis\":1705320821122571751,"
           + "\"_metadata_stream\":\"projects/596161805475/locations/us-central1/streams/dylan-stream-20200810test2\","
@@ -106,7 +106,7 @@ public class FormatDatastreamRecordToJsonTest {
           + "\"created_at\":\"2020-02-12T00:00:00Z\","
           + "\"datetime_at\":\"2020-02-12T00:00:00Z\","
           + "\"_0col\":1,"
-          + "\"timestamp_with_tz\":\"2020-10-13T14:30:00.056483Z\","
+          + "\"timestamp_with_tz\":\"2020-10-13T13:30:00.056483Z\","
           + "\"_metadata_stream\":"
           + "\"projects/269744978479/locations/us-central1/streams/datastream-test-fbefaf33\","
           + "\"_metadata_timestamp\":1623459160,"
@@ -419,16 +419,34 @@ public class FormatDatastreamRecordToJsonTest {
         "pre_epoch", schema, preEpochRecord, jsonObject);
     assertEquals("1969-12-31T23:59:59.123456Z", jsonObject.get("pre_epoch").asText());
 
-    // Non-zero offsets (+05:30 and -05:00) at boundary timestamps normalize back to the UTC
-    // instant.
+    // Non-zero offsets (+05:30, +14:00, -05:00, -12:00) convert local wall-clock + offset to the
+    // true UTC instant without overflowing at range boundaries.
+    GenericData.Record positiveOffset = new GenericData.Record(schema);
+    positiveOffset.put(
+        "timestamp",
+        Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L + 123_456L);
+    positiveOffset.put("offset", 19_800_000); // +05:30 in millis
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "pos_offset", schema, positiveOffset, jsonObject);
+    assertEquals("2024-01-15T05:00:45.123456Z", jsonObject.get("pos_offset").asText());
+
+    GenericData.Record negativeOffset = new GenericData.Record(schema);
+    negativeOffset.put(
+        "timestamp",
+        Instant.parse("2011-08-15T23:03:20Z").getEpochSecond() * 1_000_000L + 501_234L);
+    negativeOffset.put("offset", -43_200_000); // -12:00 in millis
+    UnifiedTypesFormatter.handleDatastreamRecordType(
+        "neg_offset", schema, negativeOffset, jsonObject);
+    assertEquals("2011-08-16T11:03:20.501234Z", jsonObject.get("neg_offset").asText());
+
     GenericData.Record maxWithPositiveOffset = new GenericData.Record(schema);
     maxWithPositiveOffset.put(
         "timestamp",
         Instant.parse("9999-12-31T23:59:59Z").getEpochSecond() * 1_000_000L + 999_999L);
-    maxWithPositiveOffset.put("offset", 19_800_000); // +05:30 in millis
+    maxWithPositiveOffset.put("offset", 50_400_000); // +14:00 in millis
     UnifiedTypesFormatter.handleDatastreamRecordType(
         "max_pos_offset", schema, maxWithPositiveOffset, jsonObject);
-    assertEquals("9999-12-31T23:59:59.999999Z", jsonObject.get("max_pos_offset").asText());
+    assertEquals("9999-12-31T09:59:59.999999Z", jsonObject.get("max_pos_offset").asText());
 
     GenericData.Record minWithNegativeOffset = new GenericData.Record(schema);
     minWithNegativeOffset.put(
@@ -436,7 +454,7 @@ public class FormatDatastreamRecordToJsonTest {
     minWithNegativeOffset.put("offset", -18_000_000); // -05:00 in millis
     UnifiedTypesFormatter.handleDatastreamRecordType(
         "min_neg_offset", schema, minWithNegativeOffset, jsonObject);
-    assertEquals("0001-01-01T00:00:00Z", jsonObject.get("min_neg_offset").asText());
+    assertEquals("0001-01-01T05:00:00Z", jsonObject.get("min_neg_offset").asText());
   }
 
   @Test
