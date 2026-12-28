@@ -223,6 +223,26 @@ public final class SortKeysTest {
   }
 
   @Test
+  public void equalsAndHashCodeConsistentWithCompareTo() {
+    SortKeys intVal = SortKeys.parse("[0,2,10,\"abc\",null,true]");
+    SortKeys decVal = SortKeys.parse("[0.0,2.00,10.0,\"abc\",null,true]");
+    SortKeys diffValue = SortKeys.parse("[0,2,11,\"abc\",null,true]");
+    SortKeys diffLength = SortKeys.parse("[0,2,10,\"abc\",null]");
+    SortKeys diffType = SortKeys.parse("[0,2,\"10\",\"abc\",null,true]");
+
+    assertEquals(0, intVal.compareTo(decVal));
+    assertEquals(intVal, decVal);
+    assertEquals(intVal.hashCode(), decVal.hashCode());
+    assertEquals(intVal, intVal);
+
+    assertFalse(intVal.equals(diffValue));
+    assertFalse(intVal.equals(diffLength));
+    assertFalse(intVal.equals(diffType));
+    assertFalse(intVal.equals(null));
+    assertFalse(intVal.equals("not-sort-keys"));
+  }
+
+  @Test
   public void shadowTableHasColumn() {
     Ddl ddl =
         Ddl.builder()

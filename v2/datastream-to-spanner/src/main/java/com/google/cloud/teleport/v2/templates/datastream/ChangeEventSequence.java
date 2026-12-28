@@ -47,6 +47,11 @@ public abstract class ChangeEventSequence implements Comparable<ChangeEventSeque
    * Returns the order by Datastream sort_keys when both sequences have them, or null otherwise (for
    * example a shadow table row written before sort_keys were stored), in which case the
    * source-specific order applies.
+   *
+   * <p>String elements are compared using natural lexicographical order ({@link String#compareTo}).
+   * Sources with string sort keys requiring custom ordering (for example Oracle LogMiner hex RBA
+   * {@code rs_id} values) must use {@link #compareSortKeys(ChangeEventSequence, Comparator)} or
+   * {@link #compareSortKeysFromIndex(ChangeEventSequence, int, Comparator)}.
    */
   @Nullable
   protected Integer compareSortKeys(ChangeEventSequence other) {

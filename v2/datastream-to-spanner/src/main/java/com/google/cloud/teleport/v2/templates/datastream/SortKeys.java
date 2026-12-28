@@ -25,8 +25,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import javax.annotation.Nullable;
 import org.apache.commons.lang3.tuple.Pair;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Datastream {@code sort_keys} of a change event. Datastream doesn't deliver events in order and
@@ -46,6 +49,8 @@ public final class SortKeys implements Comparable<SortKeys> {
       Pair.of("sort_keys", "STRING(MAX)");
   public static final Pair<String, String> SORT_KEYS_SHADOW_INFO_PG_DIALECT =
       Pair.of("sort_keys", "character varying(2621440)");
+
+  private static final Logger LOG = LoggerFactory.getLogger(SortKeys.class);
 
   private static final ObjectMapper MAPPER =
       new ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
@@ -150,7 +155,15 @@ public final class SortKeys implements Comparable<SortKeys> {
     return values;
   }
 
-  /** Compares value by value using natural string ordering; a prefix sorts first. */
+  /**
+   * Compares value by value using natural lexicographical ordering ({@link String#compareTo}) for
+   * string elements; a shorter prefix sorts first.
+   *
+   * <p>This is appropriate for all-numeric sources or strings whose lexicographical order matches
+   * their logical order. Sources with string sort keys that require custom ordering (for example
+   * Oracle LogMiner hex RBA {@code rs_id} values) must use {@link #compareTo(SortKeys, Comparator)}
+   * or {@link #compareTo(SortKeys, int, Comparator)}.
+   */
   @Override
   public int compareTo(SortKeys other) {
     return compareTo(other, Comparator.naturalOrder());
@@ -174,7 +187,7 @@ public final class SortKeys implements Comparable<SortKeys> {
     }
     int size = Math.min(values.size(), other.values.size());
     for (int i = startIndex; i < size; i++) {
-      int result = compareElement(values.get(i), other.values.get(i), stringComparator);
+      int result = compareElement(values.get(i), other.values.get(i), i, stringComparator);
       if (result != 0) {
         return result;
       }
@@ -183,7 +196,7 @@ public final class SortKeys implements Comparable<SortKeys> {
   }
 
   private static int compareElement(
-      @Nullable Object a, @Nullable Object b, Comparator<String> stringComparator) {
+      @Nullable Object a, @Nullable Object b, int index, Comparator<String> stringComparator) {
     if (a == null && b == null) {
       return 0;
     }
@@ -205,9 +218,69 @@ public final class SortKeys implements Comparable<SortKeys> {
     if (a instanceof Boolean && b instanceof Boolean) {
       return Boolean.compare((Boolean) a, (Boolean) b);
     }
-    // Deterministic cross-type fallback to preserve total ordering if two events at the same index
-    // have different element types (e.g. mixed numeric vs. string).
+    // Deterministic cross-type fallback to preserve total ordering while surfacing unexpected
+    // Datastream sort_keys format drift in logs.
+    LOG.warn(
+        "Comparing sort_keys elements of different types at index {}: {} vs {}; falling back to"
+            + " deterministic type-rank ordering.",
+        index,
+        a.getClass().getSimpleName(),
+        b.getClass().getSimpleName());
     return Integer.compare(typeRank(a), typeRank(b));
+  }
+
+  private static boolean elementsEqual(@Nullable Object a, @Nullable Object b) {
+    if (a == b) {
+      return true;
+    }
+    if (a == null || b == null) {
+      return false;
+    }
+    if (a instanceof Long && b instanceof Long) {
+      return a.equals(b);
+    }
+    if (a instanceof Number && b instanceof Number) {
+      return toBigDecimal((Number) a).compareTo(toBigDecimal((Number) b)) == 0;
+    }
+    return a.getClass().equals(b.getClass()) && Objects.equals(a, b);
+  }
+
+  @Override
+  public boolean equals(Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (!(o instanceof SortKeys)) {
+      return false;
+    }
+    SortKeys other = (SortKeys) o;
+    if (values.size() != other.values.size()) {
+      return false;
+    }
+    for (int i = 0; i < values.size(); i++) {
+      if (!elementsEqual(values.get(i), other.values.get(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @Override
+  public int hashCode() {
+    int hash = 1;
+    for (Object value : values) {
+      int elementHash;
+      if (value == null) {
+        elementHash = 0;
+      } else if (value instanceof Number) {
+        BigDecimal normalized = toBigDecimal((Number) value).stripTrailingZeros();
+        elementHash = normalized.compareTo(BigDecimal.ZERO) == 0 ? 0 : normalized.hashCode();
+      } else {
+        elementHash = value.hashCode();
+      }
+      hash = 31 * hash + elementHash;
+    }
+    return hash;
   }
 
   private static BigDecimal toBigDecimal(Number number) {

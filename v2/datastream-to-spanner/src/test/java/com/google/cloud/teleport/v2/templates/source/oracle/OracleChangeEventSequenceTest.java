@@ -198,6 +198,40 @@ public final class OracleChangeEventSequenceTest {
   }
 
   @Test
+  public void sameSecondEventsWithOneMissingRsId() {
+    OracleChangeEventSequence withRsId =
+        withSortKeys(eventTimestamp, 100L, "[1615159728000,100,\" 0x000c58.00571deb.01cc \",0]");
+
+    // 1) Two-element sort_keys [ts_ms, scn] (no rs_id element): higher SCN wins; on equal SCN the
+    // shorter prefix without rs_id sorts before the event with rs_id.
+    OracleChangeEventSequence noRsIdSameScn =
+        withSortKeys(eventTimestamp, 100L, "[1615159728500,100]");
+    OracleChangeEventSequence noRsIdHigherScn =
+        withSortKeys(eventTimestamp, 101L, "[1615159728500,101]");
+    assertTrue(noRsIdSameScn.compareTo(withRsId) < 0);
+    assertTrue(withRsId.compareTo(noRsIdSameScn) > 0);
+    assertTrue(withRsId.compareTo(noRsIdHigherScn) < 0);
+    assertTrue(noRsIdHigherScn.compareTo(withRsId) > 0);
+
+    // 2) Explicit null at rs_id position [ts_ms, scn, null, 0]: null sorts below any rs_id.
+    OracleChangeEventSequence nullRsIdSameScn =
+        withSortKeys(eventTimestamp, 100L, "[1615159728500,100,null,0]");
+    assertTrue(nullRsIdSameScn.compareTo(withRsId) < 0);
+    assertTrue(withRsId.compareTo(nullRsIdSameScn) > 0);
+
+    // 3) Missing sort_keys altogether on one event in the same second: falls back to SCN.
+    OracleChangeEventSequence noSortKeysSameScn =
+        new OracleChangeEventSequence(eventTimestamp, 100L);
+    OracleChangeEventSequence noSortKeysHigherScn =
+        new OracleChangeEventSequence(eventTimestamp, 101L);
+    OracleChangeEventSequence noSortKeysLowerScn =
+        new OracleChangeEventSequence(eventTimestamp, 99L);
+    assertEquals(0, noSortKeysSameScn.compareTo(withRsId));
+    assertTrue(withRsId.compareTo(noSortKeysHigherScn) < 0);
+    assertTrue(noSortKeysLowerScn.compareTo(withRsId) < 0);
+  }
+
+  @Test
   public void compareRsIdStringsIsTransitiveAcrossParsedAndUnparsedValues() {
     // Unparsed non-empty string sorts before valid 3-part hex RBAs, preserving transitivity.
     String unparsed = "0x1z";
