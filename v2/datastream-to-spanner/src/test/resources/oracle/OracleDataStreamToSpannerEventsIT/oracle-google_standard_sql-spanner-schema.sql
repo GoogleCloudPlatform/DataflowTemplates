@@ -42,5 +42,4 @@ CREATE INDEX author_id ON Articles (author_id);
 CREATE TABLE SameTxnEvents (
     id INT64 NOT NULL,
     val STRING(200),
-    payload STRING(MAX),
 ) PRIMARY KEY (id);

@@ -15,6 +15,7 @@
  */
 package com.google.cloud.teleport.v2.templates.datastream;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
@@ -46,7 +47,8 @@ public final class SortKeys implements Comparable<SortKeys> {
   public static final Pair<String, String> SORT_KEYS_SHADOW_INFO_PG_DIALECT =
       Pair.of("sort_keys", "character varying(2621440)");
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER =
+      new ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
   private final List<Object> values;
 
@@ -159,8 +161,19 @@ public final class SortKeys implements Comparable<SortKeys> {
    * strings; a shorter prefix sorts first.
    */
   public int compareTo(SortKeys other, Comparator<String> stringComparator) {
+    return compareTo(other, /* startIndex= */ 0, stringComparator);
+  }
+
+  /**
+   * Compares value by value starting from {@code startIndex} (inclusive) using {@code
+   * stringComparator} when both elements at an index are strings; a shorter prefix sorts first.
+   */
+  public int compareTo(SortKeys other, int startIndex, Comparator<String> stringComparator) {
+    if (startIndex < 0) {
+      throw new IllegalArgumentException("startIndex must be non-negative: " + startIndex);
+    }
     int size = Math.min(values.size(), other.values.size());
-    for (int i = 0; i < size; i++) {
+    for (int i = startIndex; i < size; i++) {
       int result = compareElement(values.get(i), other.values.get(i), stringComparator);
       if (result != 0) {
         return result;

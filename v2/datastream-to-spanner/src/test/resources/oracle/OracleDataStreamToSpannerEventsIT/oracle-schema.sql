@@ -43,7 +43,6 @@ CREATE TABLE "Books" (
 CREATE TABLE "SameTxnEvents" (
     "id" INTEGER NOT NULL,
     "val" VARCHAR2(200),
-    "payload" CLOB,
     PRIMARY KEY ("id")
 );
 

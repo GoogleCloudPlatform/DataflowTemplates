@@ -124,13 +124,13 @@ public class ProcessInformationSchemaIntegrationTest {
     assertEquals(4, finalDdl.allTables().size());
 
     assertThat(shadowTable.primaryKeys(), is(testDdl.table("Table").primaryKeys()));
-    assertEquals(shadowTable.columns().size(), testDdl.table("Table").primaryKeys().size() + 2);
+    assertEquals(shadowTable.columns().size(), testDdl.table("Table").primaryKeys().size() + 3);
 
     assertThat(
         shadowTableInterleaved.primaryKeys(), is(testDdl.table("Table_interleaved").primaryKeys()));
     assertEquals(
         shadowTableInterleaved.columns().size(),
-        testDdl.table("Table_interleaved").primaryKeys().size() + 2);
+        testDdl.table("Table_interleaved").primaryKeys().size() + 3);
   }
 
   @Test
@@ -191,6 +191,6 @@ public class ProcessInformationSchemaIntegrationTest {
         shadowTableInterleaved.primaryKeys(), is(testDdl.table("Table_interleaved").primaryKeys()));
     assertEquals(
         shadowTableInterleaved.columns().size(),
-        testDdl.table("Table_interleaved").primaryKeys().size() + 2);
+        testDdl.table("Table_interleaved").primaryKeys().size() + 3);
   }
 }

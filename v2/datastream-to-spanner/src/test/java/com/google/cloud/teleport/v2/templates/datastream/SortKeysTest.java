@@ -18,8 +18,10 @@ package com.google.cloud.teleport.v2.templates.datastream;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
@@ -183,6 +185,30 @@ public final class SortKeysTest {
         SortKeys.parse("[1,\"a\"]")
                 .compareTo(SortKeys.parse("[1,\"b\"]"), Comparator.reverseOrder())
             > 0);
+  }
+
+  @Test
+  public void comparesFromStartIndex() {
+    // Index 0 differs (999 > 100), but starting from index 1 compares 200 < 300.
+    SortKeys a = SortKeys.parse("[999,200,\"x\"]");
+    SortKeys b = SortKeys.parse("[100,300,\"x\"]");
+    assertTrue(a.compareTo(b) > 0);
+    assertTrue(a.compareTo(b, 1, Comparator.naturalOrder()) < 0);
+    assertThrows(
+        IllegalArgumentException.class, () -> a.compareTo(b, -1, Comparator.naturalOrder()));
+  }
+
+  @Test
+  public void preservesHighPrecisionBigDecimalOnRoundTrip() throws Exception {
+    ObjectMapper decimalMapper =
+        new ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    String json = "{\"_metadata_sort_keys\":[1,12345678901234567890.12345678901234567891]}";
+    SortKeys fromEvent = SortKeys.fromChangeEvent(decimalMapper.readTree(json));
+    String shadowValue = SortKeys.toShadowValue(decimalMapper.readTree(json));
+    SortKeys fromShadow = SortKeys.parse(shadowValue);
+    assertEquals(0, fromEvent.compareTo(fromShadow));
+    assertEquals(
+        new BigDecimal("12345678901234567890.12345678901234567891"), fromShadow.getValues().get(1));
   }
 
   @Test

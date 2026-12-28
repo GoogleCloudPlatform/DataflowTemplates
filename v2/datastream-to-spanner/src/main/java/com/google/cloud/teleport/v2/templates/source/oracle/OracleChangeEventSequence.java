@@ -183,6 +183,14 @@ class OracleChangeEventSequence extends ChangeEventSequence {
       }
       return 0;
     }
+    // Keep parsed 3-part hex RBAs and unparsed non-empty strings in separate rank buckets to
+    // guarantee comparator transitivity.
+    if (hexA != null) {
+      return 1;
+    }
+    if (hexB != null) {
+      return -1;
+    }
     return a.compareTo(b);
   }
 
@@ -214,7 +222,9 @@ class OracleChangeEventSequence extends ChangeEventSequence {
   }
 
   /**
-   * Orders by Datastream {@code sort_keys} when both sequences have them:
+   * Orders by second-precision {@code timestamp} first, then by Datastream {@code sort_keys}
+   * starting from index 1 ({@code scn}, {@code rs_id}/{@code sub_scn}, {@code scn_sqn}/{@code ssn},
+   * ...) when both sequences have them:
    *
    * <ul>
    *   <li>LogMiner CDC: {@code [ts_ms, scn, "0xffffff.ffffffff.ffff", scn_sqn]} or {@code [ts_ms,
@@ -223,8 +233,11 @@ class OracleChangeEventSequence extends ChangeEventSequence {
    *   <li>Binary Log Parser (OBLP): {@code [ts_ms, scn, sub_scn, ssn]} ({@code -1} for backfill).
    * </ul>
    *
-   * <p>When either sequence has no {@code sort_keys} (for example a shadow table row written
-   * without {@code sort_keys}), falls back to {@code (timestamp, scn)}.
+   * <p>Comparing second-precision {@code timestamp} instead of {@code sort_keys[0]} ({@code ts_ms})
+   * avoids a same-second backfill-vs-CDC inversion: Oracle backfill populates {@code sort_keys[0]}
+   * with millisecond DB clock precision (e.g. {@code T.408}), whereas Oracle redo log CDC events
+   * carry 1-second resolution ({@code T.000}). When either sequence lacks {@code sort_keys} (or has
+   * fewer than 2 elements), falls back to {@code scn}.
    */
   @Override
   public int compareTo(ChangeEventSequence o) {
@@ -234,17 +247,17 @@ class OracleChangeEventSequence extends ChangeEventSequence {
     }
     OracleChangeEventSequence other = (OracleChangeEventSequence) o;
 
-    Integer sortKeysComparisonResult =
-        compareSortKeys(other, OracleChangeEventSequence::compareRsIdStrings);
-    if (sortKeysComparisonResult != null) {
-      return sortKeysComparisonResult;
+    int timestampComparisonResult = this.timestamp.compareTo(other.getTimestamp());
+    if (timestampComparisonResult != 0) {
+      return timestampComparisonResult;
     }
 
-    int timestampComparisonResult = this.timestamp.compareTo(other.getTimestamp());
-
-    return (timestampComparisonResult != 0)
-        ? timestampComparisonResult
-        : (scn.compareTo(other.getSCN()));
+    Integer sortKeysComparisonResult =
+        compareSortKeysFromIndex(
+            other, /* startIndex= */ 1, OracleChangeEventSequence::compareRsIdStrings);
+    return (sortKeysComparisonResult != null)
+        ? sortKeysComparisonResult
+        : this.scn.compareTo(other.getSCN());
   }
 
   @Override

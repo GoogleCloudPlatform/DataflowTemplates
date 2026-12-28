@@ -22,6 +22,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -40,6 +41,7 @@ import java.util.Arrays;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
 /** Unit tests for testing change event comparison logic in Oracle database. */
 public final class OracleChangeEventSequenceTest {
@@ -169,15 +171,44 @@ public final class OracleChangeEventSequenceTest {
   }
 
   @Test
-  public void sortKeysPreserveSubSecondTimestampPrecision() {
-    // Both events share second-precision timestamp 1615159728, but sort_keys[0] carries ms.
-    OracleChangeEventSequence earlierMs =
-        withSortKeys(eventTimestamp, 200L, "[1615159728100,200,0,0]");
-    OracleChangeEventSequence laterMs =
-        withSortKeys(eventTimestamp, 100L, "[1615159728900,100,0,0]");
+  public void sameSecondBackfillWithMillisDoesNotBeatCdcWithHigherOrEqualScn() {
+    // Oracle backfill carries sub-second DB clock precision in sort_keys[0] (.408 ms), whereas
+    // Oracle LogMiner/OBLP CDC redo timestamps have 1-second resolution (.000 ms). Within the same
+    // second, higher-SCN CDC and same-SCN CDC must both beat backfill.
+    long sameSec = 1640410924L;
+    OracleChangeEventSequence backfill =
+        withSortKeys(sameSec, 1706664L, "[1640410924408,1706664,\"\",0]");
+    OracleChangeEventSequence cdcHigherScn =
+        withSortKeys(sameSec, 1706665L, "[1640410924000,1706665,\"0xffffff.ffffffff.ffff\",1]");
+    OracleChangeEventSequence cdcSameScn =
+        withSortKeys(sameSec, 1706664L, "[1640410924000,1706664,\" 0x000001.00000001.0001 \",0]");
 
-    assertTrue(earlierMs.compareTo(laterMs) < 0);
-    assertTrue(laterMs.compareTo(earlierMs) > 0);
+    assertTrue(backfill.compareTo(cdcHigherScn) < 0);
+    assertTrue(cdcHigherScn.compareTo(backfill) > 0);
+    assertTrue(backfill.compareTo(cdcSameScn) < 0);
+    assertTrue(cdcSameScn.compareTo(backfill) > 0);
+  }
+
+  @Test
+  public void singleElementSortKeysFallsBackToScn() {
+    OracleChangeEventSequence lowerScn = withSortKeys(eventTimestamp, 100L, "[1615159728900]");
+    OracleChangeEventSequence higherScn = withSortKeys(eventTimestamp, 200L, "[1615159728100]");
+    assertTrue(lowerScn.compareTo(higherScn) < 0);
+    assertTrue(higherScn.compareTo(lowerScn) > 0);
+  }
+
+  @Test
+  public void compareRsIdStringsIsTransitiveAcrossParsedAndUnparsedValues() {
+    // Unparsed non-empty string sorts before valid 3-part hex RBAs, preserving transitivity.
+    String unparsed = "0x1z";
+    String smallHex = "0x2.0.0";
+    String largeHex = "0x10.0.0";
+
+    assertTrue(OracleChangeEventSequence.compareRsIdStrings(unparsed, smallHex) < 0);
+    assertTrue(OracleChangeEventSequence.compareRsIdStrings(smallHex, largeHex) < 0);
+    assertTrue(OracleChangeEventSequence.compareRsIdStrings(unparsed, largeHex) < 0);
+    assertTrue(OracleChangeEventSequence.compareRsIdStrings(largeHex, unparsed) > 0);
+    assertTrue(OracleChangeEventSequence.compareRsIdStrings("", unparsed) < 0);
   }
 
   @Test
@@ -342,6 +373,67 @@ public final class OracleChangeEventSequenceTest {
     assertEquals((Object) 1615159728L, result.getTimestamp());
     assertEquals((Object) 100L, result.getSCN());
     assertNull(result.getSortKeys());
+  }
+
+  @Test
+  public void testCreateFromShadowTableWithUseSqlStatementsAndSortKeys_Oracle() throws Exception {
+    TransactionContext transactionContext = mock(TransactionContext.class);
+    Ddl shadowTableDdl =
+        Ddl.builder()
+            .createTable("shadow_table_oracle")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("shadow_timestamp")
+            .int64()
+            .endColumn()
+            .column("scn")
+            .int64()
+            .endColumn()
+            .column("sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+
+    ChangeEventContext mockContext = mock(ChangeEventContext.class);
+    when(mockContext.getShadowTable()).thenReturn("shadow_table_oracle");
+    when(mockContext.getPrimaryKey()).thenReturn(Key.of(1L));
+    when(mockContext.getSafeShadowColumn(OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY))
+        .thenReturn("shadow_timestamp");
+    when(mockContext.getSafeShadowColumn(OracleDsToSpSourceConnector.ORACLE_SCN_KEY))
+        .thenReturn("scn");
+    when(mockContext.getSortKeysShadowColumn(shadowTableDdl)).thenReturn("sort_keys");
+
+    Struct mockRow = mock(Struct.class);
+    when(mockRow.getLong("shadow_timestamp")).thenReturn(1615159728L);
+    when(mockRow.getLong("scn")).thenReturn(100L);
+    when(mockRow.isNull("sort_keys")).thenReturn(false);
+    when(mockRow.getString("sort_keys"))
+        .thenReturn("[1615159728000,100,\"0xffffff.ffffffff.ffff\",51]");
+
+    ResultSet mockResultSet = mock(ResultSet.class);
+    when(mockResultSet.next()).thenReturn(true);
+    when(mockResultSet.getCurrentRowAsStruct()).thenReturn(mockRow);
+    when(transactionContext.executeQuery(any(Statement.class))).thenReturn(mockResultSet);
+
+    OracleChangeEventSequence result =
+        OracleChangeEventSequence.createFromShadowTable(
+            transactionContext, mockContext, shadowTableDdl, /* useSqlStatements= */ true);
+
+    ArgumentCaptor<Statement> sqlCaptor = ArgumentCaptor.forClass(Statement.class);
+    verify(transactionContext).executeQuery(sqlCaptor.capture());
+    assertTrue(sqlCaptor.getValue().getSql().contains("sort_keys"));
+
+    assertNotNull(result);
+    assertEquals((Object) 1615159728L, result.getTimestamp());
+    assertEquals((Object) 100L, result.getSCN());
+    assertEquals(
+        "[1615159728000, 100, 0xffffff.ffffffff.ffff, 51]", result.getSortKeys().toString());
   }
 
   @Test

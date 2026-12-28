@@ -63,9 +63,23 @@ public abstract class ChangeEventSequence implements Comparable<ChangeEventSeque
   @Nullable
   protected Integer compareSortKeys(
       ChangeEventSequence other, Comparator<String> stringComparator) {
-    if (sortKeys == null || other.getSortKeys() == null) {
+    return compareSortKeysFromIndex(other, /* startIndex= */ 0, stringComparator);
+  }
+
+  /**
+   * Compares Datastream {@code sort_keys} starting from {@code startIndex} (inclusive) when both
+   * sequences have {@code sort_keys} with at least {@code startIndex + 1} elements, or returns null
+   * otherwise so the caller can fall back to source-specific fields.
+   */
+  @Nullable
+  protected Integer compareSortKeysFromIndex(
+      ChangeEventSequence other, int startIndex, Comparator<String> stringComparator) {
+    if (sortKeys == null
+        || other.getSortKeys() == null
+        || sortKeys.getValues().size() <= startIndex
+        || other.getSortKeys().getValues().size() <= startIndex) {
       return null;
     }
-    return sortKeys.compareTo(other.getSortKeys(), stringComparator);
+    return sortKeys.compareTo(other.getSortKeys(), startIndex, stringComparator);
   }
 }
