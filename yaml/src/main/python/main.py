@@ -105,7 +105,10 @@ def _get_pipeline_yaml(argv):
 def _load_options_map(template_section):
     """Loads parameter group definitions referenced by `options_file`."""
     options_map = {}
-    for name in (template_section.get('options_file') or []):
+    options_files = template_section.get('options_file') or []
+    if isinstance(options_files, str):
+        options_files = [options_files]
+    for name in options_files:
         try:
             with FileSystems.open(f"options/{name}.yaml") as f:
                 options_data = yaml.safe_load(f)

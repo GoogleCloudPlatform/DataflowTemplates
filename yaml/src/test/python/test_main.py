@@ -476,5 +476,24 @@ class TestMain(unittest.TestCase):
             {},
         )
 
+    @patch('main.FileSystems')
+    def test_get_password_param_names_accepts_string_options_file(self, mock_fs):
+        options_content = """
+        options:
+            - name: db_common_options
+              parameters:
+                  - name: password
+                    type: password
+        """
+        mock_fs.open.side_effect = lambda _path: mock_open(read_data=options_content)()
+        yaml_content = """
+        template:
+            options_file: db_options
+            parameters:
+                - db_common_options
+        """
+        self.assertEqual(main._get_password_param_names(yaml_content), {'password'})
+        mock_fs.open.assert_called_once_with('options/db_options.yaml')
+
 if __name__ == '__main__':
     unittest.main()
