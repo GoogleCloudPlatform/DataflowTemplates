@@ -37,8 +37,9 @@ import java.util.regex.Pattern;
  * RFC 3339. {@link UnsupportedTable}s cover Oracle types Datastream cannot replicate: only the row
  * count is checked.
  *
- * <p>The PostgreSQL-dialect test uses the same Oracle tables, rows and expected values, with the
- * PostgreSQL equivalent of each Spanner type (see {@link #postgresTables()}).
+ * <p>The PostgreSQL-dialect test uses the same Oracle tables and rows, with the PostgreSQL
+ * equivalent of each Spanner type and full PostgreSQL {@code numeric} scale where GoogleSQL {@code
+ * NUMERIC} rounds to 9 fractional digits (see {@link #postgresTables()}).
  *
  * <p>Types and values that are not tested:
  *
@@ -388,6 +389,13 @@ final class OracleDataTypesTestData {
   /** Spanner NUMERIC scale is 9: 3.141592653589793 is rounded (HALF_UP) to 3.141592654. */
   private static final List<String> BINARY_DOUBLE_TO_NUMERIC_VALUES =
       values("0", null, "3.141592654", "-12.5", "12345");
+
+  /**
+   * Spanner PostgreSQL {@code numeric} preserves full source scale (up to 16,383 fractional
+   * digits), unlike GoogleSQL {@code NUMERIC} which rounds to 9 fractional digits.
+   */
+  private static final List<String> PG_BINARY_DOUBLE_TO_NUMERIC_VALUES =
+      values("0", null, "3.141592653589793", "-12.5", "12345");
 
   private static final List<String> INTEGER_TO_NUMERIC_VALUES =
       values("0", null, "12345", "99999999999999999999999999999", "-99999999999999999999999999999");
@@ -810,16 +818,23 @@ final class OracleDataTypesTestData {
   }
 
   /**
-   * Type mapping tables of the PostgreSQL-dialect test: the same tables, rows and expected values
-   * as {@link #tables()}, with the PostgreSQL equivalent of each Spanner type, as created by {@code
-   * oracle-POSTGRESQL-spanner-schema.sql}.
+   * Type mapping tables of the PostgreSQL-dialect test: the same tables and rows as {@link
+   * #tables()}, with the PostgreSQL equivalent of each Spanner type (as created by {@code
+   * oracle-POSTGRESQL-spanner-schema.sql}) and full PostgreSQL {@code numeric} scale for {@code
+   * binary_double_to_numeric_table}.
    */
   static List<TypeTable> postgresTables() {
     return tables().stream()
         .map(
             t ->
                 new TypeTable(
-                    t.table(), t.sourceType(), postgresType(t.spannerType()), t.pk(), t.values()))
+                    t.table(),
+                    t.sourceType(),
+                    postgresType(t.spannerType()),
+                    t.pk(),
+                    "binary_double_to_numeric_table".equals(t.table())
+                        ? PG_BINARY_DOUBLE_TO_NUMERIC_VALUES
+                        : t.values()))
         .toList();
   }
 
