@@ -42,6 +42,7 @@ from typing import Union
 
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
+import idna
 import requests
 from urllib3.exceptions import LocationParseError
 from urllib3.util import parse_url
@@ -517,12 +518,6 @@ class _RateLimitAlerts(beam.DoFn):
         window_str, gap_sec, self._cooldown_seconds)
 
 
-_VALID_DNS_HOST_RE = re.compile(
-    r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
-    r'(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$'
-)
-
-
 def _attaches_google_credentials(endpoint, restrict_to_google_apis=True):
   """Returns whether webhook requests to ``endpoint`` carry Google credentials.
 
@@ -540,9 +535,11 @@ def _attaches_google_credentials(endpoint, restrict_to_google_apis=True):
     return False
   if not restrict_to_google_apis:
     return True
-  if not _VALID_DNS_HOST_RE.fullmatch(host):
+  try:
+    ascii_host = idna.encode(host, std3_rules=True).decode('ascii')
+  except idna.IDNAError:
     return False
-  return host == 'googleapis.com' or host.endswith('.googleapis.com')
+  return ascii_host == 'googleapis.com' or ascii_host.endswith('.googleapis.com')
 
 
 class _PostAnomalyToWebhook(beam.DoFn):
