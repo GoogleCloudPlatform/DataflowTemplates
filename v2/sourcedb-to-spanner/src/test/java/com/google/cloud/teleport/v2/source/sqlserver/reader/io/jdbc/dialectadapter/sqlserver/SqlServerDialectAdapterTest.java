@@ -25,6 +25,13 @@ import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
@@ -53,6 +60,49 @@ public class SqlServerDialectAdapterTest {
 
   private JdbcSchemaReference sourceSchemaReference;
   private SqlServerDialectAdapter adapter;
+
+  private static PhysicalPartitionTarget samplePhysicalPartitionTarget() {
+    return PhysicalPartitionTarget.builder()
+        .setMinPartitionBytes(1024L * 1024L)
+        .setTargetPartitionBytes(32L * 1024L * 1024L)
+        .setMaxPartitionBytes(256L * 1024L * 1024L)
+        .build();
+  }
+
+  private static PartitionColumn partitionCol(String colName) {
+    return PartitionColumn.builder()
+        .setColumnName(colName)
+        .setColumnClass(Long.class)
+        .setColumnTypeName("bigint")
+        .build();
+  }
+
+  private static TableSplitSpecification primaryKeySpec(
+      String tableName, ImmutableList<String> columnNames) {
+    ImmutableList<PartitionColumn> columns =
+        columnNames.stream()
+            .map(SqlServerDialectAdapterTest::partitionCol)
+            .collect(ImmutableList.toImmutableList());
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(
+            TableIdentifier.builder().setDataSourceId("ds").setTableName(tableName).build())
+        .setPartitionColumns(columns)
+        .setApproxRowCount(100L)
+        .build();
+  }
+
+  private static TableSplitSpecification physicalPartitionSpec(String tableName) {
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(
+            TableIdentifier.builder().setDataSourceId("ds").setTableName(tableName).build())
+        .setApproxRowCount(100L)
+        .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+        .setPartitionMetadata(
+            PhysicalPartitionMetadata.create(
+                PhysicalPartitionTable.builder().setOwner("dbo").setTableName(tableName).build(),
+                samplePhysicalPartitionTarget()))
+        .build();
+  }
 
   @Before
   public void setUp() {
@@ -263,8 +313,14 @@ public class SqlServerDialectAdapterTest {
 
   @Test
   public void testGetReadAndCountQueries() {
-    assertEquals("SELECT * FROM table1", adapter.getReadQuery("table1", ImmutableList.of()));
-    assertThat(adapter.getReadQuery("table1", ImmutableList.of("id"))).contains("WHERE");
+    TableSplitSpecification emptyColsSpec = primaryKeySpec("table1", ImmutableList.of());
+    TableSplitSpecification withIdSpec = primaryKeySpec("table1", ImmutableList.of("id"));
+    assertEquals("SELECT * FROM table1", adapter.getReadQuery(emptyColsSpec, null));
+    assertThat(adapter.getReadQuery(withIdSpec, null)).contains("WHERE");
+
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> adapter.getReadQuery(physicalPartitionSpec("table1"), null));
 
     assertEquals(
         "SELECT COUNT(*) FROM table1", adapter.getCountQuery("table1", ImmutableList.of(), 1000L));
