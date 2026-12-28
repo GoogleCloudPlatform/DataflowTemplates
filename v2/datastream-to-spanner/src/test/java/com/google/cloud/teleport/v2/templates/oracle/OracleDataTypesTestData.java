@@ -467,7 +467,8 @@ final class OracleDataTypesTestData {
           null,
           "2024-01-15T05:00:45.123456Z",
           "2024-03-01T04:00:00Z",
-          "2024-07-01T16:00:00Z");
+          "2024-07-01T16:00:00Z",
+          "2024-07-01T12:00:00Z");
 
   /** Expected value assumes epoch microseconds (UTC). */
   private static final List<String> TIMESTAMP_TZ_TO_INT64_VALUES =
@@ -477,7 +478,8 @@ final class OracleDataTypesTestData {
           null,
           "1705294845123456",
           "1709265600000000",
-          "1719849600000000");
+          "1719849600000000",
+          "1719835200000000");
 
   private static final List<String> TIMESTAMP_LTZ_PK_VALUES =
       values(
@@ -485,7 +487,8 @@ final class OracleDataTypesTestData {
           "9999-12-31T23:59:59.999999Z",
           "2024-01-15T05:00:45.123456Z",
           "2024-03-01T04:00:00Z",
-          "2024-07-01T16:00:00Z");
+          "2024-07-01T16:00:00Z",
+          "2024-07-01T12:00:00Z");
 
   private static final List<String> RAW_VALUES =
       values(

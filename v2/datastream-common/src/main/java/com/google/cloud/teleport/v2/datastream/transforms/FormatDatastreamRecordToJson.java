@@ -706,7 +706,9 @@ public class FormatDatastreamRecordToJson
                   ZoneOffset.UTC);
           ZoneOffset offset =
               ZoneOffset.ofTotalSeconds(
-                  getOrDefault(element, "offset", (Number) 0).intValue() / 1000);
+                  (int)
+                      TimeUnit.MILLISECONDS.toSeconds(
+                          getOrDefault(element, "offset", (Number) 0).longValue()));
           OffsetDateTime utcDateTime =
               localDateTime.atOffset(offset).withOffsetSameInstant(ZoneOffset.UTC);
           // BigQuery only has UTC timestamps so we convert to UTC and adjust
