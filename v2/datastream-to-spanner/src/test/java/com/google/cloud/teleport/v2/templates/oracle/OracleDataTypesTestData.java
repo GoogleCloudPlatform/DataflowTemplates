@@ -45,9 +45,6 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li><b>TIMESTAMP WITH TIME ZONE</b> (scenario C): Oracle ORA-02329: TIMESTAMP WITH TIME ZONE
  *       cannot be a primary key.
- *   <li><b>TIMESTAMP WITH (LOCAL) TIME ZONE: 0001-01-01 / 9999-12-31</b> (scenario A/B/C): Open
- *       template bug: micros-&gt;nanos long overflow outside ~1677-09-21..2262-04-11
- *       (FormatDatastreamRecordToJson). Replaced by 1700-01-01 / 2200-12-31.
  *   <li><b>TIMESTAMP WITH (LOCAL) TIME ZONE: non-UTC offsets / region names</b> (scenario A/B/C):
  *       Open bug: for Oracle, Datastream sends the local wall-clock time plus the offset, and the
  *       template treats the wall clock as the instant (offset ignored). Only UTC values are
@@ -469,8 +466,8 @@ final class OracleDataTypesTestData {
 
   private static final List<String> TIMESTAMP_TZ_VALUES =
       values(
-          "1700-01-01T00:00:00Z",
-          "2200-12-31T23:59:59.999999Z",
+          "0001-01-01T00:00:00Z",
+          "9999-12-31T23:59:59.999999Z",
           null,
           "2024-01-15T10:30:45.123456Z",
           "2024-02-29T23:00:00Z",
@@ -479,8 +476,8 @@ final class OracleDataTypesTestData {
   /** Expected value assumes epoch microseconds (UTC). */
   private static final List<String> TIMESTAMP_TZ_TO_INT64_VALUES =
       values(
-          "-8520336000000000",
-          "7289654399999999",
+          "-62135596800000000",
+          "253402300799999999",
           null,
           "1705314645123456",
           "1709247600000000",
@@ -488,8 +485,8 @@ final class OracleDataTypesTestData {
 
   private static final List<String> TIMESTAMP_LTZ_PK_VALUES =
       values(
-          "1700-01-01T00:00:00Z",
-          "2200-12-31T23:59:59.999999Z",
+          "0001-01-01T00:00:00Z",
+          "9999-12-31T23:59:59.999999Z",
           "2024-01-15T10:30:45.123456Z",
           "2024-02-29T23:00:00Z",
           "2024-07-01T12:00:00Z");

@@ -69,11 +69,10 @@ import org.slf4j.LoggerFactory;
  *       FormatDatastreamRecordToJson} renders that record as an ISO-8601 UTC wall-clock string, so
  *       these columns are asserted as TIMESTAMP, STRING (ISO-8601) and primary keys; {@code
  *       datetime2} values are truncated to microsecond precision by Datastream.
- *   <li>{@code FormatDatastreamRecordToJson} converts {@code datetimeoffset} via {@code micros *
- *       1000} into a nanosecond {@code long}, which overflows outside ~1677..2262, and ignores the
- *       record's offset (Datastream encodes the local wall-clock plus the offset), so non-UTC
- *       values land shifted by their offset. Only in-range, UTC-offset values are used for {@code
- *       datetimeoffset*} tables.
+ *   <li>{@code FormatDatastreamRecordToJson} ignores the offset of the {@code timestampTz} record
+ *       (Datastream encodes the local wall-clock plus the offset), so non-UTC {@code
+ *       datetimeoffset} values land shifted by their offset. Only UTC-offset values are used for
+ *       {@code datetimeoffset*} tables.
  *   <li>SQL Server CDC records computed columns as NULL. When the computed column is the source
  *       primary key, CDC DELETE/INSERT events cannot be applied due to a bug, so expectations for
  *       {@code generated_pk_column} and {@code generated_to_non_generated_column} are skipped.
@@ -619,27 +618,29 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
             "0001-01-01T00:00:00Z",
             "9999-12-31T23:59:59.999999000Z"));
 
-    // TODO: Out-of-range datetimeoffset values (0001-01-01 / 9999-12-31) overflow in
-    // FormatDatastreamRecordToJson (see class javadoc); only in-range boundaries are asserted.
     expectedData.put(
         "datetimeoffset",
         createRows(
             "datetimeoffset",
             "2022-08-05T08:23:11.123456000Z",
-            "1900-01-01T00:00:00Z",
-            "2200-12-31T23:59:59.999999000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z",
             "NULL"));
     expectedData.put(
         "datetimeoffset_to_string",
         createRows(
             "datetimeoffset_to_string",
             "2022-08-05T08:23:11.123456Z",
-            "1900-01-01T00:00:00Z",
-            "2200-12-31T23:59:59.999999Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999Z",
             "NULL"));
     expectedData.put(
         "datetimeoffset_pk",
-        createRows("datetimeoffset_pk", "2022-08-05T08:23:11.123456000Z", "1900-01-01T00:00:00Z"));
+        createRows(
+            "datetimeoffset_pk",
+            "2022-08-05T08:23:11.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z"));
 
     expectedData.put(
         "datetime",

@@ -636,11 +636,8 @@ public class GenericRecordTypeConvertor {
       return LocalTime.ofNanoOfDay(nanoseconds).format(DateTimeFormatter.ISO_LOCAL_TIME);
     } else if (fieldSchema.getLogicalType() instanceof LogicalTypes.TimestampMicros) {
       // We cannot convert to nanoseconds directly here since that can overflow for Long.
-      Long micros = Long.valueOf(recordValue.toString());
-      Instant timestamp =
-          Instant.ofEpochSecond(
-              TimeUnit.MICROSECONDS.toSeconds(micros),
-              (micros % TimeUnit.SECONDS.toMicros(1)) * TimeUnit.MICROSECONDS.toNanos(1));
+      long micros = Long.parseLong(recordValue.toString());
+      Instant timestamp = instantFromEpochMicros(micros);
       return timestamp.atOffset(ZoneOffset.UTC).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     } else if (fieldSchema.getLogicalType() instanceof LogicalTypes.TimestampMillis) {
       Instant timestamp = Instant.ofEpochMilli(Long.valueOf(recordValue.toString()));
@@ -702,12 +699,9 @@ public class GenericRecordTypeConvertor {
       return null;
     }
     if (fieldSchema.getName().equals("timestampTz")) {
-      Long nanoseconds =
-          Long.valueOf(element.get("timestamp").toString()) * TimeUnit.MICROSECONDS.toNanos(1);
-      Instant timestamp =
-          Instant.ofEpochSecond(
-              TimeUnit.NANOSECONDS.toSeconds(nanoseconds),
-              nanoseconds % TimeUnit.SECONDS.toNanos(1));
+      // Avoid converting epoch micros directly to nanos (overflows signed long outside 1677-2262).
+      long micros = Long.parseLong(element.get("timestamp").toString());
+      Instant timestamp = instantFromEpochMicros(micros);
       // Offset comes in milliseconds
       ZoneOffset offset =
           ZoneOffset.ofTotalSeconds(Integer.valueOf(element.get("offset").toString()) / 1000);
@@ -739,12 +733,9 @@ public class GenericRecordTypeConvertor {
       return offsetTime.format(DateTimeFormatter.ISO_OFFSET_TIME);
     } else if (fieldSchema.getName().equals("datetime")) {
       // Convert to timestamp string.
-      Long totalMicros = TimeUnit.DAYS.toMicros(Long.valueOf(element.get("date").toString()));
-      totalMicros += Long.valueOf(element.get("time").toString());
-      Instant timestamp =
-          Instant.ofEpochSecond(
-              TimeUnit.MICROSECONDS.toSeconds(totalMicros),
-              TimeUnit.MICROSECONDS.toNanos(totalMicros % TimeUnit.SECONDS.toMicros(1)));
+      long totalMicros = TimeUnit.DAYS.toMicros(Long.parseLong(element.get("date").toString()));
+      totalMicros += Long.parseLong(element.get("time").toString());
+      Instant timestamp = instantFromEpochMicros(totalMicros);
       return timestamp.atOffset(ZoneOffset.UTC).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     } else if (fieldSchema.getName().equals("interval")) {
       int months = ((Number) getOrDefault(element, "months", 0)).intValue();
@@ -811,6 +802,12 @@ public class GenericRecordTypeConvertor {
               "Unknown field schema %s for 'Record' type in %s for field %s",
               fieldSchema.getName(), element, fieldName));
     }
+  }
+
+  private static Instant instantFromEpochMicros(long micros) {
+    return Instant.ofEpochSecond(
+        Math.floorDiv(micros, TimeUnit.SECONDS.toMicros(1)),
+        TimeUnit.MICROSECONDS.toNanos(Math.floorMod(micros, TimeUnit.SECONDS.toMicros(1))));
   }
 
   private static <T> T getOrDefault(GenericRecord element, String name, T def) {

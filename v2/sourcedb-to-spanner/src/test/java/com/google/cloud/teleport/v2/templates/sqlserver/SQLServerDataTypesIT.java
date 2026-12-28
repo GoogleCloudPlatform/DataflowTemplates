@@ -352,10 +352,20 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
         "real_to_string",
         createRows("real_to_string", "-3.4E38", "3.4E38", "12.34", "0.0", "NULL"));
 
-    expectedData.put("date", createRows("date", "0001-01-01", "9999-12-31", "2022-09-17", "NULL"));
+    expectedData.put(
+        "date",
+        createRows(
+            "date", "0001-01-01", "9999-12-31", "2022-09-17", "NULL", "1582-10-04", "1582-10-10"));
     expectedData.put(
         "date_to_string",
-        createRows("date_to_string", "0001-01-01", "9999-12-31", "2022-09-17", "NULL"));
+        createRows(
+            "date_to_string",
+            "0001-01-01",
+            "9999-12-31",
+            "2022-09-17",
+            "NULL",
+            "1582-10-04",
+            "1582-10-10"));
     expectedData.put("date_pk", createRows("date_pk", "0001-01-01", "9999-12-31", "2022-09-17"));
 
     expectedData.put(
@@ -382,7 +392,9 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
             "NULL",
-            "2020-06-15T12:30:45.123456700Z"));
+            "2020-06-15T12:30:45.123456700Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456700Z"));
     expectedData.put(
         "datetime2_to_string",
         createRows(
@@ -391,7 +403,9 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
             "NULL",
-            "2020-06-15T12:30:45.1234567Z"));
+            "2020-06-15T12:30:45.1234567Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.1234567Z"));
     expectedData.put(
         "datetime2_pk",
         createRows(
@@ -433,7 +447,9 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "1998-01-23T12:45:56Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "1753-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.997000000Z"));
     expectedData.put(
         "datetime_to_string",
         createRows(
@@ -441,7 +457,9 @@ public class SQLServerDataTypesIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "1998-01-23T12:45:56Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "1753-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.997Z"));
     expectedData.put(
         "datetime_pk",
         createRows(
