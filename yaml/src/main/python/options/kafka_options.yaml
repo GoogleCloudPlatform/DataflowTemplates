@@ -83,3 +83,10 @@ options:
         example: '{"type": "record", "name": "User", "fields": [{"name": "name", "type": "string"}]}'
         required: false
         type: text
+      - order: 12
+        name: "withGcpAdc"
+        description: "Use Google Application Default Credentials (ADC) for Google Managed Kafka authentication."
+        help: "Whether to use Google Application Default Credentials (ADC) for authenticating with a Google Managed Kafka cluster."
+        example: false
+        required: false
+        type: boolean

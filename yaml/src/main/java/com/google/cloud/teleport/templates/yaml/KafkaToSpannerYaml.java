@@ -159,8 +159,19 @@ public interface KafkaToSpannerYaml {
           "{\"type\": \"record\", \"name\": \"User\", \"fields\": [{\"name\": \"name\", \"type\": \"string\"}]}")
   String getSchema();
 
-  @TemplateParameter.Text(
+  @TemplateParameter.Boolean(
       order = 12,
+      name = "withGcpAdc",
+      optional = true,
+      description =
+          "Use Google Application Default Credentials (ADC) for Google Managed Kafka authentication.",
+      helpText =
+          "Whether to use Google Application Default Credentials (ADC) for authenticating with a Google Managed Kafka cluster.",
+      example = "False")
+  Boolean getWithGcpAdc();
+
+  @TemplateParameter.Text(
+      order = 13,
       name = "projectId",
       optional = true,
       description = "Cloud Spanner Project ID.",
@@ -169,7 +180,7 @@ public interface KafkaToSpannerYaml {
   String getProjectId();
 
   @TemplateParameter.Text(
-      order = 13,
+      order = 14,
       name = "instanceId",
       optional = false,
       description = "Cloud Spanner Instance ID.",
@@ -179,7 +190,7 @@ public interface KafkaToSpannerYaml {
   String getInstanceId();
 
   @TemplateParameter.Text(
-      order = 14,
+      order = 15,
       name = "databaseId",
       optional = false,
       description = "Cloud Spanner Database ID.",
@@ -189,7 +200,7 @@ public interface KafkaToSpannerYaml {
   String getDatabaseId();
 
   @TemplateParameter.Text(
-      order = 15,
+      order = 16,
       name = "tableId",
       optional = false,
       description = "Cloud Spanner Table ID.",
@@ -199,7 +210,7 @@ public interface KafkaToSpannerYaml {
   String getTableId();
 
   @TemplateParameter.Text(
-      order = 16,
+      order = 17,
       name = "type",
       optional = true,
       description = "The type of windowing to apply.",
@@ -210,7 +221,7 @@ public interface KafkaToSpannerYaml {
   String getType();
 
   @TemplateParameter.Integer(
-      order = 17,
+      order = 18,
       name = "size",
       optional = true,
       description = "The window size in seconds.",

@@ -159,8 +159,19 @@ public interface KafkaToBigQueryYaml {
           "{\"type\": \"record\", \"name\": \"User\", \"fields\": [{\"name\": \"name\", \"type\": \"string\"}]}")
   String getSchema();
 
-  @TemplateParameter.Text(
+  @TemplateParameter.Boolean(
       order = 12,
+      name = "withGcpAdc",
+      optional = true,
+      description =
+          "Use Google Application Default Credentials (ADC) for Google Managed Kafka authentication.",
+      helpText =
+          "Whether to use Google Application Default Credentials (ADC) for authenticating with a Google Managed Kafka cluster.",
+      example = "False")
+  Boolean getWithGcpAdc();
+
+  @TemplateParameter.Text(
+      order = 13,
       name = "table",
       optional = false,
       description = "BigQuery table",
@@ -171,7 +182,7 @@ public interface KafkaToBigQueryYaml {
   String getTable();
 
   @TemplateParameter.Text(
-      order = 13,
+      order = 14,
       name = "createDisposition",
       optional = true,
       description = "How to create",
@@ -182,7 +193,7 @@ public interface KafkaToBigQueryYaml {
   String getCreateDisposition();
 
   @TemplateParameter.Text(
-      order = 14,
+      order = 15,
       name = "writeDisposition",
       optional = true,
       description = "How to write",
@@ -193,7 +204,7 @@ public interface KafkaToBigQueryYaml {
   String getWriteDisposition();
 
   @TemplateParameter.Integer(
-      order = 15,
+      order = 16,
       name = "numStreams",
       optional = true,
       description = "Number of streams for BigQuery Storage Write API",
@@ -204,7 +215,7 @@ public interface KafkaToBigQueryYaml {
   Integer getNumStreams();
 
   @TemplateParameter.Text(
-      order = 16,
+      order = 17,
       name = "outputDeadletterTable",
       optional = false,
       description = "The dead-letter table name to output failed messages to BigQuery",
