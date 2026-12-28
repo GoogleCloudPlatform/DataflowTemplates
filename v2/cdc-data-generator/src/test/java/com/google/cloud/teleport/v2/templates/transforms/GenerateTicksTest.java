@@ -18,6 +18,7 @@ package com.google.cloud.teleport.v2.templates.transforms;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
+import com.google.cloud.teleport.v2.templates.dofn.PartitionTicksFn;
 import com.google.cloud.teleport.v2.templates.dofn.ScaleTicksFn;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorSchema;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorTable;
@@ -31,6 +32,7 @@ import org.apache.beam.sdk.testing.TestPipeline;
 import org.apache.beam.sdk.transforms.Count;
 import org.apache.beam.sdk.transforms.Create;
 import org.apache.beam.sdk.transforms.View;
+import org.apache.beam.sdk.values.KV;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PCollectionView;
 import org.joda.time.Instant;
@@ -86,20 +88,26 @@ public class GenerateTicksTest {
                     "B", child("B", "A", 100),
                     "C", root("C", 50)))
             .build();
-    assertEquals(60, ScaleTicksFn.totalRootQps(schema));
+    assertEquals(60, PartitionTicksFn.totalRootQps(schema));
   }
 
   @Test
   public void testTotalRootQps_emptySchemaIsZero() {
     DataGeneratorSchema schema = DataGeneratorSchema.builder().tables(ImmutableMap.of()).build();
-    assertEquals(0, ScaleTicksFn.totalRootQps(schema));
+    assertEquals(0, PartitionTicksFn.totalRootQps(schema));
   }
 
   @Test
   public void testTotalRootQps_allNonRoot() {
     DataGeneratorSchema schema =
         DataGeneratorSchema.builder().tables(ImmutableMap.of("B", child("B", "A", 100))).build();
-    assertEquals(0, ScaleTicksFn.totalRootQps(schema));
+    assertEquals(0, PartitionTicksFn.totalRootQps(schema));
+  }
+
+  @Test
+  public void testGenerateTicks_nonPositiveMaxPartitionsThrows() {
+    assertThrows(IllegalArgumentException.class, () -> new GenerateTicks(null, 0));
+    assertThrows(IllegalArgumentException.class, () -> new GenerateTicks(null, -5));
   }
 
   @Test
@@ -148,8 +156,8 @@ public class GenerateTicksTest {
             .apply("Input", Create.of(buildInstantSequence(inputCount)))
             .apply("GenerateTicks", new GenerateTicks(schemaView, 10));
 
-    PAssert.thatSingleton(output.apply("Count", Count.globally()))
-        .isEqualTo((long) inputCount * 1003);
+    PAssert.that(output.apply("CountPerMillis", Count.perElement()))
+        .containsInAnyOrder(KV.of(0L, 1003L), KV.of(1L, 1003L), KV.of(2L, 1003L));
     pipeline.run();
   }
 

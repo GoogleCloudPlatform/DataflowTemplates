@@ -15,9 +15,6 @@
  */
 package com.google.cloud.teleport.v2.templates.dofn;
 
-import com.google.cloud.teleport.v2.templates.model.DataGeneratorSchema;
-import com.google.cloud.teleport.v2.templates.model.DataGeneratorTable;
-import com.google.common.annotations.VisibleForTesting;
 import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.values.KV;
 
@@ -39,17 +36,5 @@ public class ScaleTicksFn extends DoFn<KV<Integer, KV<Long, Integer>>, Long> {
     for (int i = 0; i < count; i++) {
       out.output(millis);
     }
-  }
-
-  /** Sum {@code insertQps} across every root table in the schema. */
-  @VisibleForTesting
-  public static int totalRootQps(DataGeneratorSchema schema) {
-    int total = 0;
-    for (DataGeneratorTable table : schema.tables().values()) {
-      if (table.isRoot()) {
-        total += table.insertQps();
-      }
-    }
-    return total;
   }
 }

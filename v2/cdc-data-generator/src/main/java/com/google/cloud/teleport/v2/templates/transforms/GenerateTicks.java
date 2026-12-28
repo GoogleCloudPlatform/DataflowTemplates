@@ -15,22 +15,19 @@
  */
 package com.google.cloud.teleport.v2.templates.transforms;
 
+import com.google.cloud.teleport.v2.templates.dofn.PartitionTicksFn;
 import com.google.cloud.teleport.v2.templates.dofn.ScaleTicksFn;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorSchema;
 import com.google.common.annotations.VisibleForTesting;
 import org.apache.beam.sdk.coders.KvCoder;
 import org.apache.beam.sdk.coders.VarIntCoder;
 import org.apache.beam.sdk.coders.VarLongCoder;
-import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.transforms.PTransform;
 import org.apache.beam.sdk.transforms.ParDo;
 import org.apache.beam.sdk.transforms.Redistribute;
-import org.apache.beam.sdk.values.KV;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PCollectionView;
 import org.joda.time.Instant;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * {@link PTransform} that takes a stream of periodic impulses (1 tick per second) and expands each
@@ -72,53 +69,5 @@ public class GenerateTicks
         .setCoder(KvCoder.of(VarIntCoder.of(), KvCoder.of(VarLongCoder.of(), VarIntCoder.of())))
         .apply("RedistributeSubTicks", Redistribute.byKey())
         .apply("ScaleTicks", ParDo.of(new ScaleTicksFn()));
-  }
-
-  /**
-   * Splits each 1-second {@link Instant} pulse into {@code min(totalQps, maxPartitions)} sub-tick
-   * descriptors {@code KV<partitionId, KV<millis, count>>} such that the sum of {@code count}
-   * across all partitions equals {@code totalQps} exactly.
-   */
-  private static class PartitionTicksFn extends DoFn<Instant, KV<Integer, KV<Long, Integer>>> {
-
-    private static final Logger LOG = LoggerFactory.getLogger(PartitionTicksFn.class);
-
-    private final PCollectionView<DataGeneratorSchema> schemaView;
-    private final int maxPartitions;
-    private transient DataGeneratorSchema cachedSchema;
-    private transient int cachedTotalQps;
-
-    PartitionTicksFn(PCollectionView<DataGeneratorSchema> schemaView, int maxPartitions) {
-      this.schemaView = schemaView;
-      this.maxPartitions = maxPartitions;
-    }
-
-    @ProcessElement
-    public void processElement(ProcessContext c) {
-      DataGeneratorSchema schema = c.sideInput(schemaView);
-
-      if (cachedSchema != schema) {
-        cachedTotalQps = ScaleTicksFn.totalRootQps(schema);
-        cachedSchema = schema;
-        LOG.info("Total QPS resolved to: {}", cachedTotalQps);
-      }
-
-      if (cachedTotalQps <= 0) {
-        throw new IllegalStateException(
-            "Total QPS must be greater than zero. Found: "
-                + cachedTotalQps
-                + " . Please verify your config.");
-      }
-
-      long millis = c.element().getMillis();
-      int numPartitions = Math.min(cachedTotalQps, maxPartitions);
-      int baseCount = cachedTotalQps / numPartitions;
-      int remainder = cachedTotalQps % numPartitions;
-
-      for (int partition = 0; partition < numPartitions; partition++) {
-        int count = baseCount + (partition < remainder ? 1 : 0);
-        c.output(KV.of(partition, KV.of(millis, count)));
-      }
-    }
   }
 }
