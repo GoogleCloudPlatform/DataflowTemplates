@@ -15,6 +15,9 @@
  */
 package com.google.cloud.teleport.v2.templates.datastream;
 
+import java.util.Comparator;
+import javax.annotation.Nullable;
+
 /**
  * Abstract class that will be the super class of classes that will contain event sequence
  * information for all databases.
@@ -23,7 +26,46 @@ public abstract class ChangeEventSequence implements Comparable<ChangeEventSeque
 
   private final String sourceDatabaseType;
 
+  // Datastream sort_keys of the event, or null if the event or shadow table row has none.
+  @Nullable private final SortKeys sortKeys;
+
   protected ChangeEventSequence(String sourceDatabaseType) {
+    this(sourceDatabaseType, null);
+  }
+
+  protected ChangeEventSequence(String sourceDatabaseType, @Nullable SortKeys sortKeys) {
     this.sourceDatabaseType = sourceDatabaseType;
+    this.sortKeys = sortKeys;
+  }
+
+  @Nullable
+  public SortKeys getSortKeys() {
+    return sortKeys;
+  }
+
+  /**
+   * Returns the order by Datastream sort_keys when both sequences have them, or null otherwise (for
+   * example a shadow table row written before sort_keys were stored), in which case the
+   * source-specific order applies.
+   */
+  @Nullable
+  protected Integer compareSortKeys(ChangeEventSequence other) {
+    if (sortKeys == null || other.getSortKeys() == null) {
+      return null;
+    }
+    return sortKeys.compareTo(other.getSortKeys());
+  }
+
+  /**
+   * Same as {@link #compareSortKeys(ChangeEventSequence)}, using {@code stringComparator} when both
+   * elements at an index are strings (for example Oracle LogMiner hex {@code rs_id} values).
+   */
+  @Nullable
+  protected Integer compareSortKeys(
+      ChangeEventSequence other, Comparator<String> stringComparator) {
+    if (sortKeys == null || other.getSortKeys() == null) {
+      return null;
+    }
+    return sortKeys.compareTo(other.getSortKeys(), stringComparator);
   }
 }

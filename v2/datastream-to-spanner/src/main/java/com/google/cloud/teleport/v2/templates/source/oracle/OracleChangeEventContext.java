@@ -87,6 +87,8 @@ class OracleChangeEventContext extends ChangeEventContext {
         .set(getSafeShadowColumn(OracleDsToSpSourceConnector.ORACLE_SCN_KEY))
         .to(Value.int64(changeEventSCN));
 
+    addSortKeysToShadowMutation(builder, shadowDdl);
+
     return builder.build();
   }
 }
