@@ -135,14 +135,20 @@ public interface DialectAdapter extends RetriableSchemaDiscovery, UniformSplitte
    * The default returns an empty map so dialects that only support primary-key partitioning behave
    * as before.
    *
-   * <p>Implementations should return only eligible tables, throw a {@link SchemaDiscoveryException}
-   * naming any missing permission if a strategy applies but cannot be queried, and throw a {@link
-   * RetriableSchemaDiscoveryException} on transient errors.
+   * <p>Implementations should return a non-null map containing only eligible tables, throw a {@link
+   * SchemaDiscoveryException} naming any missing permission if a strategy applies but cannot be
+   * queried, and throw a {@link RetriableSchemaDiscoveryException} on transient errors.
+   *
+   * <p>Callers pass all {@code tables} in a single unbatched call (unlike {@link
+   * #discoverTableSchema} and {@link #discoverTableIndexes}), so implementations must handle large
+   * table lists without hitting SQL {@code IN}-clause limits (for example, by querying schema
+   * metadata once and filtering in Java, or batching internally).
    *
    * @param dataSource Provider for JDBC connection.
    * @param sourceSchemaReference Source database name and (optionally namespace)
-   * @param tables Tables to migrate.
-   * @return partition metadata for eligible tables, keyed by table name as given in {@code tables}.
+   * @param tables Tables to migrate (passed unbatched).
+   * @return non-null partition metadata for eligible tables, keyed by table name as given in {@code
+   *     tables}.
    */
   default ImmutableMap<String, PartitionMetadata> discoverPartitionMetadata(
       javax.sql.DataSource dataSource,

@@ -32,6 +32,7 @@ import static org.mockito.Mockito.when;
 import com.google.cloud.teleport.v2.reader.auth.dbauth.LocalCredentialsProvider;
 import com.google.cloud.teleport.v2.reader.io.exception.RetriableSchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
+import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryRetriesExhaustedException;
 import com.google.cloud.teleport.v2.reader.io.exception.SuitableIndexNotFoundException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
@@ -51,6 +52,7 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableRe
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.transforms.ReadWithUniformPartitions;
 import com.google.cloud.teleport.v2.reader.io.row.SourceRow;
+import com.google.cloud.teleport.v2.reader.io.schema.SchemaDiscoveryImpl;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo.IndexType;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceSchema;
@@ -104,9 +106,13 @@ public class JdbcIoWrapperTest {
   }
 
   @Before
-  public void initDerby() throws SQLException, ClassNotFoundException {
+  public void initDerby()
+      throws SQLException, ClassNotFoundException, RetriableSchemaDiscoveryException {
     // Creating testDB database
     Class.forName("org.apache.derby.jdbc.EmbeddedDriver");
+    lenient()
+        .when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
+        .thenReturn(ImmutableMap.of());
   }
 
   @Test
@@ -1525,23 +1531,32 @@ public class JdbcIoWrapperTest {
                 .setTargetPartitionBytes(32L * 1024L * 1024L)
                 .setMaxPartitionBytes(256L * 1024L * 1024L)
                 .build());
+    JdbcIOWrapperConfig config = partitionDiscoveryConfig();
+    SchemaDiscoveryImpl schemaDiscovery =
+        new SchemaDiscoveryImpl(mockDialectAdapter, config.schemaDiscoveryBackOff());
     when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
         .thenReturn(ImmutableMap.of("t1", heapMeta));
 
     assertThat(
             JdbcIoWrapper.discoverPartitionMetadata(
-                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1", "t2")))
+                config, schemaDiscovery, mockBasicDataSource, ImmutableList.of("t1", "t2")))
         .containsExactly("t1", heapMeta);
 
-    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any())).thenReturn(null);
     assertThat(
             JdbcIoWrapper.discoverPartitionMetadata(
-                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")))
+                config, schemaDiscovery, mockBasicDataSource, ImmutableList.of()))
         .isEmpty();
+
+    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any())).thenReturn(null);
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            JdbcIoWrapper.discoverPartitionMetadata(
+                config, schemaDiscovery, mockBasicDataSource, ImmutableList.of("t1")));
   }
 
   @Test
-  public void testDiscoverPartitionMetadata_retriesThenFallsBackToPrimaryKey() throws Exception {
+  public void testDiscoverPartitionMetadata_retriesAndThrowsWhenExhausted() throws Exception {
     PhysicalPartitionMetadata heapMeta =
         PhysicalPartitionMetadata.create(
             PhysicalPartitionTable.builder().setOwner("O").setTableName("t1").build(),
@@ -1550,6 +1565,9 @@ public class JdbcIoWrapperTest {
                 .setTargetPartitionBytes(32L * 1024L * 1024L)
                 .setMaxPartitionBytes(256L * 1024L * 1024L)
                 .build());
+    JdbcIOWrapperConfig config = partitionDiscoveryConfig();
+    SchemaDiscoveryImpl schemaDiscovery =
+        new SchemaDiscoveryImpl(mockDialectAdapter, config.schemaDiscoveryBackOff());
     when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
         .thenThrow(new RetriableSchemaDiscoveryException(new SQLException("transient")))
         .thenReturn(ImmutableMap.of("t1", heapMeta));
@@ -1557,21 +1575,25 @@ public class JdbcIoWrapperTest {
     // One retry succeeds.
     assertThat(
             JdbcIoWrapper.discoverPartitionMetadata(
-                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")))
+                config, schemaDiscovery, mockBasicDataSource, ImmutableList.of("t1")))
         .containsExactly("t1", heapMeta);
 
-    // Retries run out: all tables fall back to primary-key partitioning.
+    // Retries exhausted: fails fast with SchemaDiscoveryRetriesExhaustedException.
     when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
         .thenThrow(new RetriableSchemaDiscoveryException(new SQLException("transient")));
-    assertThat(
+    assertThrows(
+        SchemaDiscoveryRetriesExhaustedException.class,
+        () ->
             JdbcIoWrapper.discoverPartitionMetadata(
-                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")))
-        .isEmpty();
+                config, schemaDiscovery, mockBasicDataSource, ImmutableList.of("t1")));
     verify(mockDialectAdapter, times(4)).discoverPartitionMetadata(any(), any(), any());
   }
 
   @Test
   public void testDiscoverPartitionMetadata_fatalErrorFailsTheJob() throws Exception {
+    JdbcIOWrapperConfig config = partitionDiscoveryConfig();
+    SchemaDiscoveryImpl schemaDiscovery =
+        new SchemaDiscoveryImpl(mockDialectAdapter, config.schemaDiscoveryBackOff());
     when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
         .thenThrow(new SchemaDiscoveryException(new SQLException("grant SELECT on DBA_EXTENTS")));
 
@@ -1579,7 +1601,122 @@ public class JdbcIoWrapperTest {
         SchemaDiscoveryException.class,
         () ->
             JdbcIoWrapper.discoverPartitionMetadata(
-                partitionDiscoveryConfig(), mockBasicDataSource, ImmutableList.of("t1")));
+                config, schemaDiscovery, mockBasicDataSource, ImmutableList.of("t1")));
+  }
+
+  @Test
+  public void testGetPerSourceDiscovery_allowsPkLessAndUnsupportedPkPhysicalPartitionTables()
+      throws Exception {
+    SourceSchemaReference schemaRef =
+        SourceSchemaReference.ofJdbc(JdbcSchemaReference.builder().setDbName("testDB").build());
+    PhysicalPartitionTarget target =
+        PhysicalPartitionTarget.builder()
+            .setMinPartitionBytes(1024L * 1024L)
+            .setTargetPartitionBytes(32L * 1024L * 1024L)
+            .setMaxPartitionBytes(256L * 1024L * 1024L)
+            .build();
+    PhysicalPartitionMetadata pkLessMeta =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("O").setTableName("pk_less_heap").build(),
+            target);
+    PhysicalPartitionMetadata rawPkMeta =
+        PhysicalPartitionMetadata.create(
+            PhysicalPartitionTable.builder().setOwner("O").setTableName("raw_pk_heap").build(),
+            target);
+
+    when(mockDialectAdapter.discoverTables(any(), (SourceSchemaReference) any()))
+        .thenReturn(ImmutableList.of("pk_less_heap", "raw_pk_heap"));
+    when(mockDialectAdapter.discoverPartitionMetadata(any(), any(), any()))
+        .thenReturn(ImmutableMap.of("pk_less_heap", pkLessMeta, "raw_pk_heap", rawPkMeta));
+    // pk_less_heap has no index entry; raw_pk_heap only has an IndexType.OTHER PK (e.g. RAW(16)).
+    when(mockDialectAdapter.discoverTableIndexes(any(), (SourceSchemaReference) any(), any()))
+        .thenReturn(
+            ImmutableMap.of(
+                "raw_pk_heap",
+                ImmutableList.of(
+                    SourceColumnIndexInfo.builder()
+                        .setColumnTypeName("RAW")
+                        .setIndexType(IndexType.OTHER)
+                        .setIndexName("PRIMARY")
+                        .setIsPrimary(true)
+                        .setCardinality(500L)
+                        .setColumnName("UUID_COL")
+                        .setIsUnique(true)
+                        .setOrdinalPosition(1)
+                        .build())));
+    when(mockDialectAdapter.discoverTableSchema(any(), (SourceSchemaReference) any(), any()))
+        .thenReturn(
+            ImmutableMap.of(
+                "pk_less_heap",
+                ImmutableMap.of("VAL", new SourceColumnType("VARCHAR", new Long[] {50L}, null)),
+                "raw_pk_heap",
+                ImmutableMap.of("UUID_COL", new SourceColumnType("RAW", new Long[] {16L}, null))));
+
+    JdbcIOWrapperConfig config =
+        builderWithMySqlDefaults()
+            .setSourceDbURL("jdbc:derby://myhost/memory:db1;create=true")
+            .setSourceSchemaReference(schemaRef)
+            .setShardID("shard1")
+            .setDbAuth(LocalCredentialsProvider.builder().setUserName("u").setPassword("p").build())
+            .setJdbcDriverJars("")
+            .setJdbcDriverClassName("org.apache.derby.jdbc.EmbeddedDriver")
+            .setDialectAdapter(mockDialectAdapter)
+            .setReadWithUniformPartitionsFeatureEnabled(true)
+            .build();
+
+    try (MockedConstruction<BasicDataSource> mocked = mockConstruction(BasicDataSource.class)) {
+      ImmutableList<JdbcIoWrapper.PerSourceDiscovery> result =
+          JdbcIoWrapper.getPerSourceDiscoveries(
+              JdbcIoWrapperConfigGroup.builder()
+                  .setSourceDbDialect(SQLDialect.MYSQL)
+                  .addShardConfig(config)
+                  .build());
+
+      assertThat(result).hasSize(1);
+      JdbcIoWrapper.PerSourceDiscovery discovery = result.get(0);
+      assertThat(discovery.tableConfigs()).hasSize(2);
+      assertThat(discovery.tableConfigs().get(0).tableName()).isEqualTo("pk_less_heap");
+      assertThat(discovery.tableConfigs().get(0).partitionColumns()).isEmpty();
+      assertThat(discovery.tableConfigs().get(0).approxRowCount()).isEqualTo(0L);
+      assertThat(discovery.tableConfigs().get(1).tableName()).isEqualTo("raw_pk_heap");
+      assertThat(discovery.tableConfigs().get(1).partitionColumns()).isEmpty();
+      assertThat(discovery.tableConfigs().get(1).approxRowCount()).isEqualTo(500L);
+
+      ImmutableList.Builder<TableSplitSpecification> splitSpecsBuilder = ImmutableList.builder();
+      JdbcIoWrapper.accumulateSpecs(
+          result, ImmutableList.builder(), splitSpecsBuilder, ImmutableMap.builder());
+      ImmutableList<TableSplitSpecification> splitSpecs = splitSpecsBuilder.build();
+      assertThat(splitSpecs).hasSize(2);
+      assertThat(splitSpecs.get(0).partitionStrategy())
+          .isEqualTo(PartitionStrategy.PHYSICAL_PARTITION);
+      assertThat(splitSpecs.get(1).partitionStrategy())
+          .isEqualTo(PartitionStrategy.PHYSICAL_PARTITION);
+    }
+
+    // Without non-primary-key metadata, both tables still fail with SuitableIndexNotFoundException.
+    assertThrows(
+        SuitableIndexNotFoundException.class,
+        () -> JdbcIoWrapper.getTableConfig("pk_less_heap", config, ImmutableMap.of(), false));
+    assertThrows(
+        SuitableIndexNotFoundException.class,
+        () ->
+            JdbcIoWrapper.getTableConfig(
+                "raw_pk_heap",
+                config,
+                ImmutableMap.of(
+                    "raw_pk_heap",
+                    ImmutableList.of(
+                        SourceColumnIndexInfo.builder()
+                            .setColumnTypeName("RAW")
+                            .setIndexType(IndexType.OTHER)
+                            .setIndexName("PRIMARY")
+                            .setIsPrimary(true)
+                            .setCardinality(500L)
+                            .setColumnName("UUID_COL")
+                            .setIsUnique(true)
+                            .setOrdinalPosition(1)
+                            .build())),
+                false));
   }
 
   @Test

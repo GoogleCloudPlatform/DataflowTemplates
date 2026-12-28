@@ -38,7 +38,6 @@ import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.m
 import com.google.common.collect.ImmutableList;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.SQLRecoverableException;
 import java.sql.SQLSyntaxErrorException;
 import java.sql.SQLTransientConnectionException;
 import java.util.ArrayList;
@@ -48,6 +47,8 @@ import org.apache.beam.sdk.transforms.DoFn.OutputReceiver;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+import org.mockito.InOrder;
+import org.mockito.Mockito;
 
 /** Unit tests for {@link PlanPhysicalPartitionsDoFn}. */
 @RunWith(JUnit4.class)
@@ -239,13 +240,39 @@ public class PlanPhysicalPartitionsDoFnTest {
   }
 
   @Test
-  public void testProcessElement_retriableSqlExceptionIsRethrown() throws Exception {
+  public void testPlanPartitions_disablesAndRestoresAutoCommit() throws SQLException {
+    try (Connection realConnection = TransformTestUtils.getConnection()) {
+      assertThat(realConnection.getAutoCommit()).isTrue();
+      Connection spyConnection = Mockito.spy(realConnection);
+      List<Range> partitions = new ArrayList<>();
+
+      PlanPhysicalPartitionsDoFn.planPartitions(
+          spyConnection,
+          TABLE,
+          BoundaryQuery.create(
+              "SELECT * FROM (VALUES ('B', 300)) AS V(SPLIT, TOTAL)",
+              ImmutableList.of(),
+              EMPTY_PROBE),
+          partitions::add);
+
+      assertThat(partitions).hasSize(2);
+      assertThat(realConnection.getAutoCommit()).isTrue();
+      InOrder inOrder = Mockito.inOrder(spyConnection);
+      inOrder.verify(spyConnection).setAutoCommit(false);
+      inOrder.verify(spyConnection).setAutoCommit(true);
+    }
+  }
+
+  @Test
+  public void testProcessElement_propagatesSqlException() throws Exception {
     TableSplitSpecification spec = physicalSpec(100L);
     UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class);
     when(adapter.getPhysicalPartitionBoundaryQuery(spec))
         .thenReturn(BoundaryQuery.ofSql("SELECT 1"));
     DataSource mockDataSource = mock(DataSource.class);
-    when(mockDataSource.getConnection()).thenThrow(new SQLTransientConnectionException("busy"));
+    when(mockDataSource.getConnection())
+        .thenThrow(new SQLTransientConnectionException("busy"))
+        .thenThrow(new SQLSyntaxErrorException("bad sql"));
     DataSourceProvider provider =
         DataSourceProviderImpl.builder().addDataSource("ds", v -> mockDataSource).build();
 
@@ -256,48 +283,28 @@ public class PlanPhysicalPartitionsDoFnTest {
     OutputReceiver<Range> out = mock(OutputReceiver.class);
 
     assertThrows(SQLTransientConnectionException.class, () -> doFn.processElement(TABLE, out));
+    assertThrows(SQLSyntaxErrorException.class, () -> doFn.processElement(TABLE, out));
     doFn.finishBundle();
   }
 
   @Test
-  public void testProcessElement_nonRetriableSqlExceptionWrappedInIllegalStateException()
-      throws Exception {
+  public void testConstructor_validatesBoundaryQuerySupportAtLaunchTime() {
     TableSplitSpecification spec = physicalSpec(100L);
-    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class);
-    when(adapter.getPhysicalPartitionBoundaryQuery(spec))
-        .thenReturn(BoundaryQuery.ofSql("SELECT 1"));
-    DataSource mockDataSource = mock(DataSource.class);
-    when(mockDataSource.getConnection()).thenThrow(new SQLSyntaxErrorException("bad sql"));
-    DataSourceProvider provider =
-        DataSourceProviderImpl.builder().addDataSource("ds", v -> mockDataSource).build();
+    DataSourceProvider provider = mock(DataSourceProvider.class);
 
-    PlanPhysicalPartitionsDoFn doFn =
-        new PlanPhysicalPartitionsDoFn(provider, adapter, ImmutableList.of(spec));
-    doFn.startBundle();
-    @SuppressWarnings("unchecked")
-    OutputReceiver<Range> out = mock(OutputReceiver.class);
+    // Dialect without physical partition support fails fast at pipeline construction time.
+    assertThrows(
+        UnsupportedOperationException.class,
+        () ->
+            new PlanPhysicalPartitionsDoFn(
+                provider, new MysqlDialectAdapter(MySqlVersion.DEFAULT), ImmutableList.of(spec)));
 
-    IllegalStateException e =
-        assertThrows(IllegalStateException.class, () -> doFn.processElement(TABLE, out));
-    assertThat(e).hasCauseThat().isInstanceOf(SQLSyntaxErrorException.class);
-    doFn.finishBundle();
-  }
-
-  @Test
-  public void testIsRetriable() {
-    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class);
-    SQLException dialectTimeout = new SQLException("timeout");
-    when(adapter.checkForTimeout(dialectTimeout)).thenReturn(true);
-
-    assertThat(
-            PlanPhysicalPartitionsDoFn.isRetriable(new SQLTransientConnectionException(), adapter))
-        .isTrue();
-    assertThat(PlanPhysicalPartitionsDoFn.isRetriable(new SQLRecoverableException(), adapter))
-        .isTrue();
-    assertThat(PlanPhysicalPartitionsDoFn.isRetriable(dialectTimeout, adapter)).isTrue();
-    assertThat(PlanPhysicalPartitionsDoFn.isRetriable(new SQLSyntaxErrorException(), adapter))
-        .isFalse();
-    assertThat(PlanPhysicalPartitionsDoFn.isRetriable(new SQLException(), adapter)).isFalse();
+    // Adapter returning null BoundaryQuery fails fast at pipeline construction time.
+    UniformSplitterDBAdapter nullQueryAdapter = mock(UniformSplitterDBAdapter.class);
+    when(nullQueryAdapter.getPhysicalPartitionBoundaryQuery(spec)).thenReturn(null);
+    assertThrows(
+        NullPointerException.class,
+        () -> new PlanPhysicalPartitionsDoFn(provider, nullQueryAdapter, ImmutableList.of(spec)));
   }
 
   @Test
