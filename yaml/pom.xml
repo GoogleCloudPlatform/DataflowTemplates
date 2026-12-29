@@ -158,6 +158,12 @@
       <artifactId>aws-java-sdk-bundle</artifactId>
       <version>1.12.797</version>
     </dependency>
+    <!-- Vertex AI client for ephemeral online prediction endpoint setup in ITs -->
+    <dependency>
+      <groupId>com.google.cloud</groupId>
+      <artifactId>google-cloud-aiplatform</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

@@ -1,0 +1,117 @@
+# Copyright (C) 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations under
+# the License.
+#
+# Minimal stateless TensorFlow 2 SavedModel for Vertex AI online prediction ITs.
+# Accepts {"instances": [{"prompt": "<text>"}]} and returns {"predictions": ["echo: <text>"]}.
+saved_model_schema_version: 1
+meta_graphs {
+  meta_info_def {
+    tags: "serve"
+    tensorflow_version: "2.18.0"
+  }
+  graph_def {
+    node {
+      name: "prompt"
+      op: "Placeholder"
+      attr {
+        key: "dtype"
+        value {
+          type: DT_STRING
+        }
+      }
+      attr {
+        key: "shape"
+        value {
+          shape {
+            dim {
+              size: -1
+            }
+          }
+        }
+      }
+    }
+    node {
+      name: "prefix"
+      op: "Const"
+      attr {
+        key: "dtype"
+        value {
+          type: DT_STRING
+        }
+      }
+      attr {
+        key: "value"
+        value {
+          tensor {
+            dtype: DT_STRING
+            tensor_shape {
+            }
+            string_val: "echo: "
+          }
+        }
+      }
+    }
+    node {
+      name: "response"
+      op: "StringJoin"
+      input: "prefix"
+      input: "prompt"
+      attr {
+        key: "N"
+        value {
+          i: 2
+        }
+      }
+      attr {
+        key: "separator"
+        value {
+          s: ""
+        }
+      }
+    }
+    versions {
+      producer: 1994
+    }
+  }
+  signature_def {
+    key: "serving_default"
+    value {
+      inputs {
+        key: "prompt"
+        value {
+          name: "prompt:0"
+          dtype: DT_STRING
+          tensor_shape {
+            dim {
+              size: -1
+            }
+          }
+        }
+      }
+      outputs {
+        key: "response"
+        value {
+          name: "response:0"
+          dtype: DT_STRING
+          tensor_shape {
+            dim {
+              size: -1
+            }
+          }
+        }
+      }
+      method_name: "tensorflow/serving/predict"
+    }
+  }
+}
