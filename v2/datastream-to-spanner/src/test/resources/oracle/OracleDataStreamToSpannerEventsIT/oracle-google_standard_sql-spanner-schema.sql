@@ -38,3 +38,8 @@ CREATE TABLE Articles (
 INTERLEAVE IN PARENT Authors;
 
 CREATE INDEX author_id ON Articles (author_id);
+
+CREATE TABLE SameTxnEvents (
+    id INT64 NOT NULL,
+    val STRING(200),
+) PRIMARY KEY (id);

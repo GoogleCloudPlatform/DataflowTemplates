@@ -133,7 +133,6 @@
     <dependency>
       <groupId>com.google.cloud</groupId>
       <artifactId>google-cloud-spanner</artifactId>
-      <version>${google-cloud-spanner.version}</version>
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>

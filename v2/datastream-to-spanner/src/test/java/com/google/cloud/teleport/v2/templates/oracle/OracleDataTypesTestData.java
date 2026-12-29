@@ -37,17 +37,15 @@ import java.util.regex.Pattern;
  * RFC 3339. {@link UnsupportedTable}s cover Oracle types Datastream cannot replicate: only the row
  * count is checked.
  *
- * <p>The PostgreSQL-dialect test uses the same Oracle tables, rows and expected values, with the
- * PostgreSQL equivalent of each Spanner type (see {@link #postgresTables()}).
+ * <p>The PostgreSQL-dialect test uses the same Oracle tables and rows, with the PostgreSQL
+ * equivalent of each Spanner type and full PostgreSQL {@code numeric} scale where GoogleSQL {@code
+ * NUMERIC} rounds to 9 fractional digits (see {@link #postgresTables()}).
  *
  * <p>Types and values that are not tested:
  *
  * <ul>
  *   <li><b>TIMESTAMP WITH TIME ZONE</b> (scenario C): Oracle ORA-02329: TIMESTAMP WITH TIME ZONE
  *       cannot be a primary key.
- *   <li><b>TIMESTAMP WITH (LOCAL) TIME ZONE: 0001-01-01 / 9999-12-31</b> (scenario A/B/C): Open
- *       template bug: micros-&gt;nanos long overflow outside ~1677-09-21..2262-04-11
- *       (FormatDatastreamRecordToJson). Replaced by 1700-01-01 / 2200-12-31.
  *   <li><b>TIMESTAMP WITH (LOCAL) TIME ZONE: non-UTC offsets / region names</b> (scenario A/B/C):
  *       Open bug: for Oracle, Datastream sends the local wall-clock time plus the offset, and the
  *       template treats the wall clock as the instant (offset ignored). Only UTC values are
@@ -99,7 +97,17 @@ final class OracleDataTypesTestData {
 
   /** A table testing one Oracle column type mapping, with the expected Spanner values. */
   record TypeTable(
-      String table, String sourceType, String spannerType, boolean pk, List<String> values) {
+      String table,
+      String sourceType,
+      String spannerType,
+      boolean pk,
+      List<String> values,
+      List<String> pgValues) {
+
+    TypeTable(
+        String table, String sourceType, String spannerType, boolean pk, List<String> values) {
+      this(table, sourceType, spannerType, pk, values, values);
+    }
 
     String column() {
       return table.replaceAll("_table$", "_col");
@@ -389,6 +397,13 @@ final class OracleDataTypesTestData {
   private static final List<String> BINARY_DOUBLE_TO_NUMERIC_VALUES =
       values("0", null, "3.141592654", "-12.5", "12345");
 
+  /**
+   * Spanner PostgreSQL {@code numeric} preserves full source scale (up to 16,383 fractional
+   * digits), unlike GoogleSQL {@code NUMERIC} which rounds to 9 fractional digits.
+   */
+  private static final List<String> PG_BINARY_DOUBLE_TO_NUMERIC_VALUES =
+      values("0", null, "3.141592653589793", "-12.5", "12345");
+
   private static final List<String> INTEGER_TO_NUMERIC_VALUES =
       values("0", null, "12345", "99999999999999999999999999999", "-99999999999999999999999999999");
 
@@ -469,8 +484,8 @@ final class OracleDataTypesTestData {
 
   private static final List<String> TIMESTAMP_TZ_VALUES =
       values(
-          "1700-01-01T00:00:00Z",
-          "2200-12-31T23:59:59.999999Z",
+          "0001-01-01T00:00:00Z",
+          "9999-12-31T23:59:59.999999Z",
           null,
           "2024-01-15T10:30:45.123456Z",
           "2024-02-29T23:00:00Z",
@@ -479,8 +494,8 @@ final class OracleDataTypesTestData {
   /** Expected value assumes epoch microseconds (UTC). */
   private static final List<String> TIMESTAMP_TZ_TO_INT64_VALUES =
       values(
-          "-8520336000000000",
-          "7289654399999999",
+          "-62135596800000000",
+          "253402300799999999",
           null,
           "1705314645123456",
           "1709247600000000",
@@ -488,8 +503,8 @@ final class OracleDataTypesTestData {
 
   private static final List<String> TIMESTAMP_LTZ_PK_VALUES =
       values(
-          "1700-01-01T00:00:00Z",
-          "2200-12-31T23:59:59.999999Z",
+          "0001-01-01T00:00:00Z",
+          "9999-12-31T23:59:59.999999Z",
           "2024-01-15T10:30:45.123456Z",
           "2024-02-29T23:00:00Z",
           "2024-07-01T12:00:00Z");
@@ -695,7 +710,8 @@ final class OracleDataTypesTestData {
             "binary_double_to_numeric_table",
             "BINARY_DOUBLE",
             "NUMERIC",
-            BINARY_DOUBLE_TO_NUMERIC_VALUES),
+            BINARY_DOUBLE_TO_NUMERIC_VALUES,
+            PG_BINARY_DOUBLE_TO_NUMERIC_VALUES),
         table("binary_double_to_int64_table", "BINARY_DOUBLE", "INT64", FLOAT_TO_INT64_VALUES),
         // CSV values 1e38, -1e38 and 38 nines exceed INT64 and are tested via STRING/FLOAT64
         // mappings.
@@ -810,16 +826,16 @@ final class OracleDataTypesTestData {
   }
 
   /**
-   * Type mapping tables of the PostgreSQL-dialect test: the same tables, rows and expected values
-   * as {@link #tables()}, with the PostgreSQL equivalent of each Spanner type, as created by {@code
-   * oracle-POSTGRESQL-spanner-schema.sql}.
+   * Type mapping tables of the PostgreSQL-dialect test: the same tables and rows as {@link
+   * #tables()}, with the PostgreSQL equivalent of each Spanner type (as created by {@code
+   * oracle-POSTGRESQL-spanner-schema.sql}) and each table's PostgreSQL expected values.
    */
   static List<TypeTable> postgresTables() {
     return tables().stream()
         .map(
             t ->
                 new TypeTable(
-                    t.table(), t.sourceType(), postgresType(t.spannerType()), t.pk(), t.values()))
+                    t.table(), t.sourceType(), postgresType(t.spannerType()), t.pk(), t.pgValues()))
         .toList();
   }
 
@@ -870,6 +886,15 @@ final class OracleDataTypesTestData {
   private static TypeTable table(
       String table, String sourceType, String spannerType, List<String> values) {
     return new TypeTable(table, sourceType, spannerType, false, values);
+  }
+
+  private static TypeTable table(
+      String table,
+      String sourceType,
+      String spannerType,
+      List<String> values,
+      List<String> pgValues) {
+    return new TypeTable(table, sourceType, spannerType, false, values, pgValues);
   }
 
   private static TypeTable pk(

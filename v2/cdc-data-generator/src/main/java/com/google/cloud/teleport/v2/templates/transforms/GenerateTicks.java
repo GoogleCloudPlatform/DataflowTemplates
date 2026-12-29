@@ -15,10 +15,16 @@
  */
 package com.google.cloud.teleport.v2.templates.transforms;
 
+import com.google.cloud.teleport.v2.templates.dofn.PartitionTicksFn;
 import com.google.cloud.teleport.v2.templates.dofn.ScaleTicksFn;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorSchema;
+import com.google.common.annotations.VisibleForTesting;
+import org.apache.beam.sdk.coders.KvCoder;
+import org.apache.beam.sdk.coders.VarIntCoder;
+import org.apache.beam.sdk.coders.VarLongCoder;
 import org.apache.beam.sdk.transforms.PTransform;
 import org.apache.beam.sdk.transforms.ParDo;
+import org.apache.beam.sdk.transforms.Redistribute;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PCollectionView;
 import org.joda.time.Instant;
@@ -26,19 +32,42 @@ import org.joda.time.Instant;
 /**
  * {@link PTransform} that takes a stream of periodic impulses (1 tick per second) and expands each
  * tick into the total number of root-table QPS declared by the schema side input.
+ *
+ * <p>To prevent single-key fan-out blowup (which can exceed Windmill's gRPC Protobuf frame limits
+ * at high QPS when {@code PeriodicImpulse} is fused with tick expansion), each 1-second pulse is
+ * first partitioned into up to {@link #DEFAULT_MAX_PARTITIONS} sub-tick keys using exact integer
+ * division and remainder distribution, redistributed across workers via {@link
+ * Redistribute#byKey()}, and only then expanded into individual ticks.
  */
 public class GenerateTicks
     extends PTransform<PCollection<org.joda.time.Instant>, PCollection<Long>> {
 
+  static final int DEFAULT_MAX_PARTITIONS = 1000;
+
   private final PCollectionView<DataGeneratorSchema> schemaView;
+  private final int maxPartitions;
 
   public GenerateTicks(PCollectionView<DataGeneratorSchema> schemaView) {
+    this(schemaView, DEFAULT_MAX_PARTITIONS);
+  }
+
+  @VisibleForTesting
+  GenerateTicks(PCollectionView<DataGeneratorSchema> schemaView, int maxPartitions) {
+    if (maxPartitions <= 0) {
+      throw new IllegalArgumentException("maxPartitions must be positive, got: " + maxPartitions);
+    }
     this.schemaView = schemaView;
+    this.maxPartitions = maxPartitions;
   }
 
   @Override
   public PCollection<Long> expand(PCollection<Instant> input) {
-    return input.apply(
-        "ScaleTicks", ParDo.of(new ScaleTicksFn(schemaView)).withSideInputs(schemaView));
+    return input
+        .apply(
+            "PartitionTicks",
+            ParDo.of(new PartitionTicksFn(schemaView, maxPartitions)).withSideInputs(schemaView))
+        .setCoder(KvCoder.of(VarIntCoder.of(), KvCoder.of(VarLongCoder.of(), VarIntCoder.of())))
+        .apply("RedistributeSubTicks", Redistribute.byKey())
+        .apply("ScaleTicks", ParDo.of(new ScaleTicksFn()));
   }
 }

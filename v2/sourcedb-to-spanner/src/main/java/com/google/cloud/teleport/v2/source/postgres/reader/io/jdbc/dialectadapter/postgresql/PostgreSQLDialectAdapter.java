@@ -29,7 +29,10 @@ import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException
 import com.google.cloud.teleport.v2.reader.io.jdbc.JdbcSchemaReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterAdapterUtils;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationOrderRow;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.stringmapper.CollationReference;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.transforms.ReadWithUniformPartitions;
@@ -590,12 +593,17 @@ public class PostgreSQLDialectAdapter implements DialectAdapter {
   /**
    * Get query for the prepared statement to read columns within a range.
    *
-   * @param tableName name of the table to read
-   * @param partitionColumns partition columns.
+   * @param tableSplitSpecification split specification for the table to read.
+   * @param range range to read.
    * @return Query Statement.
    */
   @Override
-  public String getReadQuery(String tableName, ImmutableList<String> partitionColumns) {
+  public String getReadQuery(
+      TableSplitSpecification tableSplitSpecification, @Nullable Range range) {
+    ImmutableList<String> partitionColumns =
+        UniformSplitterAdapterUtils.getPrimaryKeyPartitionColumns(
+            this, tableSplitSpecification, range);
+    String tableName = tableSplitSpecification.tableIdentifier().tableName();
     String extractionTableName = getExtractionTableName(tableName);
     String unquotedTableName = extractBaseTableName(tableName);
 

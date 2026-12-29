@@ -52,6 +52,8 @@ public class ChangeEventTypeConvertor {
   private static final DateTimeFormatter DATASTREAM_DATE_FORMATTER =
       DateTimeFormatter.ISO_LOCAL_DATE;
   private static final Pattern NUMERIC_PATTERN = Pattern.compile("-?\\d+(\\.\\d+)?");
+  private static final int PG_NUMERIC_MAX_WHOLE_DIGITS = 131_072;
+  private static final int PG_NUMERIC_MAX_FRACTIONAL_DIGITS = 16_383;
 
   public static Value toValue(
       JsonNode changeEvent, Type columnType, String key, boolean requiredField)
@@ -77,8 +79,9 @@ public class ChangeEventTypeConvertor {
       case PG_UUID:
         return Value.string(toString(changeEvent, key, requiredField));
       case NUMERIC:
-      case PG_NUMERIC:
         return Value.numeric(toNumericBigDecimal(changeEvent, key, requiredField));
+      case PG_NUMERIC:
+        return Value.pgNumeric(toPgNumeric(changeEvent, key, requiredField));
       case JSON:
       case PG_JSONB:
         return Value.string(toString(changeEvent, key, requiredField));
@@ -285,7 +288,9 @@ public class ChangeEventTypeConvertor {
       if (dateString.equalsIgnoreCase("NULL")) {
         return null;
       }
-      return Date.fromJavaUtilDate(parseLenientDate(dateString));
+      LocalDate localDate = parseLenientDate(dateString);
+      return Date.fromYearMonthDay(
+          localDate.getYear(), localDate.getMonthValue(), localDate.getDayOfMonth());
     } catch (Exception e) {
       throw new ChangeEventConvertorException("Unable to convert field " + key + " to Date", e);
     }
@@ -303,6 +308,35 @@ public class ChangeEventTypeConvertor {
 
   private static boolean isNumeric(String str) {
     return NUMERIC_PATTERN.matcher(str).matches(); // match a number with optional '-' and decimal.
+  }
+
+  /*
+   * This function converts the JSON field to a PostgreSQL numeric string, preserving arbitrary
+   * precision/scale, supporting "NaN", and normalizing scientific notation to plain decimal form.
+   */
+  public static String toPgNumeric(JsonNode changeEvent, String key, boolean requiredField)
+      throws ChangeEventConvertorException {
+    String value = toString(changeEvent, key, requiredField);
+    if (value == null || value.equalsIgnoreCase("NULL")) {
+      return null;
+    }
+    String trimmed = value.trim();
+    if ("NaN".equalsIgnoreCase(trimmed)) {
+      return "NaN";
+    }
+    try {
+      BigDecimal bd = new BigDecimal(trimmed);
+      if (bd.scale() > PG_NUMERIC_MAX_FRACTIONAL_DIGITS
+          || bd.scale() < -PG_NUMERIC_MAX_WHOLE_DIGITS
+          || (bd.signum() != 0
+              && (long) bd.precision() - bd.scale() > PG_NUMERIC_MAX_WHOLE_DIGITS)) {
+        throw new ChangeEventConvertorException("Field " + key + " exceeds PG Numeric bounds");
+      }
+      return bd.toPlainString();
+    } catch (NumberFormatException e) {
+      throw new ChangeEventConvertorException(
+          "Unable to convert field " + key + " to PG Numeric", e);
+    }
   }
 
   /*
@@ -345,11 +379,6 @@ public class ChangeEventTypeConvertor {
     return changeEvent.hasNonNull(key);
   }
 
-  private static java.util.Date parseDate(String date) {
-    LocalDate localDate = LocalDate.parse(date, DATASTREAM_DATE_FORMATTER);
-    return java.sql.Date.valueOf(localDate);
-  }
-
   private static ZonedDateTime convertToZonedDateTime(String timestamp) {
     ZonedDateTime zonedDateTime;
     try {
@@ -374,15 +403,15 @@ public class ChangeEventTypeConvertor {
   /* Datastream maps Oracle Date as Timestamp. This function tries to parse date
    * and then tries parse as Timestamp and extract date.
    */
-  private static java.util.Date parseLenientDate(String date) {
+  private static LocalDate parseLenientDate(String date) {
     try {
-      return parseDate(date);
+      return LocalDate.parse(date, DATASTREAM_DATE_FORMATTER);
     } catch (DateTimeParseException e) {
       /* Exception due to wrong format. Try parsing as Timestamp and extract date.
        * Datastream may have chosen to map date field as timestamp.
        */
       ZonedDateTime zonedDateTime = convertToZonedDateTime(date);
-      return parseDate(zonedDateTime.format(DATASTREAM_DATE_FORMATTER));
+      return zonedDateTime.toLocalDate();
     }
   }
 

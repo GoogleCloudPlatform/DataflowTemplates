@@ -18,6 +18,7 @@ package com.google.cloud.teleport.v2.templates.transforms;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
+import com.google.cloud.teleport.v2.templates.dofn.PartitionTicksFn;
 import com.google.cloud.teleport.v2.templates.dofn.ScaleTicksFn;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorSchema;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorTable;
@@ -28,8 +29,10 @@ import java.util.Collections;
 import java.util.List;
 import org.apache.beam.sdk.testing.PAssert;
 import org.apache.beam.sdk.testing.TestPipeline;
+import org.apache.beam.sdk.transforms.Count;
 import org.apache.beam.sdk.transforms.Create;
 import org.apache.beam.sdk.transforms.View;
+import org.apache.beam.sdk.values.KV;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.PCollectionView;
 import org.joda.time.Instant;
@@ -85,20 +88,26 @@ public class GenerateTicksTest {
                     "B", child("B", "A", 100),
                     "C", root("C", 50)))
             .build();
-    assertEquals(60, ScaleTicksFn.totalRootQps(schema));
+    assertEquals(60, PartitionTicksFn.totalRootQps(schema));
   }
 
   @Test
   public void testTotalRootQps_emptySchemaIsZero() {
     DataGeneratorSchema schema = DataGeneratorSchema.builder().tables(ImmutableMap.of()).build();
-    assertEquals(0, ScaleTicksFn.totalRootQps(schema));
+    assertEquals(0, PartitionTicksFn.totalRootQps(schema));
   }
 
   @Test
   public void testTotalRootQps_allNonRoot() {
     DataGeneratorSchema schema =
         DataGeneratorSchema.builder().tables(ImmutableMap.of("B", child("B", "A", 100))).build();
-    assertEquals(0, ScaleTicksFn.totalRootQps(schema));
+    assertEquals(0, PartitionTicksFn.totalRootQps(schema));
+  }
+
+  @Test
+  public void testGenerateTicks_nonPositiveMaxPartitionsThrows() {
+    assertThrows(IllegalArgumentException.class, () -> new GenerateTicks(null, 0));
+    assertThrows(IllegalArgumentException.class, () -> new GenerateTicks(null, -5));
   }
 
   @Test
@@ -130,6 +139,67 @@ public class GenerateTicksTest {
 
     PAssert.thatSingleton(output.apply("Count", org.apache.beam.sdk.transforms.Count.globally()))
         .isEqualTo((long) inputCount * 10);
+    pipeline.run();
+  }
+
+  @Test
+  public void testScaleTicks_highQpsWithRemainderIsExact() {
+    // 1003 QPS across 10 partitions -> 3 partitions get 101, 7 partitions get 100 -> exact sum 1003
+    DataGeneratorSchema schema =
+        DataGeneratorSchema.builder().tables(ImmutableMap.of("A", root("A", 1003))).build();
+    PCollectionView<DataGeneratorSchema> schemaView =
+        pipeline.apply("MkSchema", Create.of(schema)).apply("AsView", View.asSingleton());
+
+    int inputCount = 3;
+    PCollection<Long> output =
+        pipeline
+            .apply("Input", Create.of(buildInstantSequence(inputCount)))
+            .apply("GenerateTicks", new GenerateTicks(schemaView, 10));
+
+    PAssert.that(output.apply("CountPerMillis", Count.perElement()))
+        .containsInAnyOrder(KV.of(0L, 1003L), KV.of(1L, 1003L), KV.of(2L, 1003L));
+    pipeline.run();
+  }
+
+  @Test
+  public void testScaleTicks_qpsOfOne() {
+    DataGeneratorSchema schema =
+        DataGeneratorSchema.builder().tables(ImmutableMap.of("A", root("A", 1))).build();
+    PCollectionView<DataGeneratorSchema> schemaView =
+        pipeline.apply("MkSchema", Create.of(schema)).apply("AsView", View.asSingleton());
+
+    int inputCount = 4;
+    PCollection<Long> output =
+        pipeline
+            .apply("Input", Create.of(buildInstantSequence(inputCount)))
+            .apply("GenerateTicks", new GenerateTicks(schemaView));
+
+    PAssert.thatSingleton(output.apply("Count", Count.globally())).isEqualTo((long) inputCount);
+    pipeline.run();
+  }
+
+  @Test
+  public void testScaleTicks_multipleRootTablesExactSum() {
+    DataGeneratorSchema schema =
+        DataGeneratorSchema.builder()
+            .tables(
+                ImmutableMap.of(
+                    "A", root("A", 37),
+                    "B", child("B", "A", 500),
+                    "C", root("C", 64)))
+            .build();
+    PCollectionView<DataGeneratorSchema> schemaView =
+        pipeline.apply("MkSchema", Create.of(schema)).apply("AsView", View.asSingleton());
+
+    int inputCount = 2;
+    PCollection<Long> output =
+        pipeline
+            .apply("Input", Create.of(buildInstantSequence(inputCount)))
+            .apply("GenerateTicks", new GenerateTicks(schemaView, 16));
+
+    // Root QPS = 37 + 64 = 101 (child B=500 excluded)
+    PAssert.thatSingleton(output.apply("Count", Count.globally()))
+        .isEqualTo((long) inputCount * 101);
     pipeline.run();
   }
 

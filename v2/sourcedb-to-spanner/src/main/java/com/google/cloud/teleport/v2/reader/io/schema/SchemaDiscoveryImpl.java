@@ -229,33 +229,35 @@ public final class SchemaDiscoveryImpl implements SchemaDiscovery {
     return THREAD_POOL_SIZE;
   }
 
-  private <T> T doRetries(SchemaDiscoveryOperation<T> operation) throws SchemaDiscoveryException {
+  public <T> T doRetries(SchemaDiscoveryOperation<T> operation) throws SchemaDiscoveryException {
 
     BackOff backoff = this.fluentBackoff.backoff();
     do {
       try {
         return operation.call();
       } catch (RetriableSchemaDiscoveryException e) {
+        long nextBackOffMillis;
         try {
-          long nextBackOffMillis = backoff.nextBackOffMillis();
-          if (nextBackOffMillis != BackOff.STOP) {
-            Thread.sleep(nextBackOffMillis);
-          } else {
-            throw new SchemaDiscoveryRetriesExhaustedException(e);
-          }
-        } catch (InterruptedException threadException) {
-          /* If sleep is interrupted, get back to work.
-           * Unit testing this catch-point will need intrusive setting of thread state.
-           */
+          nextBackOffMillis = backoff.nextBackOffMillis();
         } catch (Exception exception) {
           throw new SchemaDiscoveryRetriesExhaustedException(exception);
+        }
+        if (nextBackOffMillis == BackOff.STOP) {
+          throw new SchemaDiscoveryRetriesExhaustedException(e);
+        }
+        try {
+          Thread.sleep(nextBackOffMillis);
+        } catch (InterruptedException threadException) {
+          Thread.currentThread().interrupt();
+          throw new SchemaDiscoveryException(threadException);
         }
       }
     } while (true);
   }
 
   /** Similar to Callable but with narrowed set of exceptions. */
-  interface SchemaDiscoveryOperation<T> {
+  @FunctionalInterface
+  public interface SchemaDiscoveryOperation<T> {
     T call() throws RetriableSchemaDiscoveryException, SchemaDiscoveryException;
   }
 }

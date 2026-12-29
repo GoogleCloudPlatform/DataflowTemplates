@@ -69,11 +69,10 @@ import org.slf4j.LoggerFactory;
  *       FormatDatastreamRecordToJson} renders that record as an ISO-8601 UTC wall-clock string, so
  *       these columns are asserted as TIMESTAMP, STRING (ISO-8601) and primary keys; {@code
  *       datetime2} values are truncated to microsecond precision by Datastream.
- *   <li>{@code FormatDatastreamRecordToJson} converts {@code datetimeoffset} via {@code micros *
- *       1000} into a nanosecond {@code long}, which overflows outside ~1677..2262, and ignores the
- *       record's offset (Datastream encodes the local wall-clock plus the offset), so non-UTC
- *       values land shifted by their offset. Only in-range, UTC-offset values are used for {@code
- *       datetimeoffset*} tables.
+ *   <li>{@code FormatDatastreamRecordToJson} ignores the offset of the {@code timestampTz} record
+ *       (Datastream encodes the local wall-clock plus the offset), so non-UTC {@code
+ *       datetimeoffset} values land shifted by their offset. Only UTC-offset values are used for
+ *       {@code datetimeoffset*} tables.
  *   <li>SQL Server CDC records computed columns as NULL. When the computed column is the source
  *       primary key, CDC DELETE/INSERT events cannot be applied due to a bug, so expectations for
  *       {@code generated_pk_column} and {@code generated_to_non_generated_column} are skipped.
@@ -619,27 +618,29 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
             "0001-01-01T00:00:00Z",
             "9999-12-31T23:59:59.999999000Z"));
 
-    // TODO: Out-of-range datetimeoffset values (0001-01-01 / 9999-12-31) overflow in
-    // FormatDatastreamRecordToJson (see class javadoc); only in-range boundaries are asserted.
     expectedData.put(
         "datetimeoffset",
         createRows(
             "datetimeoffset",
             "2022-08-05T08:23:11.123456000Z",
-            "1900-01-01T00:00:00Z",
-            "2200-12-31T23:59:59.999999000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z",
             "NULL"));
     expectedData.put(
         "datetimeoffset_to_string",
         createRows(
             "datetimeoffset_to_string",
             "2022-08-05T08:23:11.123456Z",
-            "1900-01-01T00:00:00Z",
-            "2200-12-31T23:59:59.999999Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999Z",
             "NULL"));
     expectedData.put(
         "datetimeoffset_pk",
-        createRows("datetimeoffset_pk", "2022-08-05T08:23:11.123456000Z", "1900-01-01T00:00:00Z"));
+        createRows(
+            "datetimeoffset_pk",
+            "2022-08-05T08:23:11.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59.999999000Z"));
 
     expectedData.put(
         "datetime",
@@ -1005,20 +1006,11 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
             "NULL"));
     expectedData.put(
         "money",
-        createRows(
-            "money",
-            "922337203685477.580700000",
-            "-922337203685477.580800000",
-            "100.500000000",
-            "NULL"));
+        createRows("money", "922337203685477.5807", "-922337203685477.5808", "100.5000", "NULL"));
     expectedData.put(
-        "smallmoney",
-        createRows("smallmoney", "214748.364700000", "-214748.364800000", "50.250000000", "NULL"));
-    expectedData.put(
-        "float_to_numeric",
-        createRows("float_to_numeric", "45.560000000", "100.500000000", "-0.250000000", "NULL"));
+        "smallmoney", createRows("smallmoney", "214748.3647", "-214748.3648", "50.2500", "NULL"));
 
-    // PK variants: the NUMERIC value column follows the PG NUMERIC rendering above.
+    // PK variants: the NUMERIC value column preserves the source declared scale.
     expectedData.put(
         "decimal_pk",
         createPkRows(
@@ -1039,16 +1031,16 @@ public class SQLServerDatastreamToSpannerDataTypesIT extends DataStreamToSpanner
         "money_pk",
         createPkRows(
             "money_pk",
-            new Pair<>("922337203685477.5807", "922337203685477.580700000"),
-            new Pair<>("-922337203685477.5808", "-922337203685477.580800000"),
-            new Pair<>("100.5000", "100.500000000")));
+            new Pair<>("922337203685477.5807", "922337203685477.5807"),
+            new Pair<>("-922337203685477.5808", "-922337203685477.5808"),
+            new Pair<>("100.5000", "100.5000")));
     expectedData.put(
         "smallmoney_pk",
         createPkRows(
             "smallmoney_pk",
-            new Pair<>("214748.3647", "214748.364700000"),
-            new Pair<>("-214748.3648", "-214748.364800000"),
-            new Pair<>("50.2500", "50.250000000")));
+            new Pair<>("214748.3647", "214748.3647"),
+            new Pair<>("-214748.3648", "-214748.3648"),
+            new Pair<>("50.2500", "50.2500")));
     // float / real / uuid cannot be keys in Spanner PG, so the key is a varchar.
     expectedData.put(
         "float_pk",

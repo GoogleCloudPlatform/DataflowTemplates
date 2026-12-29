@@ -463,11 +463,14 @@ You can override data generation using three main formats:
   │  [Impulse Metronome]                                             │
   │         │ (Periodic 1-Second Trigger)                            │
   │         ▼                                                        │
-  │  [ScaleTicksFn] (Tick multiplied by aggregate root-table QPS)   │
+  │  [PartitionTicksFn] (Splits 1s tick into <=1000 keyed sub-ticks) │
   │         │                                                        │
   │         ▼                                                        │
-  │  [RedistributeTicks]                                             │
-  │  (Redistribute.arbitrarily() to distribute ticks over workers)   │
+  │  [RedistributeSubTicks]                                          │
+  │  (Redistribute.byKey() to distribute sub-ticks over workers)     │
+  │         │                                                        │
+  │         ▼                                                        │
+  │  [ScaleTicksFn] (Expands each sub-tick into its target count)    │
   │         │                                                        │
   │         ▼                                                        │
   │  [SelectTableFn] (Weighted selection over active schema tables)  │
@@ -496,8 +499,8 @@ You can override data generation using three main formats:
 
 * **SchemaLoader**: Fetches database DDL, applies custom overrides, walks the relationship graph to assign topological depths, and broadcasts the schema map to all workers as a side input.
 * **Impulse Metronome**: Emits an execution pulse once every second.
-* **ScaleTicksFn & SelectTable**: Multiplies the tick by the cumulative QPS target and dynamically selects the table target based on weighted tree depths.
-* **RedistributeTicks**: Uses Apache Beam's `Redistribute.arbitrarily()` to fan out the metronome triggers across all active worker nodes.
+* **GenerateTicks (`PartitionTicksFn` → `RedistributeSubTicks` → `ScaleTicksFn`)**: Splits each 1-second pulse into up to 1,000 keyed sub-tick descriptors using exact integer division and remainder, redistributes them across workers via `Redistribute.byKey()`, and expands each slice in parallel into individual ticks.
+* **SelectTable**: Dynamically selects the root table target for each tick based on weighted QPS proportions.
 * **GeneratePrimaryKeyFn**: Synthesizes the primary key values. For MySQL, it also assigns a logical shard ID to ensure sticky routing.
 * **MapToReshuffleKey & Redistribute**: Maps the key based on `Hash(tableName + pk) % maxParallelism` and applies `Redistribute.byKey()` to ensure sticky routing of all subsequent updates and deletes to the exact same stateful worker thread.
 * **BatchAndWriteFn**: The stateful engine. It maintains buffers, runs lifecycle timers, cascades child generation, handles database connectivity pools, and routes failed writes to the DLQ.

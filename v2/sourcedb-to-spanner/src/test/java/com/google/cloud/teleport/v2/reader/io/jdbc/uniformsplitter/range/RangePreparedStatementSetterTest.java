@@ -17,10 +17,15 @@ package com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
 import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter;
 import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.mysql.MysqlDialectAdapter.MySqlVersion;
 import com.google.cloud.teleport.v2.source.postgres.reader.io.jdbc.dialectadapter.postgresql.PostgreSQLDialectAdapter;
@@ -133,9 +138,9 @@ public class RangePreparedStatementSetterTest {
             .setPartitionColumns(ImmutableList.of(column))
             .setApproxRowCount(1L)
             .build();
-    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class);
-    org.mockito.Mockito.when(adapter.toQueryParameter(10, column)).thenReturn("ten");
-    org.mockito.Mockito.when(adapter.toQueryParameter(20, column)).thenReturn("twenty");
+    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class, CALLS_REAL_METHODS);
+    doReturn("ten").when(adapter).toQueryParameter(10, column);
+    doReturn("twenty").when(adapter).toQueryParameter(20, column);
     Range range =
         Range.<Integer>builder()
             .setColumnTypeName("dummy")
@@ -154,6 +159,34 @@ public class RangePreparedStatementSetterTest {
     verify(statement).setObject(2, "ten");
     verify(statement).setObject(3, "twenty");
     verify(statement).setObject(5, "twenty");
+  }
+
+  @Test
+  public void testSetParameters_delegatesStrategyToAdapter() throws Exception {
+    TableIdentifier tableId =
+        TableIdentifier.builder().setDataSourceId("ds").setTableName("\"t\"").build();
+    TableSplitSpecification spec =
+        TableSplitSpecification.builder()
+            .setTableIdentifier(tableId)
+            .setApproxRowCount(1L)
+            .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+            .setPartitionMetadata(
+                PhysicalPartitionMetadata.create(
+                    PhysicalPartitionTable.builder().setOwner("HR").setTableName("t").build(),
+                    PhysicalPartitionTarget.builder()
+                        .setMinPartitionBytes(1024L * 1024)
+                        .setTargetPartitionBytes(32L * 1024 * 1024)
+                        .setMaxPartitionBytes(256L * 1024 * 1024)
+                        .build()))
+            .build();
+    Range partition = Range.forPhysicalPartition(tableId, "A", "B", 0);
+    UniformSplitterDBAdapter adapter = mock(UniformSplitterDBAdapter.class);
+    PreparedStatement statement = mock(PreparedStatement.class);
+
+    new RangePreparedStatementSetter(ImmutableList.of(spec), adapter)
+        .setParameters(partition, statement);
+
+    verify(adapter).setRangeQueryParameters(spec, partition, statement);
   }
 
   @Test
@@ -238,7 +271,7 @@ public class RangePreparedStatementSetterTest {
             .setTableIdentifier(
                 TableIdentifier.builder()
                     .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
-                    .setTableName("testTable")
+                    .setTableName("test_table_range_setter")
                     .build())
             .setPartitionColumns(
                 ImmutableList.of(
@@ -274,7 +307,7 @@ public class RangePreparedStatementSetterTest {
             .build();
     String readQuery =
         new MysqlDialectAdapter(MySqlVersion.DEFAULT)
-            .getReadQuery("test_table_range_setter", partitionCols);
+            .getReadQuery(tableSplitSpecification, singleColNonLastRange);
     PreparedStatement readStmtSingleColNonLast = connection.prepareStatement(readQuery);
     rangePreparedStatementSetter.setParameters(singleColNonLastRange, readStmtSingleColNonLast);
     ImmutableList.Builder<String> readSingleColNonLastRangedataPointsBuilder =

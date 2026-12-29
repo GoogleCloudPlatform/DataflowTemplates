@@ -165,12 +165,7 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "bigint_to_string", "40", "9223372036854775807", "-9223372036854775808", "NULL"));
     expectedData.put(
         "bigint_unsigned",
-        createRows(
-            "bigint_unsigned",
-            "42.000000000",
-            "0.000000000",
-            "18446744073709551615.000000000",
-            "NULL"));
+        createRows("bigint_unsigned", "42", "0", "18446744073709551615", "NULL"));
     expectedData.put(
         "binary",
         createRows("binary", "eDU4MD" + repeatString("A", 334), repeatString("/", 340), "NULL"));
@@ -200,7 +195,10 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put("boolean_to_string", createRows("boolean_to_string", "0", "1", "NULL"));
     expectedData.put(
         "char", createRows("char", "a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...", "NULL"));
-    expectedData.put("date", createRows("date", "2012-09-17", "1000-01-01", "9999-12-31", "NULL"));
+    expectedData.put(
+        "date",
+        createRows(
+            "date", "2012-09-17", "1000-01-01", "9999-12-31", "1582-10-04", "1582-10-10", "NULL"));
     // date_to_string produces ISO 8601 timestamp strings ("YYYY-MM-DDTHH:mm:SSZ") since MySQL
     // DATE is mapped to timestamp micros for Datastream alignment and live migration parity.
     expectedData.put(
@@ -210,6 +208,8 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "2012-09-17T00:00:00Z",
             "1000-01-01T00:00:00Z",
             "9999-12-31T00:00:00Z",
+            "1582-10-04T00:00:00Z",
+            "1582-10-10T00:00:00Z",
             "NULL"));
     expectedData.put(
         "datetime",
@@ -218,6 +218,8 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "1998-01-23T12:45:56Z",
             "1000-01-01T00:00:00Z",
             "9999-12-31T23:59:59Z",
+            "1582-10-04T12:30:45Z",
+            "1582-10-10T00:00:00Z",
             "NULL"));
     expectedData.put(
         "datetime_to_string",
@@ -226,14 +228,16 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "1998-01-23T12:45:56Z",
             "1000-01-01T00:00:00Z",
             "9999-12-31T23:59:59Z",
+            "1582-10-04T12:30:45Z",
+            "1582-10-10T00:00:00Z",
             "NULL"));
     expectedData.put(
         "dec_to_numeric",
         createRows(
             "dec_to_numeric",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put(
         "dec_to_string",
@@ -247,9 +251,9 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "decimal",
         createRows(
             "decimal",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put(
         "decimal_to_string",
@@ -329,9 +333,9 @@ public class MySQLDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "numeric_to_numeric",
         createRows(
             "numeric_to_numeric",
-            "68.750000000",
-            "99999999999999999999999.999999999",
-            "12345678912345678.123456789",
+            "68.750000000000000000000000000000",
+            "99999999999999999999999.999999999000000000000000000000",
+            "12345678912345678.123456789012345678912452300000",
             "NULL"));
     expectedData.put(
         "numeric_to_string",

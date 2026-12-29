@@ -82,6 +82,9 @@ public class AvroToValueMapper {
     T extract(Object recordValue, Schema fieldSchema);
   }
 
+  private static final int PG_NUMERIC_MAX_WHOLE_DIGITS = 131_072;
+  private static final int PG_NUMERIC_MAX_FRACTIONAL_DIGITS = 16_383;
+
   static final Map<Dialect, Map<Type, AvroToValueFunction>> CONVERTOR_MAP = initConvertorMap();
 
   public static Map<Dialect, Map<Type, AvroToValueFunction>> convertorMap() {
@@ -234,7 +237,7 @@ public class AvroToValueMapper {
     pgFunctions.put(
         Type.pgNumeric(),
         (recordValue, fieldSchema) ->
-            Value.numeric(avroFieldToNumericBigDecimal(recordValue, fieldSchema)));
+            Value.pgNumeric(avroFieldToPgNumericString(recordValue, fieldSchema)));
     pgFunctions.put(
         Type.pgBytea(),
         (recordValue, fieldSchema) -> Value.bytes(avroFieldToByteArray(recordValue, fieldSchema)));
@@ -371,6 +374,34 @@ public class AvroToValueMapper {
     }
   }
 
+  static String avroFieldToPgNumericString(Object recordValue, Schema fieldSchema) {
+    try {
+      if (recordValue == null) {
+        return null;
+      }
+      String value = recordValue.toString().trim();
+      if ("NaN".equalsIgnoreCase(value)) {
+        return "NaN";
+      }
+      BigDecimal bd = new BigDecimal(value);
+      if (bd.scale() > PG_NUMERIC_MAX_FRACTIONAL_DIGITS
+          || bd.scale() < -PG_NUMERIC_MAX_WHOLE_DIGITS
+          || (bd.signum() != 0
+              && (long) bd.precision() - bd.scale() > PG_NUMERIC_MAX_WHOLE_DIGITS)) {
+        throw new NumberFormatException("Value exceeds PostgreSQL numeric precision/scale limits");
+      }
+      return bd.toPlainString();
+    } catch (Exception e) {
+      throw new AvroTypeConvertorException(
+          "Unable to convert "
+              + fieldSchema.getType()
+              + " to pg numeric, with value: "
+              + recordValue
+              + ", Exception: "
+              + e.getMessage());
+    }
+  }
+
   static BigDecimal avroFieldToNumericBigDecimal(Object recordValue, Schema fieldSchema) {
     try {
       if (recordValue == null) {
@@ -464,7 +495,9 @@ public class AvroToValueMapper {
       if (recordValue == null) {
         return null;
       }
-      return Date.fromJavaUtilDate(parseLenientDate(recordValue.toString()));
+      LocalDate localDate = parseLenientDate(recordValue.toString());
+      return Date.fromYearMonthDay(
+          localDate.getYear(), localDate.getMonthValue(), localDate.getDayOfMonth());
     } catch (Exception e) {
       throw new AvroTypeConvertorException(
           "Unable to convert "
@@ -514,20 +547,15 @@ public class AvroToValueMapper {
     }
   }
 
-  private static java.util.Date parseLenientDate(String date) {
+  private static LocalDate parseLenientDate(String date) {
     try {
-      return parseDate(date);
+      return LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE);
     } catch (DateTimeParseException e) {
       /* Exception due to wrong format. Try parsing as Timestamp and extract date.
        */
       ZonedDateTime zonedDateTime = convertToZonedDateTime(date);
-      return parseDate(zonedDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE));
+      return zonedDateTime.toLocalDate();
     }
-  }
-
-  private static java.util.Date parseDate(String date) {
-    LocalDate localDate = LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE);
-    return java.sql.Date.valueOf(localDate);
   }
 
   private static ZonedDateTime convertToZonedDateTime(String timestamp) {

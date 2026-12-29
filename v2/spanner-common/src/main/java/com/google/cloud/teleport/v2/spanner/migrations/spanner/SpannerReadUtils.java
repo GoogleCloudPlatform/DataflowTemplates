@@ -158,7 +158,7 @@ public class SpannerReadUtils {
         stmtBuilder.bind(bindName).to((String) value);
         break;
       case PG_NUMERIC:
-        stmtBuilder.bind(bindName).to(Value.pgNumeric(value.toString()));
+        stmtBuilder.bind(bindName).to(Value.pgNumeric(value == null ? null : value.toString()));
         break;
       case PG_BYTEA:
         stmtBuilder.bind(bindName).to((ByteArray) value);

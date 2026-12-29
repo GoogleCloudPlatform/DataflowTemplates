@@ -41,8 +41,11 @@ import com.google.cloud.spanner.TransactionRunner;
 import com.google.cloud.teleport.v2.spanner.ddl.Ddl;
 import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.Schema;
+import com.google.cloud.teleport.v2.spanner.source.SourceConstants;
 import com.google.cloud.teleport.v2.templates.constants.DatastreamToSpannerConstants;
+import com.google.cloud.teleport.v2.templates.datastream.SortKeys;
 import com.google.cloud.teleport.v2.templates.source.mysql.MySqlDsToSpSourceConnector;
+import com.google.cloud.teleport.v2.templates.source.oracle.OracleDsToSpSourceConnector;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
 import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1690,5 +1693,148 @@ public class SpannerTransactionWriterDoFnTest {
     // Verify that error was output to DLQ (permanent error tag)
     verify(processContextMock, times(1))
         .output(eq(DatastreamToSpannerConstants.PERMANENT_ERROR_TAG), any(FailsafeElement.class));
+  }
+
+  @Test
+  public void testProcessElementOracleSameScnHigherSortKeysAppliedAndOlderSkipped()
+      throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    SpannerConfig spannerConfig = mock(SpannerConfig.class);
+    SpannerAccessor spannerAccessor = mock(SpannerAccessor.class);
+    DatabaseClient databaseClient = mock(DatabaseClient.class);
+    TransactionRunner transactionRunner = mock(TransactionRunner.class);
+    TransactionContext transactionContext = mock(TransactionContext.class);
+    DoFn.ProcessContext processContextMock = mock(DoFn.ProcessContext.class);
+    PCollectionView<Ddl> ddlView = mock(PCollectionView.class);
+
+    when(spannerConfig.getInstanceId())
+        .thenReturn(ValueProvider.StaticValueProvider.of("test-instance"));
+    when(spannerConfig.getDatabaseId())
+        .thenReturn(ValueProvider.StaticValueProvider.of("test-database"));
+    when(spannerConfig.getRpcPriority())
+        .thenReturn(ValueProvider.StaticValueProvider.of(Options.RpcPriority.LOW));
+    when(spannerAccessor.getDatabaseClient()).thenReturn(databaseClient);
+    when(databaseClient.readWriteTransaction(any(), any(), any())).thenReturn(transactionRunner);
+    when(transactionRunner.run(any()))
+        .thenAnswer(
+            invocation -> {
+              TransactionRunner.TransactionCallable<?> callable = invocation.getArgument(0);
+              return callable.run(transactionContext);
+            });
+
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("Orders")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("val")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .createTable("shadow_Orders")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("timestamp")
+            .int64()
+            .endColumn()
+            .column("scn")
+            .int64()
+            .endColumn()
+            .column("sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+    when(processContextMock.sideInput(eq(ddlView))).thenReturn(ddl);
+
+    org.apache.beam.sdk.options.PipelineOptions optionsMock =
+        mock(org.apache.beam.sdk.options.PipelineOptions.class);
+    DataflowWorkerHarnessOptions harnessOptionsMock = mock(DataflowWorkerHarnessOptions.class);
+    when(optionsMock.as(DataflowWorkerHarnessOptions.class)).thenReturn(harnessOptionsMock);
+    when(harnessOptionsMock.getJobId()).thenReturn("oracle-sort-keys-job");
+    when(processContextMock.getPipelineOptions()).thenReturn(optionsMock);
+
+    // Shadow table currently holds INSERT at (timestamp=1794463725, scn=2299408374, scn_sqn=10).
+    com.google.cloud.spanner.Struct shadowRow = mock(com.google.cloud.spanner.Struct.class);
+    when(shadowRow.getLong("timestamp")).thenReturn(1794463725L);
+    when(shadowRow.getLong("scn")).thenReturn(2299408374L);
+    when(shadowRow.isNull("sort_keys")).thenReturn(false);
+    when(shadowRow.getString("sort_keys"))
+        .thenReturn("[1794463725000,2299408374,\"0xffffff.ffffffff.ffff\",10]");
+    when(transactionContext.readRow(eq("shadow_Orders"), any(), anyList())).thenReturn(shadowRow);
+
+    SpannerTransactionWriterDoFn doFn =
+        new SpannerTransactionWriterDoFn(
+            spannerConfig,
+            spannerConfig,
+            ddlView,
+            ddlView,
+            "shadow_",
+            SourceConstants.ORACLE_SOURCE_TYPE,
+            /* isRegularRun= */ true);
+    doFn.setMapper(mapper);
+    doFn.setSpannerAccessor(spannerAccessor);
+    doFn.setShadowTableSpannerAccessor(spannerAccessor);
+    doFn.setIsInTransaction(new AtomicBoolean(false));
+    doFn.setTransactionAttemptCount(new AtomicLong(0));
+
+    // 1) Same (timestamp, scn) UPDATE with higher scn_sqn=11 must be applied (not skipped).
+    ObjectNode newerUpdate = mapper.createObjectNode();
+    newerUpdate.put(Constants.EVENT_SOURCE_TYPE_KEY, SourceConstants.ORACLE_SOURCE_TYPE);
+    newerUpdate.put(Constants.EVENT_TABLE_NAME_KEY, "Orders");
+    newerUpdate.put(Constants.EVENT_CHANGE_TYPE_KEY, "UPDATE-INSERT");
+    newerUpdate.put("id", 1L);
+    newerUpdate.put("val", "v2");
+    newerUpdate.put(OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY, 1794463725L);
+    newerUpdate.put(OracleDsToSpSourceConnector.ORACLE_SCN_KEY, 2299408374L);
+    newerUpdate.put("_metadata_read_timestamp", 1794463726L);
+    newerUpdate.put("_metadata_dataflow_timestamp", 1794463727L);
+    newerUpdate
+        .putArray(SortKeys.SORT_KEYS_KEY)
+        .add(1794463725000L)
+        .add(2299408374L)
+        .add("0xffffff.ffffffff.ffff")
+        .add(11L);
+    when(processContextMock.element())
+        .thenReturn(KV.of(1L, FailsafeElement.of(newerUpdate.toString(), newerUpdate.toString())));
+
+    doFn.processElement(processContextMock);
+    verify(transactionContext, times(1)).buffer(any(Iterable.class));
+
+    // 2) Same (timestamp, scn) out-of-order older event with scn_sqn=9 must be skipped.
+    ObjectNode olderEvent = mapper.createObjectNode();
+    olderEvent.put(Constants.EVENT_SOURCE_TYPE_KEY, SourceConstants.ORACLE_SOURCE_TYPE);
+    olderEvent.put(Constants.EVENT_TABLE_NAME_KEY, "Orders");
+    olderEvent.put(Constants.EVENT_CHANGE_TYPE_KEY, "INSERT");
+    olderEvent.put("id", 1L);
+    olderEvent.put("val", "v0");
+    olderEvent.put(OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY, 1794463725L);
+    olderEvent.put(OracleDsToSpSourceConnector.ORACLE_SCN_KEY, 2299408374L);
+    olderEvent.put("_metadata_read_timestamp", 1794463726L);
+    olderEvent.put("_metadata_dataflow_timestamp", 1794463727L);
+    olderEvent
+        .putArray(SortKeys.SORT_KEYS_KEY)
+        .add(1794463725000L)
+        .add(2299408374L)
+        .add("0xffffff.ffffffff.ffff")
+        .add(9L);
+    when(processContextMock.element())
+        .thenReturn(KV.of(1L, FailsafeElement.of(olderEvent.toString(), olderEvent.toString())));
+
+    doFn.processElement(processContextMock);
+    // Buffer count stays 1 (second event was skipped, zero DLQ errors).
+    verify(transactionContext, times(1)).buffer(any(Iterable.class));
+    verify(processContextMock, never()).output(eq(PERMANENT_ERROR_TAG), any());
+    verify(processContextMock, never()).output(eq(RETRYABLE_ERROR_TAG), any());
   }
 }

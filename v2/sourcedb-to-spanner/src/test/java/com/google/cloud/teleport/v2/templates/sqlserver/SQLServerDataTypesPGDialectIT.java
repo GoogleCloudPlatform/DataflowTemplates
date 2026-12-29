@@ -305,10 +305,10 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "money",
         createRows(
             "money",
-            "-922337203685477.580800000",
-            "922337203685477.580700000",
-            "123.450000000",
-            "0.000000000",
+            "-922337203685477.5808",
+            "922337203685477.5807",
+            "123.4500",
+            "0.0000",
             "NULL"));
     expectedData.put(
         "money_to_float64",
@@ -331,13 +331,7 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
 
     expectedData.put(
         "smallmoney",
-        createRows(
-            "smallmoney",
-            "-214748.364800000",
-            "214748.364700000",
-            "50.250000000",
-            "0.000000000",
-            "NULL"));
+        createRows("smallmoney", "-214748.3648", "214748.3647", "50.2500", "0.0000", "NULL"));
     expectedData.put(
         "smallmoney_to_float64",
         createRows("smallmoney_to_float64", "-214748.3648", "214748.3647", "50.25", "0.0", "NULL"));
@@ -353,12 +347,7 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
     expectedData.put(
         "float_to_numeric",
         createRows(
-            "float_to_numeric",
-            "45.560000000",
-            "123456789.123456000",
-            "-123456789.123456000",
-            "0.000000000",
-            "NULL"));
+            "float_to_numeric", "45.56", "123456789.123456", "-123456789.123456", "0.0", "NULL"));
 
     expectedData.put("real", createRows("real", "-3.4E38", "3.4E38", "12.34", "0.0", "NULL"));
     expectedData.put(
@@ -368,10 +357,20 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
         "real_to_string",
         createRows("real_to_string", "-3.4E38", "3.4E38", "12.34", "0.0", "NULL"));
 
-    expectedData.put("date", createRows("date", "0001-01-01", "9999-12-31", "2022-09-17", "NULL"));
+    expectedData.put(
+        "date",
+        createRows(
+            "date", "0001-01-01", "9999-12-31", "2022-09-17", "NULL", "1582-10-04", "1582-10-10"));
     expectedData.put(
         "date_to_string",
-        createRows("date_to_string", "0001-01-01", "9999-12-31", "2022-09-17", "NULL"));
+        createRows(
+            "date_to_string",
+            "0001-01-01",
+            "9999-12-31",
+            "2022-09-17",
+            "NULL",
+            "1582-10-04",
+            "1582-10-10"));
     expectedData.put("date_pk", createRows("date_pk", "0001-01-01", "9999-12-31", "2022-09-17"));
 
     expectedData.put(
@@ -398,7 +397,9 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
             "NULL",
-            "2020-06-15T12:30:45.123456700Z"));
+            "2020-06-15T12:30:45.123456700Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456700Z"));
     expectedData.put(
         "datetime2_to_string",
         createRows(
@@ -407,7 +408,9 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "2023-05-15T12:30:00Z",
             "9999-12-31T23:59:59Z",
             "NULL",
-            "2020-06-15T12:30:45.1234567Z"));
+            "2020-06-15T12:30:45.1234567Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.1234567Z"));
     expectedData.put(
         "datetime2_pk",
         createRows(
@@ -449,7 +452,9 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "1998-01-23T12:45:56Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "1753-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.997000000Z"));
     expectedData.put(
         "datetime_to_string",
         createRows(
@@ -457,7 +462,9 @@ public class SQLServerDataTypesPGDialectIT extends SourceDbToSpannerITBase {
             "1970-01-01T00:00:00Z",
             "1998-01-23T12:45:56Z",
             "9999-12-31T23:59:59Z",
-            "NULL"));
+            "NULL",
+            "1753-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.997Z"));
     expectedData.put(
         "datetime_pk",
         createRows(

@@ -497,8 +497,10 @@ public class PostgreSQLDatastreamToSpannerDataTypesIT extends DataStreamToSpanne
     result.put("character_varying", createRows("testing character varying", "NULL"));
     result.put("character_varying_n", createRows("testing", "NULL"));
     result.put("cidr", createRows("192.168.100.128/25", "NULL"));
-    result.put("date", createRows("0001-01-01", "9999-12-31", "NULL"));
-    result.put("date_to_string", createRows("0001-01-01", "9999-12-31", "NULL"));
+    result.put("date", createRows("0001-01-01", "1582-10-04", "1582-10-10", "9999-12-31", "NULL"));
+    result.put(
+        "date_to_string",
+        createRows("0001-01-01", "1582-10-04", "1582-10-10", "9999-12-31", "NULL"));
     result.put("decimal_to_string", createRows("0.12", "NULL"));
     result.put(
         "double_precision",
@@ -640,24 +642,82 @@ public class PostgreSQLDatastreamToSpannerDataTypesIT extends DataStreamToSpanne
     result.put("time_without_time_zone", createRows("PT24H", "NULL"));
     result.put("time_with_time_zone", createRows("23:59:59+10:00", "24:00:00+10:00", "NULL"));
     result.put("timetz", createRows("23:59:59+10:00", "24:00:00+10:00", "NULL"));
-    result.put("timestamp", createRows("1970-01-02T03:04:05.123456Z", "NULL"));
-    result.put("timestamp_to_timestamp", createRows("1970-01-02T03:04:05.123456000Z", "NULL"));
+    result.put(
+        "timestamp",
+        createRows(
+            "1970-01-02T03:04:05.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
+    result.put(
+        "timestamp_to_timestamp",
+        createRows(
+            "1970-01-02T03:04:05.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456000Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put(
         "timestamptz",
-        createRows("1970-02-02T18:05:06.123456000Z", "1970-02-03T05:05:06.123456000Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456000Z",
+            "1970-02-03T05:05:06.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put(
         "timestamptz_to_string",
-        createRows("1970-02-02T18:05:06.123456Z", "1970-02-03T05:05:06.123456Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456Z",
+            "1970-02-03T05:05:06.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
     result.put(
         "timestamp_with_time_zone",
-        createRows("1970-02-02T18:05:06.123456000Z", "1970-02-03T05:05:06.123456000Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456000Z",
+            "1970-02-03T05:05:06.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put(
         "timestamp_with_timezone_to_string",
-        createRows("1970-02-02T18:05:06.123456Z", "1970-02-03T05:05:06.123456Z", "NULL"));
-    result.put("timestamp_without_time_zone", createRows("1970-01-02T03:04:05.123456Z", "NULL"));
+        createRows(
+            "1970-02-02T18:05:06.123456Z",
+            "1970-02-03T05:05:06.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
+    result.put(
+        "timestamp_without_time_zone",
+        createRows(
+            "1970-01-02T03:04:05.123456Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456Z",
+            "9999-12-31T23:59:59.999999Z",
+            "NULL"));
     result.put(
         "timestamp_without_time_zone_to_timestamp",
-        createRows("1970-01-02T03:04:05.123456000Z", "NULL"));
+        createRows(
+            "1970-01-02T03:04:05.123456000Z",
+            "0001-01-01T00:00:00Z",
+            "1582-10-04T12:30:45.123456000Z",
+            "1582-10-10T00:00:00Z",
+            "1969-12-31T23:59:59.123456000Z",
+            "9999-12-31T23:59:59.999999000Z",
+            "NULL"));
     result.put("tsquery", createRows("'fat' & 'rat'", "NULL"));
     result.put("tsvector", createRows("'a' 'cat' 'fat' 'mat' 'on' 'sat'", "NULL"));
     result.put("txid_snapshot", createRows("10:20:10,14,15", "NULL"));
@@ -677,61 +737,11 @@ public class PostgreSQLDatastreamToSpannerDataTypesIT extends DataStreamToSpanne
 
   private Map<String, List<Map<String, Object>>> getExpectedDataPGDialect() {
     // Expected data for PG dialect is roughly similar to the spanner dialect data, with some minor
-    // differences. Notably, some data types like numeric have slightly different behaviour.
+    // differences (e.g. jsonb formatting).
     Map<String, List<Map<String, Object>>> expectedData = getExpectedData();
 
     expectedData.put("json", createRows("{\"duplicate_key\": 2}", "{\"null_key\": null}", "NULL"));
     expectedData.put("jsonb", createRows("{\"duplicate_key\": 2}", "{\"null_key\": null}", "NULL"));
-    expectedData.put(
-        "bigint_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000",
-            "9223372036854775807.000000000",
-            "42.000000000",
-            "NULL"));
-    expectedData.put(
-        "bigserial_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000", "9223372036854775807.000000000", "42.000000000"));
-    expectedData.put(
-        "int2_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "3.000000000", "NULL"));
-    expectedData.put(
-        "int4_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "4.000000000", "NULL"));
-    expectedData.put(
-        "int8_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000",
-            "9223372036854775807.000000000",
-            "5.000000000",
-            "NULL"));
-    expectedData.put(
-        "int_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "1.000000000", "NULL"));
-    expectedData.put(
-        "integer_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "2.000000000", "NULL"));
-    expectedData.put("money_to_numeric", createRows("123.450000000", "NULL"));
-    expectedData.put("oid_to_numeric", createRows("1000.000000000", "NULL"));
-    expectedData.put(
-        "serial2_to_numeric", createRows("-32768.000000000", "32767.000000000", "7.000000000"));
-    expectedData.put(
-        "serial4_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "8.000000000"));
-    expectedData.put(
-        "serial8_to_numeric",
-        createRows(
-            "-9223372036854775808.000000000", "9223372036854775807.000000000", "9.000000000"));
-    expectedData.put(
-        "serial_to_numeric",
-        createRows("-2147483648.000000000", "2147483647.000000000", "6.000000000"));
-    expectedData.put(
-        "smallint_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "10.000000000", "NULL"));
-    expectedData.put(
-        "smallserial_to_numeric",
-        createRows("-32768.000000000", "32767.000000000", "11.000000000"));
 
     return expectedData;
   }

@@ -488,4 +488,27 @@ public class OracleJdbcValueMappingsTest {
     when(meta.getScale(7)).thenReturn(-1);
     assertThat(mapper.mapValue(rs, "ds_neg_meta", null)).isEqualTo("+01 02:03:04.500000");
   }
+
+  @Test
+  public void testDatePreservesPre1582AndBoundaryDates() throws Exception {
+    ResultSet rs = mock(ResultSet.class);
+    JdbcValueMapper<?> dateMapper = provider.getMappings().get("DATE");
+
+    for (LocalDateTime dt :
+        new LocalDateTime[] {
+          LocalDateTime.of(1, 1, 1, 0, 0, 0),
+          LocalDateTime.of(1000, 6, 15, 12, 0, 0),
+          LocalDateTime.of(1582, 10, 4, 0, 0, 0),
+          LocalDateTime.of(1582, 10, 15, 0, 0, 0),
+          LocalDateTime.of(1969, 12, 31, 23, 59, 59),
+          LocalDateTime.of(9999, 12, 31, 23, 59, 59)
+        }) {
+      when(rs.getObject("d_col", LocalDateTime.class)).thenReturn(dt);
+      assertThat(dateMapper.mapValue(rs, "d_col", null))
+          .isEqualTo(dt.toInstant(ZoneOffset.UTC).getEpochSecond() * 1_000_000L);
+    }
+
+    when(rs.getObject("d_null", LocalDateTime.class)).thenReturn(null);
+    assertThat(dateMapper.mapValue(rs, "d_null", null)).isNull();
+  }
 }

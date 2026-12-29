@@ -18,6 +18,7 @@ package com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper;
 import com.google.auto.value.AutoValue;
 import com.google.cloud.teleport.v2.reader.io.IoWrapper;
 import com.google.cloud.teleport.v2.reader.io.datasource.DataSource;
+import com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryException;
 import com.google.cloud.teleport.v2.reader.io.exception.SuitableIndexNotFoundException;
 import com.google.cloud.teleport.v2.reader.io.jdbc.dialectadapter.DialectAdapter;
 import com.google.cloud.teleport.v2.reader.io.jdbc.iowrapper.config.JdbcIOWrapperConfig;
@@ -27,6 +28,8 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.rowmapper.JdbcSourceRowMapper
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.DataSourceProvider;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.DataSourceProviderImpl;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableReadSpecification;
@@ -43,12 +46,14 @@ import com.google.cloud.teleport.v2.reader.io.schema.SourceTableReference;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceTableSchema;
 import com.google.cloud.teleport.v2.spanner.migrations.schema.SourceColumnType;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -173,17 +178,26 @@ public final class JdbcIoWrapper implements IoWrapper {
           .setDataSourceLoginTimeout(
               dataSource, config.schemaDiscoveryConnectivityTimeoutMilliSeconds());
 
-      SchemaDiscovery schemaDiscovery =
+      SchemaDiscoveryImpl schemaDiscovery =
           new SchemaDiscoveryImpl(config.dialectAdapter(), config.schemaDiscoveryBackOff());
 
+      DataSource jdbcDataSource = DataSource.ofJdbc(dataSource);
+      ImmutableList<String> discoveredTables =
+          schemaDiscovery.discoverTables(jdbcDataSource, config.sourceSchemaReference());
+      ImmutableList<String> tables = getTablesToMigrate(config.tables(), discoveredTables);
+      ImmutableMap<String, PartitionMetadata> partitionMetadata =
+          (config.readWithUniformPartitionsFeatureEnabled() && !tables.isEmpty())
+              ? discoverPartitionMetadata(config, schemaDiscovery, dataSource, tables)
+              : ImmutableMap.of();
       ImmutableList<TableConfig> tableConfigs =
-          autoInferTableConfigs(config, schemaDiscovery, DataSource.ofJdbc(dataSource));
+          autoInferTableConfigs(config, schemaDiscovery, jdbcDataSource, tables, partitionMetadata);
       SourceSchema sourceSchema =
-          getSourceSchema(config, schemaDiscovery, DataSource.ofJdbc(dataSource), tableConfigs);
+          getSourceSchema(config, schemaDiscovery, jdbcDataSource, tableConfigs);
       perSourceDiscoveryBuilder.setConfig(config);
       perSourceDiscoveryBuilder.setDataSourceConfiguration(getDataSourceConfiguration(config));
       perSourceDiscoveryBuilder.setSourceSchema(sourceSchema);
       perSourceDiscoveryBuilder.setTableConfigs(tableConfigs);
+      perSourceDiscoveryBuilder.setPartitionMetadata(partitionMetadata);
     } finally {
       try {
         dataSource.close();
@@ -192,6 +206,60 @@ public final class JdbcIoWrapper implements IoWrapper {
       }
     }
     return perSourceDiscoveryBuilder.build();
+  }
+
+  /**
+   * Asks the dialect adapter which tables should use a non-default {@link PartitionStrategy} (such
+   * as {@link PartitionStrategy#PHYSICAL_PARTITION}).
+   *
+   * <p>Retries transient errors via {@link SchemaDiscoveryImpl#doRetries}, throwing {@link
+   * com.google.cloud.teleport.v2.reader.io.exception.SchemaDiscoveryRetriesExhaustedException} if
+   * retries are exhausted or {@link SchemaDiscoveryException} on fatal errors (such as missing
+   * permissions or interruption).
+   *
+   * @param config source configuration.
+   * @param schemaDiscovery schema discovery instance providing shared retry logic.
+   * @param dataSource data source for the discovery queries.
+   * @param tables tables to migrate.
+   * @return non-null discovered partition metadata keyed by table name.
+   */
+  @VisibleForTesting
+  protected static ImmutableMap<String, PartitionMetadata> discoverPartitionMetadata(
+      JdbcIOWrapperConfig config,
+      SchemaDiscoveryImpl schemaDiscovery,
+      javax.sql.DataSource dataSource,
+      ImmutableList<String> tables) {
+    if (tables.isEmpty()) {
+      return ImmutableMap.of();
+    }
+    ImmutableMap<String, PartitionMetadata> partitionMetadata =
+        Preconditions.checkNotNull(
+            schemaDiscovery.doRetries(
+                () ->
+                    config
+                        .dialectAdapter()
+                        .discoverPartitionMetadata(
+                            dataSource, config.sourceSchemaReference().jdbc(), tables)),
+            "discoverPartitionMetadata returned null for source %s",
+            config.id());
+    if (!partitionMetadata.isEmpty()) {
+      Map<PartitionStrategy, Long> countsByStrategy =
+          partitionMetadata.values().stream()
+              .collect(
+                  Collectors.groupingBy(
+                      PartitionMetadata::partitionStrategy, Collectors.counting()));
+      LOG.info(
+          "Source {}: discovered alternate partition strategies for {} of {} tables: {}",
+          config.id(),
+          partitionMetadata.size(),
+          tables.size(),
+          countsByStrategy);
+      LOG.debug(
+          "Source {}: tables using alternate partition strategies: {}",
+          config.id(),
+          partitionMetadata.keySet());
+    }
+    return partitionMetadata;
   }
 
   /**
@@ -379,10 +447,11 @@ public final class JdbcIoWrapper implements IoWrapper {
    * @return
    */
   private static ImmutableList<TableConfig> autoInferTableConfigs(
-      JdbcIOWrapperConfig config, SchemaDiscovery schemaDiscovery, DataSource dataSource) {
-    ImmutableList<String> discoveredTables =
-        schemaDiscovery.discoverTables(dataSource, config.sourceSchemaReference());
-    ImmutableList<String> tables = getTablesToMigrate(config.tables(), discoveredTables);
+      JdbcIOWrapperConfig config,
+      SchemaDiscovery schemaDiscovery,
+      DataSource dataSource,
+      ImmutableList<String> tables,
+      ImmutableMap<String, PartitionMetadata> partitionMetadata) {
     if (tables.isEmpty()) {
       logger.info("source does not contain matching tables: {}", config.tables());
       return ImmutableList.of();
@@ -391,7 +460,10 @@ public final class JdbcIoWrapper implements IoWrapper {
         schemaDiscovery.discoverTableIndexes(dataSource, config.sourceSchemaReference(), tables);
     ImmutableList.Builder<TableConfig> tableConfigsBuilder = ImmutableList.builder();
     for (String table : tables) {
-      tableConfigsBuilder.add(getTableConfig(table, config, indexes));
+      PartitionMetadata metadata = partitionMetadata.get(table);
+      boolean hasNonPrimaryKeyStrategy =
+          metadata != null && metadata.partitionStrategy() != PartitionStrategy.PRIMARY_KEY;
+      tableConfigsBuilder.add(getTableConfig(table, config, indexes, hasNonPrimaryKeyStrategy));
     }
     return tableConfigsBuilder.build();
   }
@@ -401,6 +473,15 @@ public final class JdbcIoWrapper implements IoWrapper {
       String tableName,
       JdbcIOWrapperConfig config,
       ImmutableMap<String, ImmutableList<SourceColumnIndexInfo>> indexInfo) {
+    return getTableConfig(tableName, config, indexInfo, false);
+  }
+
+  @VisibleForTesting
+  protected static TableConfig getTableConfig(
+      String tableName,
+      JdbcIOWrapperConfig config,
+      ImmutableMap<String, ImmutableList<SourceColumnIndexInfo>> indexInfo,
+      boolean hasNonPrimaryKeyStrategy) {
     TableConfig.Builder tableConfigBuilder =
         TableConfig.builder(tableName).setDataSourceId(config.id());
     if (config.maxPartitions() != null && config.maxPartitions() != 0) {
@@ -467,12 +548,14 @@ public final class JdbcIoWrapper implements IoWrapper {
             .forEach(tableConfigBuilder::withPartitionColum);
       }
       TableConfig tableConfig = tableConfigBuilder.build();
-      if (tableConfig.partitionColumns().isEmpty()) {
+      if (!hasNonPrimaryKeyStrategy && tableConfig.partitionColumns().isEmpty()) {
         throw new SuitableIndexNotFoundException(
             new Throwable(
                 "No Suitable Index Found for partition column inference for table " + tableName));
       }
       return tableConfig;
+    } else if (hasNonPrimaryKeyStrategy) {
+      return tableConfigBuilder.build();
     } else {
       throw new SuitableIndexNotFoundException(
           new Throwable("No Index Found for partition column inference for table " + tableName));
@@ -722,6 +805,16 @@ public final class JdbcIoWrapper implements IoWrapper {
               tableSplitSpecificationBuilder.setSplitStagesCount(
                   (long) config.splitStageCountHint());
         }
+        PartitionMetadata partitionMetadata =
+            perSourceDiscovery.partitionMetadata().get(tableConfig.tableName());
+        if (partitionMetadata != null) {
+          Long maxPartitionsHint =
+              tableConfig.maxPartitions() == null ? null : (long) tableConfig.maxPartitions();
+          tableSplitSpecificationBuilder =
+              tableSplitSpecificationBuilder
+                  .setPartitionStrategy(partitionMetadata.partitionStrategy())
+                  .setPartitionMetadata(partitionMetadata.withMaxPartitionsHint(maxPartitionsHint));
+        }
         splitSpecsBuilder.add(tableSplitSpecificationBuilder.build());
 
         TableReadSpecification.Builder<SourceRow> tableReadSpecificationBuilder =
@@ -833,8 +926,15 @@ public final class JdbcIoWrapper implements IoWrapper {
 
     abstract SourceSchema sourceSchema();
 
+    /**
+     * Non-default partition metadata discovered for tables, keyed by table name. Empty if all
+     * tables use {@link PartitionStrategy#PRIMARY_KEY}.
+     */
+    abstract ImmutableMap<String, PartitionMetadata> partitionMetadata();
+
     static Builder builder() {
-      return new AutoValue_JdbcIoWrapper_PerSourceDiscovery.Builder();
+      return new AutoValue_JdbcIoWrapper_PerSourceDiscovery.Builder()
+          .setPartitionMetadata(ImmutableMap.of());
     }
 
     /** Builder for {@link PerSourceDiscovery}. */
@@ -848,6 +948,8 @@ public final class JdbcIoWrapper implements IoWrapper {
       public abstract Builder setTableConfigs(ImmutableList<TableConfig> value);
 
       public abstract Builder setSourceSchema(SourceSchema value);
+
+      public abstract Builder setPartitionMetadata(ImmutableMap<String, PartitionMetadata> value);
 
       public abstract PerSourceDiscovery build();
     }

@@ -46,13 +46,11 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
 
   private static final ResultSetValueMapper<?> valuePassThrough = (value, schema) -> value;
 
-  private static final ResultSetValueExtractor<java.sql.Timestamp> timestampExtractor =
-      (rs, fieldName) -> rs.getTimestamp(fieldName);
-
-  private static final ResultSetValueMapper<java.sql.Timestamp> timestampToAvroMicros =
+  private static final ResultSetValueMapper<LocalDateTime> localDateTimeToAvroMicros =
       (value, schema) -> {
-        return TimeUnit.SECONDS.toMicros(value.getTime() / 1000)
-            + TimeUnit.NANOSECONDS.toMicros(value.getNanos());
+        Instant instant = value.toInstant(ZoneOffset.UTC);
+        return TimeUnit.SECONDS.toMicros(instant.getEpochSecond())
+            + TimeUnit.NANOSECONDS.toMicros(instant.getNano());
       };
 
   private static GenericRecord toTimestampNano(Instant instant) {
@@ -398,7 +396,7 @@ public class OracleJdbcValueMappings implements JdbcValueMappingsProvider {
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-F2EBDFEC-8BDD-48ED-9C1C-509BFDC4B325
            * Oracle essentially allocates exactly 7 physical bytes for standard representation.
            */
-          .put("DATE", timestampExtractor, timestampToAvroMicros, 7)
+          .put("DATE", localDateTimeExtractor, localDateTimeToAvroMicros, 7)
           /*
            * Ref: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/Data-Types.html#GUID-F2EBDFEC-8BDD-48ED-9C1C-509BFDC4B325
            * Oracle essentially allocates exactly 11 physical bytes natively for standard representation.
