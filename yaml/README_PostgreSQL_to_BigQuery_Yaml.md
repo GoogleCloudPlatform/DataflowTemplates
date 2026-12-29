@@ -21,10 +21,11 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 ### Optional parameters
 
 * **username**: The database username. For example, `my_user`.
-* **password**: The database password. For example, `my_secret_password`.
+* **password**: The database password. Can be specified as a plain password when secretManager is unset, or as a Secret Manager JSON specification such as {"name": "my-db-secret", "project": "my-project"} when secretManager is set. For example, `my_secret_password`.
 * **connectionProperties**: A semicolon-separated list of key-value pairs for the JDBC connection. For example, `key1=value1;key2=value2`.
 * **postgresTable**: The name of the database table. For example, `public.my_table`.
 * **query**: The SQL query/statement to execute on the source/sink. For example, `SELECT * FROM my_table WHERE status = 'active'`.
+* **secretManager**: Secret manager to use for fetching secret values. Available options: GoogleCloudSecretManager, GoogleCloudHsmGeneratedSecretManager. If unset, no secret manager is used and password is treated as a plain password. For example, `GoogleCloudSecretManager`.
 * **partitionColumn**: The name of a numeric column that will be used for partitioning the data. For example, `id`.
 * **numPartitions**: The number of partitions to create for parallel reading. For example, `10`.
 * **fetchSize**: The number of rows to fetch per database call. It should ONLY be used if the default value throws memory errors. For example, `50000`.
@@ -134,6 +135,7 @@ export PASSWORD=<password>
 export CONNECTION_PROPERTIES=<connectionProperties>
 export POSTGRES_TABLE=<postgresTable>
 export QUERY=<query>
+export SECRET_MANAGER=<secretManager>
 export PARTITION_COLUMN=<partitionColumn>
 export NUM_PARTITIONS=<numPartitions>
 export FETCH_SIZE=<fetchSize>
@@ -153,6 +155,7 @@ gcloud dataflow flex-template run "postgresql-to-bigquery-yaml-job" \
   --parameters "connectionProperties=$CONNECTION_PROPERTIES" \
   --parameters "postgresTable=$POSTGRES_TABLE" \
   --parameters "query=$QUERY" \
+  --parameters "secretManager=$SECRET_MANAGER" \
   --parameters "partitionColumn=$PARTITION_COLUMN" \
   --parameters "numPartitions=$NUM_PARTITIONS" \
   --parameters "fetchSize=$FETCH_SIZE" \
@@ -189,6 +192,7 @@ export PASSWORD=<password>
 export CONNECTION_PROPERTIES=<connectionProperties>
 export POSTGRES_TABLE=<postgresTable>
 export QUERY=<query>
+export SECRET_MANAGER=<secretManager>
 export PARTITION_COLUMN=<partitionColumn>
 export NUM_PARTITIONS=<numPartitions>
 export FETCH_SIZE=<fetchSize>
@@ -205,7 +209,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="postgresql-to-bigquery-yaml-job" \
 -DtemplateName="PostgreSQL_to_BigQuery_Yaml" \
--Dparameters="jdbcUrl=$JDBC_URL,username=$USERNAME,password=$PASSWORD,connectionProperties=$CONNECTION_PROPERTIES,postgresTable=$POSTGRES_TABLE,query=$QUERY,partitionColumn=$PARTITION_COLUMN,numPartitions=$NUM_PARTITIONS,fetchSize=$FETCH_SIZE,disableAutoCommit=$DISABLE_AUTO_COMMIT,outputParallelization=$OUTPUT_PARALLELIZATION,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS" \
+-Dparameters="jdbcUrl=$JDBC_URL,username=$USERNAME,password=$PASSWORD,connectionProperties=$CONNECTION_PROPERTIES,postgresTable=$POSTGRES_TABLE,query=$QUERY,secretManager=$SECRET_MANAGER,partitionColumn=$PARTITION_COLUMN,numPartitions=$NUM_PARTITIONS,fetchSize=$FETCH_SIZE,disableAutoCommit=$DISABLE_AUTO_COMMIT,outputParallelization=$OUTPUT_PARALLELIZATION,table=$TABLE,createDisposition=$CREATE_DISPOSITION,writeDisposition=$WRITE_DISPOSITION,numStreams=$NUM_STREAMS" \
 -f yaml
 ```
 
@@ -257,6 +261,7 @@ resource "google_dataflow_flex_template_job" "postgresql_to_bigquery_yaml" {
     # connectionProperties = "<connectionProperties>"
     # postgresTable = "<postgresTable>"
     # query = "<query>"
+    # secretManager = "<secretManager>"
     # partitionColumn = "<partitionColumn>"
     # numPartitions = "<numPartitions>"
     # fetchSize = "<fetchSize>"

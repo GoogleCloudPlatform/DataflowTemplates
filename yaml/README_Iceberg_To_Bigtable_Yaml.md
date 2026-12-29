@@ -145,7 +145,7 @@ export DROP=<drop>
 export KEEP=<keep>
 export FILTER=<filter>
 export LANGUAGE=python
-export APPEND=<append>
+export APPEND=false
 export DROP_FIELDS=<dropFields>
 export DEPENDENCIES=<dependencies>
 
@@ -202,7 +202,7 @@ export DROP=<drop>
 export KEEP=<keep>
 export FILTER=<filter>
 export LANGUAGE=python
-export APPEND=<append>
+export APPEND=false
 export DROP_FIELDS=<dropFields>
 export DEPENDENCIES=<dependencies>
 
@@ -271,7 +271,7 @@ resource "google_dataflow_flex_template_job" "iceberg_to_bigtable_yaml" {
     # keep = "<keep>"
     # filter = "<filter>"
     # language = "python"
-    # append = "<append>"
+    # append = "false"
     # dropFields = "<dropFields>"
     # dependencies = "<dependencies>"
   }
