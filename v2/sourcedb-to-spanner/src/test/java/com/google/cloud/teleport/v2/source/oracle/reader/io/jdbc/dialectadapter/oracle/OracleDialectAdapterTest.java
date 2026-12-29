@@ -28,6 +28,7 @@ import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalparti
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableSplitSpecification;
 import com.google.cloud.teleport.v2.reader.io.schema.SourceColumnIndexInfo;
@@ -425,8 +426,10 @@ public class OracleDialectAdapterTest {
                 + " (\"ID\" >= ? AND (\"ID\" < ? OR (TO_CHAR(?) IN ('1', 'true', 'TRUE') AND"
                 + " \"ID\" = ?))))");
 
-    assertThrows(
-        UnsupportedOperationException.class,
-        () -> adapter.getReadQuery(physicalPartitionSpec(tableId), null));
+    TableSplitSpecification physicalSpec = physicalPartitionSpec(tableId);
+    assertThat(
+            adapter.getReadQuery(physicalSpec, Range.forPhysicalPartition(tableId, null, null, 0L)))
+        .isEqualTo("SELECT * FROM \"CUSTOMERS\"");
+    assertThrows(IllegalArgumentException.class, () -> adapter.getReadQuery(physicalSpec, null));
   }
 }
