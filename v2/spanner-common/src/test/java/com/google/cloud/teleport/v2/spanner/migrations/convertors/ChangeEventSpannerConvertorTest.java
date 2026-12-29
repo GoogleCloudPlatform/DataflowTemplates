@@ -505,4 +505,46 @@ public class ChangeEventSpannerConvertorTest {
     Truth.assertThat(actual.get("pg_uuid_field").getAsString())
         .isEqualTo("123e4567-e89b-12d3-a456-426614174000");
   }
+
+  @Test
+  public void primaryKeyAndMutationFromEventWithPgNumeric() throws Exception {
+    Ddl ddl =
+        Ddl.builder(com.google.cloud.spanner.Dialect.POSTGRESQL)
+            .createTable("amounts")
+            .column("pk_num")
+            .type(Type.pgNumeric())
+            .endColumn()
+            .column("val_num")
+            .type(Type.pgNumeric())
+            .endColumn()
+            .primaryKey()
+            .asc("pk_num")
+            .end()
+            .endTable()
+            .build();
+
+    String json =
+        "{"
+            + "\"pk_num\": 99999999999999999999999999999999999999,"
+            + "\"val_num\": \"-99999999999999999999999999999999999999.123456789012\","
+            + "\""
+            + Constants.EVENT_TABLE_NAME_KEY
+            + "\": \"amounts\""
+            + "}";
+    JsonNode ce = parseChangeEvent(json);
+
+    Key key =
+        ChangeEventSpannerConvertor.changeEventToPrimaryKey(
+            "amounts", ddl, ce, /* convertNameToLowerCase= */ false);
+    Truth.assertThat(key.getParts()).containsExactly("99999999999999999999999999999999999999");
+
+    Mutation mutation =
+        ChangeEventSpannerConvertor.mutationFromEvent(
+            ddl.table("amounts"), ce, List.of("pk_num", "val_num"), Set.of("pk_num"));
+    Map<String, Value> actual = mutation.asMap();
+    Truth.assertThat(actual.get("pk_num"))
+        .isEqualTo(Value.pgNumeric("99999999999999999999999999999999999999"));
+    Truth.assertThat(actual.get("val_num"))
+        .isEqualTo(Value.pgNumeric("-99999999999999999999999999999999999999.123456789012"));
+  }
 }

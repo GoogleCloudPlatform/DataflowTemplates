@@ -70,7 +70,14 @@ public interface IUnifiedVisitor {
       case BOOL -> visitor.visitBool(value.getBool());
       case BYTES -> visitor.visitBytes(value.getBytes().toByteArray());
       case DATE -> visitor.visitDate(value.getDate());
-      case NUMERIC, PG_NUMERIC -> visitor.visitNumeric(value.getNumeric());
+      case NUMERIC -> visitor.visitNumeric(value.getNumeric());
+      case PG_NUMERIC -> {
+        if ("NaN".equalsIgnoreCase(value.getString())) {
+          visitor.visitDefault(value);
+        } else {
+          visitor.visitNumeric(value.getNumeric());
+        }
+      }
       case TIMESTAMP -> visitor.visitTimestamp(value.getTimestamp());
       case JSON -> visitor.visitJson(value.getJson());
       case PG_JSONB -> visitor.visitJson(value.getPgJsonb());
