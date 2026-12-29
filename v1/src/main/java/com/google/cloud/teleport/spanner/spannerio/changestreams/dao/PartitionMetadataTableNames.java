@@ -15,11 +15,11 @@
  */
 package com.google.cloud.teleport.spanner.spannerio.changestreams.dao;
 
+import com.google.common.annotations.VisibleForTesting;
 import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
 import javax.annotation.Nullable;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.annotations.VisibleForTesting;
 
 /**
  * Configuration for a partition metadata table. It encapsulates the name of the metadata table and

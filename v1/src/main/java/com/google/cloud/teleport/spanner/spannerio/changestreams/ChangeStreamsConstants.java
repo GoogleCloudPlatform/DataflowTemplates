@@ -20,8 +20,8 @@ import com.google.cloud.spanner.Options.RpcPriority;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.dofn.DetectNewPartitionsDoFn;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata;
 import com.google.cloud.teleport.spanner.spannerio.changestreams.model.PartitionMetadata.State;
+import com.google.common.collect.Sets;
 import java.util.Collections;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.collect.Sets;
 import org.joda.time.Duration;
 
 /**

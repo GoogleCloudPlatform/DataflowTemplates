@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.elasticsearch.transforms;
 
 import com.google.cloud.teleport.v2.elasticsearch.templates.PubSubToElasticsearch;
 import com.google.cloud.teleport.v2.values.FailsafeElement;
+import com.google.common.base.Throwables;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
@@ -25,7 +26,6 @@ import org.apache.beam.sdk.io.gcp.pubsub.PubsubMessage;
 import org.apache.beam.sdk.metrics.Counter;
 import org.apache.beam.sdk.metrics.Metrics;
 import org.apache.beam.sdk.transforms.DoFn;
-import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.base.Throwables;
 
 /**
  * The {@link ProcessFailsafePubSubFn} class processes a {@link FailsafeElement} containing an
