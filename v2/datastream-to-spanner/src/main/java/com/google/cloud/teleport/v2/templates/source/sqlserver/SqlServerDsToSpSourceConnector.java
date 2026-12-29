@@ -27,6 +27,7 @@ import com.google.cloud.teleport.v2.spanner.source.SourceConstants;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventContext;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequence;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequenceCreationException;
+import com.google.cloud.teleport.v2.templates.datastream.SortKeys;
 import com.google.cloud.teleport.v2.templates.source.IDsToSpSourceConnector;
 import com.google.common.collect.ImmutableMap;
 import java.util.Map;
@@ -54,14 +55,18 @@ public class SqlServerDsToSpSourceConnector implements IDsToSpSourceConnector {
           SqlServerDsToSpSourceConnector.SQLSERVER_TIMESTAMP_KEY,
           SqlServerDsToSpSourceConnector.SQLSERVER_TIMESTAMP_SHADOW_INFO,
           SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_KEY,
-          SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_SHADOW_INFO);
+          SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_SHADOW_INFO,
+          SortKeys.SORT_KEYS_KEY,
+          SortKeys.SORT_KEYS_SHADOW_INFO);
   /* Mapping from Event keys to shadow table information for SqlServer database with postgres dialect*/
   public static final Map<String, Pair<String, String>> SQLSERVER_SORT_ORDER_PG_DIALECT =
       ImmutableMap.of(
           SqlServerDsToSpSourceConnector.SQLSERVER_TIMESTAMP_KEY,
           SqlServerDsToSpSourceConnector.SQLSERVER_TIMESTAMP_SHADOW_INFO_PG_DIALECT,
           SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_KEY,
-          SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_SHADOW_INFO_PG_DIALECT);
+          SqlServerDsToSpSourceConnector.SQLSERVER_CHANGE_LSN_SHADOW_INFO_PG_DIALECT,
+          SortKeys.SORT_KEYS_KEY,
+          SortKeys.SORT_KEYS_SHADOW_INFO_PG_DIALECT);
 
   @Override
   public String getSourceType() {
