@@ -63,6 +63,7 @@ public class OracleDataStreamToSpannerEventsIT extends DataStreamToSpannerITBase
 
   private static final String TABLE1 = "Users";
   private static final String TABLE2 = "Movie";
+  private static final String TABLE_SAME_TXN = "SameTxnEvents";
 
   private static final String SPANNER_DDL_RESOURCE =
       "oracle/OracleDataStreamToSpannerEventsIT/oracle-google_standard_sql-spanner-schema.sql";
@@ -120,7 +121,7 @@ public class OracleDataStreamToSpannerEventsIT extends DataStreamToSpannerITBase
             .setAllowedTables(
                 Map.of(
                     oracleUser.toUpperCase(),
-                    List.of("Movie", "Users", "Authors", "Articles", "Books")))
+                    List.of("Movie", "Users", "Authors", "Articles", "Books", "SameTxnEvents")))
             .build();
 
     jobInfo =
@@ -255,6 +256,35 @@ public class OracleDataStreamToSpannerEventsIT extends DataStreamToSpannerITBase
     assertAuthorsTable();
     assertBooksTable();
     assertArticlesTable();
+  }
+
+  /**
+   * Regression test for intra-transaction same-PK mutations, which share the same Oracle
+   * (timestamp, scn) and rely on Datastream sort_keys to avoid being skipped.
+   */
+  @Test
+  public void migrationTestWithSameTransactionEvents() {
+    ChainedConditionCheck conditionCheck =
+        ChainedConditionCheck.builder(
+                List.of(
+                    writeSameTxnPhase1(),
+                    checkSameTxnPhase1Contents(),
+                    writeSameTxnPhase2(),
+                    checkSameTxnFinalContents()))
+            .build();
+
+    PipelineOperator.Result result =
+        pipelineOperator()
+            .waitForCondition(createConfig(jobInfo, Duration.ofMinutes(15)), conditionCheck);
+
+    assertThatResult(result).meetsConditions();
+
+    try {
+      Thread.sleep(CUTOVER_MILLIS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    assertSameTxnFinalContents();
   }
 
   private ConditionCheck writeUsersInitialData() {
@@ -585,5 +615,156 @@ public class OracleDataStreamToSpannerEventsIT extends DataStreamToSpannerITBase
     SpannerAsserts.assertThatStructs(
             spannerResourceManager.runQuery("select * from Articles@{FORCE_INDEX=author_id}"))
         .hasRecordsUnorderedCaseInsensitiveColumns(events);
+  }
+
+  private ConditionCheck writeSameTxnPhase1() {
+    return new ConditionCheck() {
+      boolean executed = false;
+
+      @Override
+      protected String getDescription() {
+        return "Write SameTxnEvents phase 1 (same-txn INSERT/UPDATE/DELETE mutations)";
+      }
+
+      @Override
+      protected CheckResult check() {
+        if (!executed) {
+          try {
+            SharedOracleLiveITContainer.executeSqlInSingleTransaction(
+                oracleUser,
+                List.of(
+                    // Same-PK INSERT -> UPDATE -> UPDATE in one transaction.
+                    "INSERT INTO \"SameTxnEvents\"(\"id\",\"val\") VALUES (1, 'v1')",
+                    "UPDATE \"SameTxnEvents\" SET \"val\" = 'v2' WHERE \"id\" = 1",
+                    "UPDATE \"SameTxnEvents\" SET \"val\" = 'v3' WHERE \"id\" = 1",
+                    // Same-PK INSERT -> UPDATE -> DELETE in one transaction.
+                    "INSERT INTO \"SameTxnEvents\"(\"id\",\"val\") VALUES (2, 'temp1')",
+                    "UPDATE \"SameTxnEvents\" SET \"val\" = 'temp2' WHERE \"id\" = 2",
+                    "DELETE FROM \"SameTxnEvents\" WHERE \"id\" = 2",
+                    // Same-PK INSERT -> DELETE -> INSERT in one transaction.
+                    "INSERT INTO \"SameTxnEvents\"(\"id\",\"val\") VALUES (3, 'first')",
+                    "DELETE FROM \"SameTxnEvents\" WHERE \"id\" = 3",
+                    "INSERT INTO \"SameTxnEvents\"(\"id\",\"val\") VALUES (3, 'second')",
+                    // Pre-existing row for phase 2 same-txn UPDATE -> DELETE.
+                    "INSERT INTO \"SameTxnEvents\"(\"id\",\"val\") VALUES (4, 'existing_v1')"));
+            SharedOracleLiveITContainer.flushRedoLogs();
+            executed = true;
+          } catch (Exception e) {
+            return new CheckResult(false, e.getMessage());
+          }
+        }
+        return new CheckResult(true, "Sent SameTxnEvents phase 1");
+      }
+    };
+  }
+
+  private ConditionCheck checkSameTxnPhase1Contents() {
+    return new ConditionCheck() {
+      @Override
+      protected String getDescription() {
+        return "Check SameTxnEvents phase 1 contents";
+      }
+
+      @Override
+      protected CheckResult check() {
+        try {
+          List<Map<String, Object>> expected =
+              List.of(
+                  Map.of("id", 1, "val", "v3"),
+                  Map.of("id", 3, "val", "second"),
+                  Map.of("id", 4, "val", "existing_v1"));
+          SpannerAsserts.assertThatStructs(
+                  spannerResourceManager.runQuery("select id, val from SameTxnEvents"))
+              .hasRecordsUnorderedCaseInsensitiveColumns(expected);
+          Assert.assertEquals(
+              expected.size(), (long) spannerResourceManager.getRowCount(TABLE_SAME_TXN));
+          // Verify deleted id=2 actually processed through Spanner (shadow row exists with
+          // sort_keys) rather than simply not having arrived yet.
+          ImmutableList<Struct> deletedShadowRows =
+              spannerResourceManager.runQuery(
+                  "select sort_keys from shadow_SameTxnEvents where id = 2");
+          Assert.assertEquals(1, deletedShadowRows.size());
+          Assert.assertFalse(deletedShadowRows.get(0).isNull(0));
+          Assert.assertTrue(deletedShadowRows.get(0).getString(0).startsWith("["));
+          return new CheckResult(true, "SameTxnEvents phase 1 matches expected rows");
+        } catch (AssertionError e) {
+          return new CheckResult(
+              false, "SameTxnEvents phase 1 does not match yet: " + e.getMessage());
+        }
+      }
+    };
+  }
+
+  private ConditionCheck writeSameTxnPhase2() {
+    return new ConditionCheck() {
+      boolean executed = false;
+
+      @Override
+      protected String getDescription() {
+        return "Write SameTxnEvents phase 2 (same-txn UPDATE+DELETE and DELETE+INSERT)";
+      }
+
+      @Override
+      protected CheckResult check() {
+        if (!executed) {
+          try {
+            SharedOracleLiveITContainer.executeSqlInSingleTransaction(
+                oracleUser,
+                List.of(
+                    // Same-PK UPDATE -> DELETE of pre-existing row in one transaction.
+                    "UPDATE \"SameTxnEvents\" SET \"val\" = 'existing_v2' WHERE \"id\" = 4",
+                    "DELETE FROM \"SameTxnEvents\" WHERE \"id\" = 4",
+                    // Same-PK DELETE -> INSERT re-create in one transaction.
+                    "DELETE FROM \"SameTxnEvents\" WHERE \"id\" = 1",
+                    "INSERT INTO \"SameTxnEvents\"(\"id\",\"val\") VALUES (1, 'recreated_v4')"));
+            SharedOracleLiveITContainer.flushRedoLogs();
+            executed = true;
+          } catch (Exception e) {
+            return new CheckResult(false, e.getMessage());
+          }
+        }
+        return new CheckResult(true, "Sent SameTxnEvents phase 2");
+      }
+    };
+  }
+
+  private ConditionCheck checkSameTxnFinalContents() {
+    return new ConditionCheck() {
+      @Override
+      protected String getDescription() {
+        return "Check SameTxnEvents final contents";
+      }
+
+      @Override
+      protected CheckResult check() {
+        try {
+          assertSameTxnFinalContents();
+          return new CheckResult(true, "SameTxnEvents contains the expected final rows");
+        } catch (AssertionError e) {
+          return new CheckResult(
+              false, "SameTxnEvents does not contain expected final rows yet: " + e.getMessage());
+        }
+      }
+    };
+  }
+
+  private void assertSameTxnFinalContents() {
+    List<Map<String, Object>> expected =
+        List.of(Map.of("id", 1, "val", "recreated_v4"), Map.of("id", 3, "val", "second"));
+    SpannerAsserts.assertThatStructs(
+            spannerResourceManager.runQuery("select id, val from SameTxnEvents"))
+        .hasRecordsUnorderedCaseInsensitiveColumns(expected);
+    Assert.assertEquals(expected.size(), (long) spannerResourceManager.getRowCount(TABLE_SAME_TXN));
+
+    // Verify sort_keys shadow column was created and populated for all 4 PKs, including deleted
+    // rows (id=2 and id=4).
+    ImmutableList<Struct> shadowRows =
+        spannerResourceManager.runQuery(
+            "select id, sort_keys from shadow_SameTxnEvents where id in (1, 2, 3, 4)");
+    Assert.assertEquals(4, shadowRows.size());
+    for (Struct shadowRow : shadowRows) {
+      Assert.assertFalse(shadowRow.isNull(1));
+      Assert.assertTrue(shadowRow.getString(1).startsWith("["));
+    }
   }
 }

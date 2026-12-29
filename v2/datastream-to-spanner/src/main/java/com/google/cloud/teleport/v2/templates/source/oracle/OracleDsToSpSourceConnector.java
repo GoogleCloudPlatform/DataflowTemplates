@@ -27,6 +27,7 @@ import com.google.cloud.teleport.v2.spanner.source.SourceConstants;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventContext;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequence;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventSequenceCreationException;
+import com.google.cloud.teleport.v2.templates.datastream.SortKeys;
 import com.google.cloud.teleport.v2.templates.source.IDsToSpSourceConnector;
 import com.google.common.collect.ImmutableMap;
 import java.util.Map;
@@ -51,14 +52,18 @@ public class OracleDsToSpSourceConnector implements IDsToSpSourceConnector {
           OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY,
           OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_SHADOW_INFO,
           OracleDsToSpSourceConnector.ORACLE_SCN_KEY,
-          OracleDsToSpSourceConnector.ORACLE_SCN_SHADOW_INFO);
+          OracleDsToSpSourceConnector.ORACLE_SCN_SHADOW_INFO,
+          SortKeys.SORT_KEYS_KEY,
+          SortKeys.SORT_KEYS_SHADOW_INFO);
   /* Mapping from Event keys to shadow table information for Oracle database with postgres dialect*/
   public static final Map<String, Pair<String, String>> ORACLE_SORT_ORDER_PG_DIALECT =
       ImmutableMap.of(
           OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY,
           OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_SHADOW_INFO_PG_DIALECT,
           OracleDsToSpSourceConnector.ORACLE_SCN_KEY,
-          OracleDsToSpSourceConnector.ORACLE_SCN_SHADOW_INFO_PG_DIALECT);
+          OracleDsToSpSourceConnector.ORACLE_SCN_SHADOW_INFO_PG_DIALECT,
+          SortKeys.SORT_KEYS_KEY,
+          SortKeys.SORT_KEYS_SHADOW_INFO_PG_DIALECT);
 
   @Override
   public String getSourceType() {

@@ -25,6 +25,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -324,6 +325,42 @@ public final class SharedOracleLiveITContainer {
             statement.execute(stmt);
           }
         }
+      }
+    }
+  }
+
+  /**
+   * Executes the given SQL statements in a single Oracle transaction (auto-commit disabled) in the
+   * schema of the given user, as the PDB admin.
+   *
+   * @param targetUsername the user whose schema is used as the current schema.
+   * @param statements ordered SQL statements to execute before committing once.
+   */
+  public static void executeSqlInSingleTransaction(String targetUsername, List<String> statements)
+      throws SQLException {
+    SpannerOracleResourceManager pdb = getInstance();
+    try (Connection connection =
+        DriverManager.getConnection(pdb.getUri(), pdb.getUsername(), pdb.getPassword())) {
+      if (!"SYSTEM".equalsIgnoreCase(targetUsername)) {
+        try (Statement stmt = connection.createStatement()) {
+          stmt.execute("ALTER SESSION SET CURRENT_SCHEMA = \"" + targetUsername + "\"");
+        }
+      }
+      connection.setAutoCommit(false);
+      try (Statement statement = connection.createStatement()) {
+        for (String stmt : statements) {
+          if (!stmt.trim().isBlank()) {
+            statement.execute(stmt);
+          }
+        }
+        connection.commit();
+      } catch (SQLException e) {
+        try {
+          connection.rollback();
+        } catch (SQLException rollbackEx) {
+          e.addSuppressed(rollbackEx);
+        }
+        throw e;
       }
     }
   }

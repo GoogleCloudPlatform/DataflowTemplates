@@ -19,6 +19,7 @@ import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,8 +31,10 @@ import com.google.cloud.teleport.v2.spanner.migrations.constants.Constants;
 import com.google.cloud.teleport.v2.spanner.source.SourceConstants;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventContext;
 import com.google.cloud.teleport.v2.templates.datastream.ChangeEventConvertorTest;
+import com.google.cloud.teleport.v2.templates.datastream.SortKeys;
 import java.io.IOException;
 import java.util.Map;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -208,5 +211,213 @@ public final class OracleChangeEventContextTest {
     assertEquals(actual.get("shadow_scn"), Value.int64(999L));
     // The other shadow columns should be present with their default names.
     assertEquals(actual.get("timestamp"), Value.int64(eventTimestamp));
+  }
+
+  @Test
+  public void canGenerateShadowTableMutationWithSortKeys() throws Exception {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("name")
+            .string()
+            .size(50)
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .createTable("shadow_Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("timestamp")
+            .int64()
+            .endColumn()
+            .column("scn")
+            .int64()
+            .endColumn()
+            .column("sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+
+    JSONObject changeEvent = new JSONObject();
+    changeEvent.put("id", 1L);
+    changeEvent.put("name", "John");
+    changeEvent.put(Constants.EVENT_TABLE_NAME_KEY, "Users");
+    changeEvent.put(Constants.EVENT_SOURCE_TYPE_KEY, SourceConstants.ORACLE_SOURCE_TYPE);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY, eventTimestamp);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_SCN_KEY, 2299408374L);
+    changeEvent.put(
+        SortKeys.SORT_KEYS_KEY,
+        new JSONArray("[1794463725000,2299408374,\"0xffffff.ffffffff.ffff\",51]"));
+
+    ChangeEventContext context =
+        new OracleDsToSpSourceConnector()
+            .createChangeEventContext(getJsonNode(changeEvent.toString()), ddl, ddl, "shadow_");
+    Map<String, Value> actual = context.getShadowTableMutation().asMap();
+
+    assertEquals(Value.int64(eventTimestamp), actual.get("timestamp"));
+    assertEquals(Value.int64(2299408374L), actual.get("scn"));
+    assertEquals(
+        Value.string("[1794463725000,2299408374,\"0xffffff.ffffffff.ffff\",51]"),
+        actual.get("sort_keys"));
+  }
+
+  @Test
+  public void canGenerateShadowTableMutationWithNullOrEmptySortKeys() throws Exception {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .createTable("shadow_Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("timestamp")
+            .int64()
+            .endColumn()
+            .column("scn")
+            .int64()
+            .endColumn()
+            .column("sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+
+    JSONObject changeEvent = new JSONObject();
+    changeEvent.put("id", 1L);
+    changeEvent.put(Constants.EVENT_TABLE_NAME_KEY, "Users");
+    changeEvent.put(Constants.EVENT_SOURCE_TYPE_KEY, SourceConstants.ORACLE_SOURCE_TYPE);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY, eventTimestamp);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_SCN_KEY, 100L);
+    changeEvent.put(SortKeys.SORT_KEYS_KEY, new JSONArray("[]"));
+
+    ChangeEventContext context =
+        new OracleDsToSpSourceConnector()
+            .createChangeEventContext(getJsonNode(changeEvent.toString()), ddl, ddl, "shadow_");
+    Map<String, Value> actual = context.getShadowTableMutation().asMap();
+
+    assertEquals(Value.string(null), actual.get("sort_keys"));
+  }
+
+  @Test
+  public void canGenerateShadowTableMutationWithSortKeysCollision() throws Exception {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("MyTable")
+            .column("sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("sort_keys")
+            .end()
+            .endTable()
+            .build();
+    Ddl shadowDdl =
+        Ddl.builder()
+            .createTable("shadow_MyTable")
+            .column("sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .column("timestamp")
+            .int64()
+            .endColumn()
+            .column("scn")
+            .int64()
+            .endColumn()
+            .column("shadow_sort_keys")
+            .string()
+            .max()
+            .endColumn()
+            .primaryKey()
+            .asc("sort_keys")
+            .end()
+            .endTable()
+            .build();
+
+    JSONObject changeEvent = new JSONObject();
+    changeEvent.put("sort_keys", "pk_value");
+    changeEvent.put(Constants.EVENT_TABLE_NAME_KEY, "MyTable");
+    changeEvent.put(Constants.EVENT_SOURCE_TYPE_KEY, SourceConstants.ORACLE_SOURCE_TYPE);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY, eventTimestamp);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_SCN_KEY, 100L);
+    changeEvent.put(SortKeys.SORT_KEYS_KEY, new JSONArray("[1615159728000,100,10,2]"));
+
+    ChangeEventContext context =
+        new OracleDsToSpSourceConnector()
+            .createChangeEventContext(
+                getJsonNode(changeEvent.toString()), ddl, shadowDdl, "shadow_");
+    Map<String, Value> actual = context.getShadowTableMutation().asMap();
+
+    assertEquals(Value.string("pk_value"), actual.get("sort_keys"));
+    assertEquals(Value.string("[1615159728000,100,10,2]"), actual.get("shadow_sort_keys"));
+  }
+
+  @Test
+  public void canGenerateShadowTableMutationSkipsSortKeysOnLegacyShadowTable() throws Exception {
+    Ddl ddl =
+        Ddl.builder()
+            .createTable("Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .createTable("shadow_Users")
+            .column("id")
+            .int64()
+            .endColumn()
+            .column("timestamp")
+            .int64()
+            .endColumn()
+            .column("scn")
+            .int64()
+            .endColumn()
+            .primaryKey()
+            .asc("id")
+            .end()
+            .endTable()
+            .build();
+
+    JSONObject changeEvent = new JSONObject();
+    changeEvent.put("id", 1L);
+    changeEvent.put(Constants.EVENT_TABLE_NAME_KEY, "Users");
+    changeEvent.put(Constants.EVENT_SOURCE_TYPE_KEY, SourceConstants.ORACLE_SOURCE_TYPE);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_TIMESTAMP_KEY, eventTimestamp);
+    changeEvent.put(OracleDsToSpSourceConnector.ORACLE_SCN_KEY, 100L);
+    changeEvent.put(SortKeys.SORT_KEYS_KEY, new JSONArray("[1615159728000,100,10,2]"));
+
+    ChangeEventContext context =
+        new OracleDsToSpSourceConnector()
+            .createChangeEventContext(getJsonNode(changeEvent.toString()), ddl, ddl, "shadow_");
+    Map<String, Value> actual = context.getShadowTableMutation().asMap();
+
+    assertFalse(actual.containsKey("sort_keys"));
+    assertEquals(Value.int64(eventTimestamp), actual.get("timestamp"));
+    assertEquals(Value.int64(100L), actual.get("scn"));
   }
 }
