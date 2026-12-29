@@ -32,6 +32,7 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **lakehouseIncompatibleSchemaHandling**: Behavior when a file schema cannot be made compatible with the table (FAIL_PIPELINE or ROUTE_TO_ERRORS). For example, `FAIL_PIPELINE`.
 * **lakehouseUnverifiableFileHandling**: Behavior when a file schema cannot be verified (REJECT or ACCEPT). For example, `REJECT`.
 * **lakehouseManifestFileSize**: The number of data files to include per generated Iceberg manifest file (default 10,000 files). For example, `10000`.
+* **lakehouseSortFields**: Fields used to set the table's sort order, applied when the table is created. Each entry has the form '<term> [asc|desc] [nulls first|nulls last]', where <term> is a field name or one of the partition transforms (for example, 'bucket(col, 4)', 'day(ts)'). Direction defaults to ascending; null order defaults to nulls-first for ascending and nulls-last for descending. For more information on sort orders, please visit https://iceberg.apache.org/spec/#sorting. For example, `["id asc", "day(ts) desc nulls last"]`.
 * **lakehouseLocationPrefix**: A location prefix used by the catalog when registering data files in the Lakehouse table. For example, `gs://your-bucket/warehouse`.
 
 
@@ -141,6 +142,7 @@ export LAKEHOUSE_REQUIRED_COLUMNS=<lakehouseRequiredColumns>
 export LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING=<lakehouseIncompatibleSchemaHandling>
 export LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING=<lakehouseUnverifiableFileHandling>
 export LAKEHOUSE_MANIFEST_FILE_SIZE=<lakehouseManifestFileSize>
+export LAKEHOUSE_SORT_FIELDS=<lakehouseSortFields>
 export LAKEHOUSE_LOCATION_PREFIX=<lakehouseLocationPrefix>
 
 gcloud dataflow flex-template run "parquet-to-lakehouse-yaml-job" \
@@ -160,6 +162,7 @@ gcloud dataflow flex-template run "parquet-to-lakehouse-yaml-job" \
   --parameters "lakehouseIncompatibleSchemaHandling=$LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING" \
   --parameters "lakehouseUnverifiableFileHandling=$LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING" \
   --parameters "lakehouseManifestFileSize=$LAKEHOUSE_MANIFEST_FILE_SIZE" \
+  --parameters "lakehouseSortFields=$LAKEHOUSE_SORT_FIELDS" \
   --parameters "lakehouseLocationPrefix=$LAKEHOUSE_LOCATION_PREFIX" \
   --parameters "errorPath=$ERROR_PATH"
 ```
@@ -196,6 +199,7 @@ export LAKEHOUSE_REQUIRED_COLUMNS=<lakehouseRequiredColumns>
 export LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING=<lakehouseIncompatibleSchemaHandling>
 export LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING=<lakehouseUnverifiableFileHandling>
 export LAKEHOUSE_MANIFEST_FILE_SIZE=<lakehouseManifestFileSize>
+export LAKEHOUSE_SORT_FIELDS=<lakehouseSortFields>
 export LAKEHOUSE_LOCATION_PREFIX=<lakehouseLocationPrefix>
 
 mvn clean package -PtemplatesRun \
@@ -205,7 +209,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="parquet-to-lakehouse-yaml-job" \
 -DtemplateName="Parquet_To_Lakehouse_Yaml" \
--Dparameters="filePattern=$FILE_PATTERN,gcsFilePath=$GCS_FILE_PATH,lakehouseTable=$LAKEHOUSE_TABLE,lakehouseCatalogProperties=$LAKEHOUSE_CATALOG_PROPERTIES,lakehouseConfigProperties=$LAKEHOUSE_CONFIG_PROPERTIES,lakehousePartitionFields=$LAKEHOUSE_PARTITION_FIELDS,lakehouseTableProperties=$LAKEHOUSE_TABLE_PROPERTIES,lakehouseProjectId=$LAKEHOUSE_PROJECT_ID,lakehouseSchemaEvolutionOptions=$LAKEHOUSE_SCHEMA_EVOLUTION_OPTIONS,lakehouseRequiredColumns=$LAKEHOUSE_REQUIRED_COLUMNS,lakehouseIncompatibleSchemaHandling=$LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING,lakehouseUnverifiableFileHandling=$LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING,lakehouseManifestFileSize=$LAKEHOUSE_MANIFEST_FILE_SIZE,lakehouseLocationPrefix=$LAKEHOUSE_LOCATION_PREFIX,errorPath=$ERROR_PATH" \
+-Dparameters="filePattern=$FILE_PATTERN,gcsFilePath=$GCS_FILE_PATH,lakehouseTable=$LAKEHOUSE_TABLE,lakehouseCatalogProperties=$LAKEHOUSE_CATALOG_PROPERTIES,lakehouseConfigProperties=$LAKEHOUSE_CONFIG_PROPERTIES,lakehousePartitionFields=$LAKEHOUSE_PARTITION_FIELDS,lakehouseTableProperties=$LAKEHOUSE_TABLE_PROPERTIES,lakehouseProjectId=$LAKEHOUSE_PROJECT_ID,lakehouseSchemaEvolutionOptions=$LAKEHOUSE_SCHEMA_EVOLUTION_OPTIONS,lakehouseRequiredColumns=$LAKEHOUSE_REQUIRED_COLUMNS,lakehouseIncompatibleSchemaHandling=$LAKEHOUSE_INCOMPATIBLE_SCHEMA_HANDLING,lakehouseUnverifiableFileHandling=$LAKEHOUSE_UNVERIFIABLE_FILE_HANDLING,lakehouseManifestFileSize=$LAKEHOUSE_MANIFEST_FILE_SIZE,lakehouseSortFields=$LAKEHOUSE_SORT_FIELDS,lakehouseLocationPrefix=$LAKEHOUSE_LOCATION_PREFIX,errorPath=$ERROR_PATH" \
 -f yaml
 ```
 
@@ -264,6 +268,7 @@ resource "google_dataflow_flex_template_job" "parquet_to_lakehouse_yaml" {
     # lakehouseIncompatibleSchemaHandling = "<lakehouseIncompatibleSchemaHandling>"
     # lakehouseUnverifiableFileHandling = "<lakehouseUnverifiableFileHandling>"
     # lakehouseManifestFileSize = "<lakehouseManifestFileSize>"
+    # lakehouseSortFields = "<lakehouseSortFields>"
     # lakehouseLocationPrefix = "<lakehouseLocationPrefix>"
   }
 }

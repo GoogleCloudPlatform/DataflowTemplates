@@ -40,6 +40,9 @@ on [Metadata Annotations](https://github.com/GoogleCloudPlatform/DataflowTemplat
 * **startingStrategy**: Where to start reading changes from. Valid values are 'earliest' and 'latest'. Defaults to 'latest' for streaming pipelines. For example, `earliest`.
 * **pollIntervalSeconds**: The interval in seconds at which the source polls the table for new snapshots. Defaults to 60 seconds. For example, `60`.
 * **language**: The language used to define (and execute) the expressions and/or  callables in fields. Defaults to python. For example, `python`.
+* **append**: Whether to append the created fields to the set of fields already present, outputting a union of both the new fields and the original fields for each record. Defaults to false. For example, `false`.
+* **dropFields**: If append is true, enumerates a subset of fields from the original record that should not be kept. For example, `["field_to_drop_1", "field_to_drop_2"]`.
+* **dependencies**: An optional list of extra dependencies that are needed for these UDFs. The interpretation of these strings is language-dependent. For example, `["pkg1==1.0.0"]`.
 
 
 
@@ -150,6 +153,9 @@ export FILTER=<filter>
 export STARTING_STRATEGY=latest
 export POLL_INTERVAL_SECONDS=60
 export LANGUAGE=python
+export APPEND=false
+export DROP_FIELDS=<dropFields>
+export DEPENDENCIES=<dependencies>
 
 gcloud dataflow flex-template run "iceberg-cdc-to-bigtable-yaml-job" \
   --project "$PROJECT" \
@@ -166,6 +172,9 @@ gcloud dataflow flex-template run "iceberg-cdc-to-bigtable-yaml-job" \
   --parameters "pollIntervalSeconds=$POLL_INTERVAL_SECONDS" \
   --parameters "language=$LANGUAGE" \
   --parameters "fields=$FIELDS" \
+  --parameters "append=$APPEND" \
+  --parameters "dropFields=$DROP_FIELDS" \
+  --parameters "dependencies=$DEPENDENCIES" \
   --parameters "windowing=$WINDOWING" \
   --parameters "projectId=$PROJECT_ID" \
   --parameters "instanceId=$INSTANCE_ID" \
@@ -207,6 +216,9 @@ export FILTER=<filter>
 export STARTING_STRATEGY=latest
 export POLL_INTERVAL_SECONDS=60
 export LANGUAGE=python
+export APPEND=false
+export DROP_FIELDS=<dropFields>
+export DEPENDENCIES=<dependencies>
 
 mvn clean package -PtemplatesRun \
 -DskipTests \
@@ -215,7 +227,7 @@ mvn clean package -PtemplatesRun \
 -Dregion="$REGION" \
 -DjobName="iceberg-cdc-to-bigtable-yaml-job" \
 -DtemplateName="Iceberg_Cdc_To_Bigtable_Yaml" \
--Dparameters="table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,filter=$FILTER,startingStrategy=$STARTING_STRATEGY,pollIntervalSeconds=$POLL_INTERVAL_SECONDS,language=$LANGUAGE,fields=$FIELDS,windowing=$WINDOWING,projectId=$PROJECT_ID,instanceId=$INSTANCE_ID,tableId=$TABLE_ID,errorPath=$ERROR_PATH" \
+-Dparameters="table=$TABLE,catalogName=$CATALOG_NAME,catalogProperties=$CATALOG_PROPERTIES,configProperties=$CONFIG_PROPERTIES,drop=$DROP,keep=$KEEP,filter=$FILTER,startingStrategy=$STARTING_STRATEGY,pollIntervalSeconds=$POLL_INTERVAL_SECONDS,language=$LANGUAGE,fields=$FIELDS,append=$APPEND,dropFields=$DROP_FIELDS,dependencies=$DEPENDENCIES,windowing=$WINDOWING,projectId=$PROJECT_ID,instanceId=$INSTANCE_ID,tableId=$TABLE_ID,errorPath=$ERROR_PATH" \
 -f yaml
 ```
 
@@ -276,6 +288,9 @@ resource "google_dataflow_flex_template_job" "iceberg_cdc_to_bigtable_yaml" {
     # startingStrategy = "latest"
     # pollIntervalSeconds = "60"
     # language = "python"
+    # append = "false"
+    # dropFields = "<dropFields>"
+    # dependencies = "<dependencies>"
   }
 }
 ```
