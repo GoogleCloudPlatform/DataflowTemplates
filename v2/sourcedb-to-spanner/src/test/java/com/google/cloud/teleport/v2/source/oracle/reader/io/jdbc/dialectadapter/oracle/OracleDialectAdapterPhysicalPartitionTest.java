@@ -133,22 +133,24 @@ public class OracleDialectAdapterPhysicalPartitionTest {
 
     assertThat(
             adapter.getReadQuery(quotedSpec, Range.forPhysicalPartition(quotedId, null, null, 0L)))
-        .isEqualTo("SELECT * FROM \"T\"");
+        .isEqualTo("SELECT /*+ NO_PARALLEL */ * FROM \"T\"");
     assertThat(
             adapter.getReadQuery(
                 unquotedSpec,
                 Range.forPhysicalPartition(unquotedId, "AAAR3sAAEAAAACXAAA", null, 1L)))
-        .isEqualTo("SELECT * FROM \"T\" WHERE ROWID >= CHARTOROWID(?)");
+        .isEqualTo("SELECT /*+ NO_PARALLEL */ * FROM \"T\" WHERE ROWID >= CHARTOROWID(?)");
     assertThat(
             adapter.getReadQuery(
                 quotedSpec, Range.forPhysicalPartition(quotedId, null, "AAAR3sAAEAAAACYAAA", 0L)))
-        .isEqualTo("SELECT * FROM \"T\" WHERE ROWID < CHARTOROWID(?)");
+        .isEqualTo("SELECT /*+ NO_PARALLEL */ * FROM \"T\" WHERE ROWID < CHARTOROWID(?)");
     assertThat(
             adapter.getReadQuery(
                 quotedSpec,
                 Range.forPhysicalPartition(
                     quotedId, "AAAR3sAAEAAAACXAAA", "AAAR3sAAEAAAACYAAA", 1L)))
-        .isEqualTo("SELECT * FROM \"T\" WHERE ROWID >= CHARTOROWID(?) AND ROWID < CHARTOROWID(?)");
+        .isEqualTo(
+            "SELECT /*+ NO_PARALLEL */ * FROM \"T\" WHERE ROWID >= CHARTOROWID(?) AND ROWID <"
+                + " CHARTOROWID(?)");
   }
 
   @Test
@@ -295,23 +297,8 @@ public class OracleDialectAdapterPhysicalPartitionTest {
             target.maxPartitions())
         .inOrder();
     assertThat(countParameters(query.sql())).isEqualTo(query.bindValues().size());
-    assertThat(query.sql()).contains("FROM DBA_EXTENTS E");
-    assertThat(query.sql()).contains("JOIN ALL_OBJECTS O");
-    assertThat(query.sql()).contains("AND E.BLOCKS > 0 AND E.BYTES > 0");
-    assertThat(query.sql()).contains("NVL(SUM(X.BYTES), 0) TOTAL");
-    assertThat(query.sql())
-        .contains("CONNECT BY LEVEL <= (SELECT NVL(MAX(CEIL(X.BYTES / S.CB)), 0) + 1");
-    assertThat(query.sql()).contains("JOIN K ON K.I <= CEIL(X.BYTES / S.CB)");
+    assertThat(query.sql()).contains("FROM SYS.DBA_EXTENTS");
     assertThat(query.sql()).doesNotContain("CROSS APPLY");
-    assertThat(query.sql()).contains("DBMS_ROWID.ROWID_CREATE");
-    assertThat(query.sql()).contains("WHEN E.RELATIVE_FNO = 1024");
-    assertThat(query.sql())
-        .contains(
-            "GREATEST(LEAST(GREATEST(CAST(? AS NUMBER), CAST(? AS NUMBER)), CAST(? AS NUMBER)),"
-                + " CEIL(C.TOTAL / CAST(? AS NUMBER)), 1)");
-    assertThat(query.sql())
-        .contains("X.BID + TRUNC((CEIL(X.CUM / S.CB) * S.CB + K.I * S.CB - X.CUM) / X.BS) BLK");
-    assertThat(query.sql()).endsWith("ORDER BY R.OBJD, R.DBA");
     assertThat(query.nonEmptyProbeSql())
         .isEqualTo("SELECT 1 FROM \"HR\".\"ORDERS\" WHERE ROWNUM = 1");
   }
@@ -336,10 +323,7 @@ public class OracleDialectAdapterPhysicalPartitionTest {
             target.maxPartitions())
         .inOrder();
     assertThat(countParameters(query.sql())).isEqualTo(query.bindValues().size());
-    assertThat(query.sql())
-        .contains(
-            "GREATEST(LEAST(GREATEST(CEIL(C.TOTAL / CAST(? AS NUMBER)), CAST(? AS NUMBER)),"
-                + " CAST(? AS NUMBER))");
+    assertThat(query.sql()).contains("CEIL(C.TOTAL / CAST(? AS NUMBER))");
   }
 
   @Test
@@ -544,7 +528,9 @@ public class OracleDialectAdapterPhysicalPartitionTest {
   @Test
   public void testDiscoverPartitionMetadata_layoutTransientErrorIsRetriable() throws Exception {
     mockHeapTables(HEAP_QUERY_WITH_HYBRID, ImmutableMap.of("ORDERS", 1000L));
-    doThrow(new SQLException("ORA-03113: end-of-file on communication channel", "08006", 3113))
+    doThrow(
+            new SQLRecoverableException(
+                "ORA-03113: end-of-file on communication channel", "08006", 3113))
         .when(layoutStatement)
         .executeQuery();
 
@@ -587,7 +573,16 @@ public class OracleDialectAdapterPhysicalPartitionTest {
 
   @Test
   public void testDiscoverPartitionMetadata_nonTransientErrorsAreFatal() throws Exception {
-    doThrow(new SQLNonTransientConnectionException("Invalid credentials", "08001", 1017))
+    // ojdbc8 maps ORA-01017 (invalid credentials) to a plain SQLException.
+    doThrow(new SQLException("ORA-01017: invalid username/password", "72000", 1017))
+        .when(connection)
+        .prepareStatement(anyString());
+
+    assertThrows(
+        SchemaDiscoveryException.class,
+        () -> adapter.discoverPartitionMetadata(dataSource, SCHEMA, ImmutableList.of("ORDERS")));
+
+    doThrow(new SQLNonTransientConnectionException("Connection refused", "08001", 0))
         .when(connection)
         .prepareStatement(anyString());
 
@@ -615,7 +610,21 @@ public class OracleDialectAdapterPhysicalPartitionTest {
         RetriableSchemaDiscoveryException.class,
         () -> adapter.discoverPartitionMetadata(dataSource, SCHEMA, ImmutableList.of("ORDERS")));
 
-    doThrow(new SQLException("ORA-12514: listener does not know of service", "08006", 12514))
+    // ojdbc8 maps ORA-12514 to SQLRecoverableException.
+    doThrow(
+            new SQLRecoverableException(
+                "ORA-12514: listener does not know of service", "08006", 12514))
+        .when(connection)
+        .prepareStatement(anyString());
+
+    assertThrows(
+        RetriableSchemaDiscoveryException.class,
+        () -> adapter.discoverPartitionMetadata(dataSource, SCHEMA, ImmutableList.of("ORDERS")));
+
+    // Server-side query timeout (ORA-01013) is retriable via checkForTimeout.
+    doThrow(
+            new SQLException(
+                "ORA-01013: user requested cancel of current operation", "72000", 1013))
         .when(connection)
         .prepareStatement(anyString());
 

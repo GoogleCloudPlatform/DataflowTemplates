@@ -92,7 +92,16 @@ public class SourceDbToSpannerITBase extends JDBCBaseIT {
   }
 
   public org.apache.beam.it.jdbc.OracleResourceManager setUpOracleResourceManager() {
-    return org.apache.beam.it.jdbc.OracleResourceManager.builder(testName).build();
+    org.apache.beam.it.jdbc.OracleResourceManager oracleRm =
+        org.apache.beam.it.jdbc.OracleResourceManager.builder(testName).build();
+    try (Connection systemConn =
+            DriverManager.getConnection(oracleRm.getUri(), "SYSTEM", oracleRm.getPassword());
+        Statement stmt = systemConn.createStatement()) {
+      stmt.execute("GRANT SELECT_CATALOG_ROLE TO " + oracleRm.getUsername());
+    } catch (Exception e) {
+      LOG.warn("Failed to grant SELECT_CATALOG_ROLE to {} using SYSTEM", oracleRm.getUsername(), e);
+    }
+    return oracleRm;
   }
 
   protected void loadOracleSQLFileResource(

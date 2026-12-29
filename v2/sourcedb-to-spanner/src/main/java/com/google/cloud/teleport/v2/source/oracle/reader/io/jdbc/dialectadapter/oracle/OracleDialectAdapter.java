@@ -44,8 +44,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLNonTransientConnectionException;
-import java.sql.SQLNonTransientException;
+import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientConnectionException;
+import java.sql.SQLTransientException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -65,22 +66,13 @@ public class OracleDialectAdapter implements DialectAdapter {
   private static final Logger LOGGER = LoggerFactory.getLogger(OracleDialectAdapter.class);
   private static final int UNCONSTRAINED_NUMBER_SCALE = -127;
 
-  /** Default minimum physical partition size in bytes (1 MiB) for Oracle ROWID range reads. */
-  @VisibleForTesting static final long DEFAULT_MIN_PARTITION_BYTES = 1L * 1024L * 1024L;
-
-  /** Default target physical partition size in bytes (32 MiB) for Oracle ROWID range reads. */
-  @VisibleForTesting static final long DEFAULT_TARGET_PARTITION_BYTES = 32L * 1024L * 1024L;
-
-  /** Default maximum physical partition size in bytes (256 MiB) for Oracle ROWID range reads. */
-  @VisibleForTesting static final long DEFAULT_MAX_PARTITION_BYTES = 256L * 1024L * 1024L;
-
   /** Source-specific default physical partition sizing for Oracle heap tables. */
   @VisibleForTesting
   static final PhysicalPartitionTarget DEFAULT_PHYSICAL_PARTITION_TARGET =
       PhysicalPartitionTarget.builder()
-          .setMinPartitionBytes(DEFAULT_MIN_PARTITION_BYTES)
-          .setTargetPartitionBytes(DEFAULT_TARGET_PARTITION_BYTES)
-          .setMaxPartitionBytes(DEFAULT_MAX_PARTITION_BYTES)
+          .setMinPartitionBytes(1L * 1024L * 1024L) // 1 MiB
+          .setTargetPartitionBytes(32L * 1024L * 1024L) // 32 MiB
+          .setMaxPartitionBytes(256L * 1024L * 1024L) // 256 MiB
           .build();
 
   /** Fetch size for dictionary discovery queries to avoid ojdbc's default 10-row prefetch. */
@@ -111,7 +103,7 @@ public class OracleDialectAdapter implements DialectAdapter {
 
   /** Checks that the reader can read the extent map, without reading it. */
   @VisibleForTesting
-  static final String LAYOUT_READABLE_QUERY = "SELECT 1 FROM DBA_EXTENTS WHERE 1 = 0";
+  static final String LAYOUT_READABLE_QUERY = "SELECT 1 FROM SYS.DBA_EXTENTS WHERE 1 = 0";
 
   /** ORA-00904: invalid identifier. */
   private static final int ORA_INVALID_IDENTIFIER = 904;
@@ -121,6 +113,9 @@ public class OracleDialectAdapter implements DialectAdapter {
 
   /** ORA-01031: insufficient privileges. */
   private static final int ORA_INSUFFICIENT_PRIVILEGES = 1031;
+
+  /** ORA-01555: snapshot too old. */
+  private static final int ORA_SNAPSHOT_TOO_OLD = 1555;
 
   /**
    * In bigfile tablespaces the relative file number is always 1024, and the file and block fields
@@ -189,10 +184,14 @@ public class OracleDialectAdapter implements DialectAdapter {
 
   /**
    * Builds a ROWID range read query. Oracle executes ROWID range predicates as {@code TABLE ACCESS
-   * BY ROWID RANGE}, scanning only the blocks in the range with multiblock reads.
+   * BY ROWID RANGE}, scanning only the blocks in the range with multiblock reads. {@code
+   * NO_PARALLEL} prevents tables configured with {@code PARALLEL} DDL or {@code
+   * PARALLEL_DEGREE_POLICY = AUTO} from spawning PX servers on top of Dataflow's connection
+   * concurrency.
    */
   private String getPhysicalPartitionReadQuery(String tableName, boolean hasStart, boolean hasEnd) {
-    StringBuilder query = new StringBuilder("SELECT * FROM ").append(quote(tableName));
+    StringBuilder query =
+        new StringBuilder("SELECT /*+ NO_PARALLEL */ * FROM ").append(quote(tableName));
     if (hasStart) {
       query.append(" WHERE ROWID >= CHARTOROWID(?)");
     }
@@ -250,7 +249,10 @@ public class OracleDialectAdapter implements DialectAdapter {
    *
    * <p>Each split point is the ROWID of row 0 of a block, ordered by data object id and block
    * address (Oracle's ROWID comparison order). The partition size follows {@link
-   * PhysicalPartitionTarget#partitionBytes(long)}, using the table's real allocated bytes.
+   * PhysicalPartitionTarget#partitionBytes(long)}, using the table's real allocated heap bytes
+   * ({@code TABLE}, {@code TABLE PARTITION}, {@code TABLE SUBPARTITION}). Out-of-line {@code
+   * LOBSEGMENT} / {@code LOB PARTITION} storage is not included in the byte sum, so tables whose
+   * data lives mostly in out-of-line LOBs are sized by their heap segment bytes.
    */
   @Override
   public BoundaryQuery getPhysicalPartitionBoundaryQuery(
@@ -290,25 +292,25 @@ public class OracleDialectAdapter implements DialectAdapter {
             + " THEN 1 ELSE 0 END BIG,"
             + " NVL(SUM(E.BYTES) OVER (ORDER BY O.DATA_OBJECT_ID, E.RELATIVE_FNO, E.BLOCK_ID"
             + " ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) CUM"
-            + " FROM DBA_EXTENTS E"
+            + " FROM SYS.DBA_EXTENTS E"
             + " JOIN ALL_OBJECTS O ON O.OWNER = E.OWNER AND O.OBJECT_NAME = E.SEGMENT_NAME"
-            + " AND DECODE(O.SUBOBJECT_NAME, E.PARTITION_NAME, 1, 0) = 1"
+            + " AND NVL(O.SUBOBJECT_NAME, CHR(0)) = NVL(E.PARTITION_NAME, CHR(0))"
             + " AND O.OBJECT_TYPE = E.SEGMENT_TYPE AND O.DATA_OBJECT_ID IS NOT NULL"
             + " WHERE E.OWNER = ? AND E.SEGMENT_NAME = ?"
             + " AND E.SEGMENT_TYPE IN ('TABLE', 'TABLE PARTITION', 'TABLE SUBPARTITION')"
             + " AND E.BLOCKS > 0 AND E.BYTES > 0),"
-            + " C AS (SELECT NVL(SUM(X.BYTES), 0) TOTAL FROM X),"
-            + " S AS (SELECT C.TOTAL, GREATEST(LEAST(GREATEST("
+            + " C AS (SELECT NVL(SUM(X.BYTES), 0) TOTAL, NVL(MAX(X.BYTES), 0) MAX_BYTES FROM X),"
+            + " S AS (SELECT C.TOTAL, C.MAX_BYTES, GREATEST(LEAST(GREATEST("
             + targetExpression
             + ", CAST(? AS NUMBER)), CAST(? AS NUMBER)), CEIL(C.TOTAL / CAST(? AS NUMBER)), 1)"
             + " CB FROM C),"
             + " K AS (SELECT LEVEL - 1 I FROM DUAL"
-            + " CONNECT BY LEVEL <= (SELECT NVL(MAX(CEIL(X.BYTES / S.CB)), 0) + 1"
-            + " FROM X CROSS JOIN S)),"
+            + " CONNECT BY LEVEL <= (SELECT GREATEST(CEIL(S.MAX_BYTES / S.CB), 1) FROM S)),"
             + " B AS (SELECT X.OBJD, X.BIG, X.RFNO, X.BID, X.BLKS,"
             + " X.BID + TRUNC((CEIL(X.CUM / S.CB) * S.CB + K.I * S.CB - X.CUM) / X.BS) BLK,"
             + " CEIL(X.CUM / S.CB) * S.CB + K.I * S.CB POS"
-            + " FROM X CROSS JOIN S JOIN K ON K.I <= CEIL(X.BYTES / S.CB)),"
+            + " FROM X CROSS JOIN S JOIN K ON K.I < CEIL(X.BYTES / S.CB)"
+            + " WHERE CEIL(X.CUM / S.CB) * S.CB < X.CUM + X.BYTES),"
             + " R AS (SELECT ROWIDTOCHAR(CASE WHEN B.BIG = 1"
             + " THEN DBMS_ROWID.ROWID_CREATE(1, B.OBJD, TRUNC(B.BLK / "
             + ROWID_BLOCKS_PER_FILE
@@ -462,15 +464,7 @@ public class OracleDialectAdapter implements DialectAdapter {
           e);
       schemaDiscoveryErrors.inc();
       throw e;
-    } catch (SQLNonTransientException e) {
-      LOGGER.error(
-          "Non-transient SQL error while discovering partition metadata for datasource={} db={}",
-          dataSource,
-          sourceSchemaReference,
-          e);
-      schemaDiscoveryErrors.inc();
-      throw new SchemaDiscoveryException(e);
-    } catch (SQLException e) {
+    } catch (SQLTransientException | SQLRecoverableException e) {
       LOGGER.warn(
           "Retriable SQL error while discovering partition metadata for datasource={} db={}",
           dataSource,
@@ -478,7 +472,28 @@ public class OracleDialectAdapter implements DialectAdapter {
           e);
       schemaDiscoveryErrors.inc();
       throw new RetriableSchemaDiscoveryException(e);
+    } catch (SQLException e) {
+      if (isRetriableDiscoverySqlException(e)) {
+        LOGGER.warn(
+            "Retriable SQL error while discovering partition metadata for datasource={} db={}",
+            dataSource,
+            sourceSchemaReference,
+            e);
+        schemaDiscoveryErrors.inc();
+        throw new RetriableSchemaDiscoveryException(e);
+      }
+      LOGGER.error(
+          "Fatal SQL error while discovering partition metadata for datasource={} db={}",
+          dataSource,
+          sourceSchemaReference,
+          e);
+      schemaDiscoveryErrors.inc();
+      throw new SchemaDiscoveryException(e);
     }
+  }
+
+  private boolean isRetriableDiscoverySqlException(SQLException e) {
+    return checkForTimeout(e) || e.getErrorCode() == ORA_SNAPSHOT_TOO_OLD;
   }
 
   private static boolean hasCandidateMatch(

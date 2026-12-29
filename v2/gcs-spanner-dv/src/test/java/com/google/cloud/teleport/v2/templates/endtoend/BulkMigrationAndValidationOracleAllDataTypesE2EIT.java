@@ -26,6 +26,10 @@ import com.google.cloud.teleport.v2.templates.GCSSpannerDVTestAsserts;
 import com.google.cloud.teleport.v2.templates.GCSSpannerDVTestAsserts.TableValidationStatsDto;
 import com.google.cloud.teleport.v2.templates.GCSSpannerDVTestAsserts.ValidationSummaryDto;
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Collections;
 import java.util.TimeZone;
 import org.apache.beam.it.common.PipelineLauncher.LaunchConfig;
@@ -97,8 +101,14 @@ public class BulkMigrationAndValidationOracleAllDataTypesE2EIT extends EndToEndT
   }
 
   @Before
-  public void setUp() throws IOException {
+  public void setUp() throws IOException, SQLException {
     oracleResourceManager = OracleResourceManager.builder(testName).build();
+    try (Connection systemConn =
+            DriverManager.getConnection(
+                oracleResourceManager.getUri(), "SYSTEM", oracleResourceManager.getPassword());
+        Statement stmt = systemConn.createStatement()) {
+      stmt.execute("GRANT SELECT_CATALOG_ROLE TO " + oracleResourceManager.getUsername());
+    }
     spannerResourceManager = setUpSpannerResourceManager();
     bigQueryResourceManager = setUpBigQueryResourceManager();
     bigQueryResourceManager.createDataset(REGION);

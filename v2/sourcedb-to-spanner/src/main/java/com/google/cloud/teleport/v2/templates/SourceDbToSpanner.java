@@ -64,7 +64,9 @@ import org.apache.commons.lang3.StringUtils;
       "The JDBC drivers for the relational database must be available.",
       "The Spanner tables must exist before pipeline execution.",
       "The Spanner tables must have a compatible schema.",
-      "The relational database must be accessible from the subnet where Dataflow runs."
+      "The relational database must be accessible from the subnet where Dataflow runs.",
+      "For Oracle sources, the database user must have SELECT privilege on SYS.DBA_EXTENTS (or the"
+          + " SELECT_CATALOG_ROLE role) to read heap tables using ROWID physical partitions."
     })
 public class SourceDbToSpanner {
 

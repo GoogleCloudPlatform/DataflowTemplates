@@ -429,7 +429,7 @@ public class OracleDialectAdapterTest {
     TableSplitSpecification physicalSpec = physicalPartitionSpec(tableId);
     assertThat(
             adapter.getReadQuery(physicalSpec, Range.forPhysicalPartition(tableId, null, null, 0L)))
-        .isEqualTo("SELECT * FROM \"CUSTOMERS\"");
+        .isEqualTo("SELECT /*+ NO_PARALLEL */ * FROM \"CUSTOMERS\"");
     assertThrows(IllegalArgumentException.class, () -> adapter.getReadQuery(physicalSpec, null));
   }
 }
