@@ -302,12 +302,13 @@ public class OracleDialectAdapter implements DialectAdapter {
             + targetExpression
             + ", CAST(? AS NUMBER)), CAST(? AS NUMBER)), CEIL(C.TOTAL / CAST(? AS NUMBER)), 1)"
             + " CB FROM C),"
+            + " K AS (SELECT LEVEL - 1 I FROM DUAL"
+            + " CONNECT BY LEVEL <= (SELECT NVL(MAX(CEIL(X.BYTES / S.CB)), 0) + 1"
+            + " FROM X CROSS JOIN S)),"
             + " B AS (SELECT X.OBJD, X.BIG, X.RFNO, X.BID, X.BLKS,"
             + " X.BID + TRUNC((CEIL(X.CUM / S.CB) * S.CB + K.I * S.CB - X.CUM) / X.BS) BLK,"
             + " CEIL(X.CUM / S.CB) * S.CB + K.I * S.CB POS"
-            + " FROM X CROSS JOIN S"
-            + " CROSS APPLY (SELECT LEVEL - 1 I FROM DUAL"
-            + " CONNECT BY LEVEL <= CEIL(X.BYTES / S.CB) + 1) K),"
+            + " FROM X CROSS JOIN S JOIN K ON K.I <= CEIL(X.BYTES / S.CB)),"
             + " R AS (SELECT ROWIDTOCHAR(CASE WHEN B.BIG = 1"
             + " THEN DBMS_ROWID.ROWID_CREATE(1, B.OBJD, TRUNC(B.BLK / "
             + ROWID_BLOCKS_PER_FILE

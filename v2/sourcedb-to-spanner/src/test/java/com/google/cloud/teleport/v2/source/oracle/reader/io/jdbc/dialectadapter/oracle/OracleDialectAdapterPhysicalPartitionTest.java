@@ -299,7 +299,10 @@ public class OracleDialectAdapterPhysicalPartitionTest {
     assertThat(query.sql()).contains("JOIN ALL_OBJECTS O");
     assertThat(query.sql()).contains("AND E.BLOCKS > 0 AND E.BYTES > 0");
     assertThat(query.sql()).contains("NVL(SUM(X.BYTES), 0) TOTAL");
-    assertThat(query.sql()).contains("CONNECT BY LEVEL <= CEIL(X.BYTES / S.CB) + 1");
+    assertThat(query.sql())
+        .contains("CONNECT BY LEVEL <= (SELECT NVL(MAX(CEIL(X.BYTES / S.CB)), 0) + 1");
+    assertThat(query.sql()).contains("JOIN K ON K.I <= CEIL(X.BYTES / S.CB)");
+    assertThat(query.sql()).doesNotContain("CROSS APPLY");
     assertThat(query.sql()).contains("DBMS_ROWID.ROWID_CREATE");
     assertThat(query.sql()).contains("WHEN E.RELATIVE_FNO = 1024");
     assertThat(query.sql())

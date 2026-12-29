@@ -162,6 +162,7 @@ public class SourceDbToSpannerITBase extends JDBCBaseIT {
     LOG.info("Creating isolated Oracle user: {}", testUsername);
     jdbcResourceManager.runSQLUpdate("CREATE USER " + testUsername + " IDENTIFIED BY password");
     jdbcResourceManager.runSQLUpdate("GRANT ALL PRIVILEGES TO " + testUsername);
+    jdbcResourceManager.runSQLUpdate("GRANT SELECT_CATALOG_ROLE TO " + testUsername);
     return testUsername;
   }
 
