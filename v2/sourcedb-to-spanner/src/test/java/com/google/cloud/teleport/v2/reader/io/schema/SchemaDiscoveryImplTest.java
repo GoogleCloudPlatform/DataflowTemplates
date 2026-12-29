@@ -387,4 +387,32 @@ public class SchemaDiscoveryImplTest {
       assertThat(result).containsKey("table" + i);
     }
   }
+
+  @Test
+  public void testDoRetries_interruptedRestoresFlagAndThrowsSchemaDiscoveryException() {
+    SchemaDiscoveryImpl schemaDiscovery =
+        new SchemaDiscoveryImpl(
+            mockRetriableSchemaDiscovery,
+            FluentBackoff.DEFAULT
+                .withInitialBackoff(Duration.standardSeconds(5))
+                .withMaxRetries(1));
+
+    Thread.currentThread().interrupt();
+    try {
+      SchemaDiscoveryException e =
+          assertThrows(
+              SchemaDiscoveryException.class,
+              () ->
+                  schemaDiscovery.doRetries(
+                      () -> {
+                        throw new RetriableSchemaDiscoveryException(
+                            new SQLTransientConnectionException("transient"));
+                      }));
+      assertThat(e).hasCauseThat().isInstanceOf(InterruptedException.class);
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      // Clear interrupt flag so subsequent tests in this JVM are unaffected.
+      Thread.interrupted();
+    }
+  }
 }

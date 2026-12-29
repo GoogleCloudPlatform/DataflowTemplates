@@ -116,7 +116,6 @@ public abstract class QueryProviderImpl implements QueryProvider<Range> {
           !specificationsSet, "setTableSplitSpecifications can only be called once");
       Preconditions.checkNotNull(dbAdapter, "dbAdapter cannot be null");
       specificationsSet = true;
-      boolean hasDynamicSpecs = false;
       for (TableSplitSpecification tableSplitSpecification : tableSplitSpecifications) {
         if (tableSplitSpecification.isPrimaryKeyPartitioning()) {
           String query = dbAdapter.getReadQuery(tableSplitSpecification, null);
@@ -131,11 +130,8 @@ public abstract class QueryProviderImpl implements QueryProvider<Range> {
           dbAdapter.getReadQuery(tableSplitSpecification, validationProbe);
           dynamicSpecMapBuilder()
               .put(tableSplitSpecification.tableIdentifier(), tableSplitSpecification);
-          hasDynamicSpecs = true;
+          setDbAdapter(dbAdapter);
         }
-      }
-      if (hasDynamicSpecs) {
-        setDbAdapter(dbAdapter);
       }
       return this;
     }

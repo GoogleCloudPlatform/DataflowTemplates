@@ -25,8 +25,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.DataSourceProviderImpl;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterAdapterUtils;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.UniformSplitterDBAdapter;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionMetadata;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTable;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.physicalpartition.PhysicalPartitionTarget;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundaryQuery;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.BoundarySplitterFactory;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionColumn;
+import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.PartitionStrategy;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.Range;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableIdentifier;
 import com.google.cloud.teleport.v2.reader.io.jdbc.uniformsplitter.range.TableReadSpecification;
@@ -37,6 +44,7 @@ import com.google.cloud.teleport.v2.source.mysql.reader.io.jdbc.dialectadapter.m
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.io.Serializable;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Iterator;
@@ -908,6 +916,261 @@ public class ReadWithUniformPartitionsTest implements Serializable {
     } finally {
       TransformTestUtils.dropDerbyTable(tableName1);
       TransformTestUtils.dropDerbyTable(tableName2);
+    }
+  }
+
+  @Test
+  public void testReadWithUniformPartitions_physicalPartitionsOnly() throws Exception {
+    TableIdentifier id =
+        TableIdentifier.builder()
+            .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
+            .setTableName(tableName)
+            .build();
+    TableSplitSpecification spec = physicalPartitionSpec(id);
+    TableReadSpecification<String> readSpec =
+        TableReadSpecification.<String>builder()
+            .setTableIdentifier(id)
+            .setRowMapper(prefixMapper(""))
+            .build();
+    TestRangesPeek testRangesPeek =
+        new TestRangesPeek(
+            capturedRanges -> {
+              throw new AssertionError("Physical-partition-only job must not invoke peek");
+            });
+
+    ReadWithUniformPartitions<String> readWithUniformPartitions =
+        ReadWithUniformPartitions.<String>builder()
+            .setTableSplitSpecifications(ImmutableList.of(spec))
+            .setTableReadSpecifications(ImmutableMap.of(id, readSpec))
+            .setDbAdapter(new KeyAsAddressDialectAdapter())
+            .setDataSourceProvider(
+                DataSourceProviderImpl.builder()
+                    .addDataSource("b1a1ec3b-195d-4755-b04b-02bc64dc4458", dataSourceProviderFn)
+                    .build())
+            .setAdditionalOperationsOnRanges(testRangesPeek)
+            .build();
+
+    PCollection<String> output =
+        (PCollection<String>) testPipeline.apply(readWithUniformPartitions);
+
+    // Partitions [null, 15), [15, 30), and [30, null) together cover every row exactly once.
+    PAssert.that(output)
+        .containsInAnyOrder("Data A", "Data B", "Data C", "Data D", "Data E", "Data F");
+    testPipeline.run().waitUntilFinish();
+    assertThat(readWithUniformPartitions.primaryKeySplitSpecifications()).isEmpty();
+    assertThat(readWithUniformPartitions.physicalPartitionSplitSpecifications())
+        .containsExactly(spec);
+    assertThat(readWithUniformPartitions.maxSplitStages()).isEqualTo(0L);
+  }
+
+  @Test
+  public void testReadWithUniformPartitions_mixedPhysicalPartitionsAndPrimaryKeys()
+      throws SQLException {
+    String pkTableName = "test_table_mixed_primary_key";
+    TransformTestUtils.createDerbyTable(pkTableName);
+    try {
+      TableIdentifier physicalId =
+          TableIdentifier.builder()
+              .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
+              .setTableName(tableName)
+              .build();
+      TableIdentifier pkId =
+          TableIdentifier.builder()
+              .setDataSourceId("b1a1ec3b-195d-4755-b04b-02bc64dc4458")
+              .setTableName(pkTableName)
+              .build();
+      TableSplitSpecification pkSpec =
+          TableSplitSpecification.builder()
+              .setTableIdentifier(pkId)
+              .setApproxRowCount(6L)
+              .setPartitionColumns(
+                  ImmutableList.of(
+                      PartitionColumn.builder()
+                          .setColumnTypeName("dummy")
+                          .setColumnName("col1")
+                          .setColumnClass(Integer.class)
+                          .build()))
+              .build();
+      RowMapper<String> physicalMapper = prefixMapper("phys:");
+      RowMapper<String> pkMapper = prefixMapper("pk:");
+      TestRangesPeek testRangesPeek =
+          new TestRangesPeek(
+              capturedRanges -> {
+                // Only primary-key ranges are peeked: physical addresses are not destination keys.
+                assertThat(capturedRanges).isNotEmpty();
+                for (Range range : capturedRanges) {
+                  assertThat(range.isPhysicalPartition()).isFalse();
+                  assertThat(range.tableIdentifier()).isEqualTo(pkId);
+                }
+              });
+
+      ReadWithUniformPartitions<String> readWithUniformPartitions =
+          ReadWithUniformPartitions.<String>builder()
+              .setTableSplitSpecifications(
+                  ImmutableList.of(physicalPartitionSpec(physicalId), pkSpec))
+              .setTableReadSpecifications(
+                  ImmutableMap.of(
+                      physicalId,
+                      TableReadSpecification.<String>builder()
+                          .setTableIdentifier(physicalId)
+                          .setRowMapper(physicalMapper)
+                          .build(),
+                      pkId,
+                      TableReadSpecification.<String>builder()
+                          .setTableIdentifier(pkId)
+                          .setRowMapper(pkMapper)
+                          .build()))
+              .setDbAdapter(new KeyAsAddressDialectAdapter())
+              .setDataSourceProvider(
+                  DataSourceProviderImpl.builder()
+                      .addDataSource("b1a1ec3b-195d-4755-b04b-02bc64dc4458", dataSourceProviderFn)
+                      .build())
+              .setAdditionalOperationsOnRanges(testRangesPeek)
+              .build();
+
+      PCollection<String> output =
+          (PCollection<String>) testPipeline.apply(readWithUniformPartitions);
+
+      PAssert.that(output)
+          .containsInAnyOrder(
+              "phys:Data A",
+              "phys:Data B",
+              "phys:Data C",
+              "phys:Data D",
+              "phys:Data E",
+              "phys:Data F",
+              "pk:Data A",
+              "pk:Data B",
+              "pk:Data C",
+              "pk:Data D",
+              "pk:Data E",
+              "pk:Data F");
+      testPipeline.run().waitUntilFinish();
+      assertThat(readWithUniformPartitions.primaryKeySplitSpecifications()).containsExactly(pkSpec);
+      assertThat(readWithUniformPartitions.physicalPartitionSplitSpecifications()).hasSize(1);
+    } finally {
+      TransformTestUtils.dropDerbyTable(pkTableName);
+    }
+  }
+
+  /** Maps the data column, with a prefix. An anonymous class, so Beam can infer the coder. */
+  private static RowMapper<String> prefixMapper(String prefix) {
+    return new RowMapper<String>() {
+      @Override
+      public String mapRow(ResultSet resultSet) throws Exception {
+        return prefix + resultSet.getString(3);
+      }
+    };
+  }
+
+  private static TableSplitSpecification physicalPartitionSpec(TableIdentifier id) {
+    return TableSplitSpecification.builder()
+        .setTableIdentifier(id)
+        .setApproxRowCount(6L)
+        .setPartitionColumns(
+            ImmutableList.of(
+                PartitionColumn.builder()
+                    .setColumnTypeName("dummy")
+                    .setColumnName("col1")
+                    .setColumnClass(Integer.class)
+                    .build()))
+        .setPartitionStrategy(PartitionStrategy.PHYSICAL_PARTITION)
+        .setPartitionMetadata(
+            PhysicalPartitionMetadata.create(
+                PhysicalPartitionTable.builder()
+                    .setOwner("APP")
+                    .setTableName(id.tableName())
+                    .setApproxTableBytes(600L)
+                    .build(),
+                PhysicalPartitionTarget.builder()
+                    .setMinPartitionBytes(1024L * 1024L)
+                    .setTargetPartitionBytes(32L * 1024L * 1024L)
+                    .setMaxPartitionBytes(256L * 1024L * 1024L)
+                    .build()))
+        .build();
+  }
+
+  /**
+   * Test adapter that treats {@code col1} of the Derby test table as the physical address, so that
+   * physical partition planning and reading can run end to end on Derby.
+   */
+  private static class KeyAsAddressDialectAdapter implements UniformSplitterDBAdapter {
+    private final MysqlDialectAdapter delegate = new MysqlDialectAdapter(MySqlVersion.DEFAULT);
+
+    @Override
+    public String getReadQuery(
+        TableSplitSpecification tableSplitSpecification, @Nullable Range range) {
+      if (tableSplitSpecification.isPrimaryKeyPartitioning()) {
+        return delegate.getReadQuery(tableSplitSpecification, range);
+      }
+      if (range == null) {
+        throw new IllegalArgumentException("Range is required for PHYSICAL_PARTITION");
+      }
+      StringBuilder query =
+          new StringBuilder("SELECT * FROM ")
+              .append(tableSplitSpecification.tableIdentifier().tableName());
+      boolean hasStart = range.start() != null;
+      boolean hasEnd = range.end() != null;
+      if (hasStart) {
+        query.append(" WHERE col1 >= ?");
+      }
+      if (hasEnd) {
+        query.append(hasStart ? " AND" : " WHERE").append(" col1 < ?");
+      }
+      return query.toString();
+    }
+
+    @Override
+    public void setRangeQueryParameters(
+        TableSplitSpecification tableSplitSpecification,
+        Range range,
+        PreparedStatement preparedStatement)
+        throws SQLException {
+      if (tableSplitSpecification.isPrimaryKeyPartitioning()) {
+        UniformSplitterAdapterUtils.setPrimaryKeyRangeParameters(
+            this, tableSplitSpecification, range, preparedStatement);
+        return;
+      }
+      int idx = 1;
+      if (range.start() != null) {
+        preparedStatement.setInt(idx++, Integer.parseInt((String) range.start()));
+      }
+      if (range.end() != null) {
+        preparedStatement.setInt(idx, Integer.parseInt((String) range.end()));
+      }
+    }
+
+    @Override
+    public String getCountQuery(
+        String tableName, ImmutableList<String> partitionColumns, long timeoutMillis) {
+      return delegate.getCountQuery(tableName, partitionColumns, timeoutMillis);
+    }
+
+    @Override
+    public String getBoundaryQuery(
+        String tableName, ImmutableList<String> partitionColumns, String colName) {
+      return delegate.getBoundaryQuery(tableName, partitionColumns, colName);
+    }
+
+    @Override
+    public BoundaryQuery getPhysicalPartitionBoundaryQuery(
+        TableSplitSpecification tableSplitSpecification) {
+      PhysicalPartitionMetadata metadata =
+          (PhysicalPartitionMetadata) tableSplitSpecification.partitionMetadata();
+      return BoundaryQuery.create(
+          "SELECT * FROM (VALUES ('15', 600), ('30', 600)) AS V(SPLIT, TOTAL)",
+          ImmutableList.of(),
+          "SELECT 1 FROM " + metadata.table().tableName());
+    }
+
+    @Override
+    public boolean checkForTimeout(SQLException exception) {
+      return delegate.checkForTimeout(exception);
+    }
+
+    @Override
+    public String getCollationsOrderQuery(String dbCharset, String dbCollation, boolean padSpace) {
+      return delegate.getCollationsOrderQuery(dbCharset, dbCollation, padSpace);
     }
   }
 
