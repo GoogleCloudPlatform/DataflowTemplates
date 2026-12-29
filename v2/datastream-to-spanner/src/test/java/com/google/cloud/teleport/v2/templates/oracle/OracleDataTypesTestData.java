@@ -100,7 +100,17 @@ final class OracleDataTypesTestData {
 
   /** A table testing one Oracle column type mapping, with the expected Spanner values. */
   record TypeTable(
-      String table, String sourceType, String spannerType, boolean pk, List<String> values) {
+      String table,
+      String sourceType,
+      String spannerType,
+      boolean pk,
+      List<String> values,
+      List<String> pgValues) {
+
+    TypeTable(
+        String table, String sourceType, String spannerType, boolean pk, List<String> values) {
+      this(table, sourceType, spannerType, pk, values, values);
+    }
 
     String column() {
       return table.replaceAll("_table$", "_col");
@@ -703,7 +713,8 @@ final class OracleDataTypesTestData {
             "binary_double_to_numeric_table",
             "BINARY_DOUBLE",
             "NUMERIC",
-            BINARY_DOUBLE_TO_NUMERIC_VALUES),
+            BINARY_DOUBLE_TO_NUMERIC_VALUES,
+            PG_BINARY_DOUBLE_TO_NUMERIC_VALUES),
         table("binary_double_to_int64_table", "BINARY_DOUBLE", "INT64", FLOAT_TO_INT64_VALUES),
         // CSV values 1e38, -1e38 and 38 nines exceed INT64 and are tested via STRING/FLOAT64
         // mappings.
@@ -820,21 +831,14 @@ final class OracleDataTypesTestData {
   /**
    * Type mapping tables of the PostgreSQL-dialect test: the same tables and rows as {@link
    * #tables()}, with the PostgreSQL equivalent of each Spanner type (as created by {@code
-   * oracle-POSTGRESQL-spanner-schema.sql}) and full PostgreSQL {@code numeric} scale for {@code
-   * binary_double_to_numeric_table}.
+   * oracle-POSTGRESQL-spanner-schema.sql}) and each table's PostgreSQL expected values.
    */
   static List<TypeTable> postgresTables() {
     return tables().stream()
         .map(
             t ->
                 new TypeTable(
-                    t.table(),
-                    t.sourceType(),
-                    postgresType(t.spannerType()),
-                    t.pk(),
-                    "binary_double_to_numeric_table".equals(t.table())
-                        ? PG_BINARY_DOUBLE_TO_NUMERIC_VALUES
-                        : t.values()))
+                    t.table(), t.sourceType(), postgresType(t.spannerType()), t.pk(), t.pgValues()))
         .toList();
   }
 
@@ -885,6 +889,15 @@ final class OracleDataTypesTestData {
   private static TypeTable table(
       String table, String sourceType, String spannerType, List<String> values) {
     return new TypeTable(table, sourceType, spannerType, false, values);
+  }
+
+  private static TypeTable table(
+      String table,
+      String sourceType,
+      String spannerType,
+      List<String> values,
+      List<String> pgValues) {
+    return new TypeTable(table, sourceType, spannerType, false, values, pgValues);
   }
 
   private static TypeTable pk(
