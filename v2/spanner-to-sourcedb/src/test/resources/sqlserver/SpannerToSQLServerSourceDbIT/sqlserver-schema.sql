@@ -32,7 +32,7 @@ CREATE TABLE testtable_03TpCoVF16ED0KLxM3v808cH3bTGQ0uK_FEXuZHbttvYZPAeGeqiO (
 );
 
 CREATE TABLE TableWithIdentityColumn (
-    id BIGINT NOT NULL,
+    id BIGINT IDENTITY(1,1) NOT NULL,
     column1 VARCHAR(25),
     PRIMARY KEY(id)
 );
