@@ -156,6 +156,7 @@ public class OracleNamespaceIT extends SourceDbToSpannerITBase {
       oracleResourceManager.runSQLUpdate(
           "CREATE USER " + readerUser + " IDENTIFIED BY \"password\"");
       oracleResourceManager.runSQLUpdate("GRANT CREATE SESSION TO " + readerUser);
+      oracleResourceManager.runSQLUpdate("GRANT SELECT_CATALOG_ROLE TO " + readerUser);
       oracleResourceManager.runSQLUpdate(
           "GRANT SELECT ON " + testUsername + ".\"singers\" TO " + readerUser);
       oracleResourceManager.runSQLUpdate(
