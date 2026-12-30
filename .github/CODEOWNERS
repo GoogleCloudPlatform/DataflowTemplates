@@ -14,9 +14,9 @@ v1/src/test/java/com/google/cloud/teleport/templates/SpannerToTextTest.java @Goo
 v1/src/test/java/com/google/cloud/teleport/templates/common/SpannerConverterTest.java @GoogleCloudPlatform/spanner-migrations-team
 
 # Spanner Change Streams templates
-v2/googlecloud-to-googlecloud/src/main/java/com/google/cloud/teleport/v2/templates/SpannerChangeStreamsToGcs.java @GoogleCloudPlatform/cloud-spanner-change-stream-rotation
-v2/googlecloud-to-googlecloud/src/main/java/com/google/cloud/teleport/v2/templates/SpannerChangeStreamsToPubSub.java @GoogleCloudPlatform/cloud-spanner-change-stream-rotation
-v2/googlecloud-to-googlecloud/src/main/java/com/google/cloud/teleport/v2/templates/spannerchangestreamstobigquery/ @GoogleCloudPlatform/cloud-spanner-change-stream-rotation
+v2/googlecloud-to-googlecloud/src/main/java/com/google/cloud/teleport/v2/templates/SpannerChangeStreamsToGcs.java @GoogleCloudPlatform/cloud-spanner-change-stream-rotation  @GoogleCloudPlatform/dataflow-templates-wg
+v2/googlecloud-to-googlecloud/src/main/java/com/google/cloud/teleport/v2/templates/SpannerChangeStreamsToPubSub.java @GoogleCloudPlatform/cloud-spanner-change-stream-rotation  @GoogleCloudPlatform/dataflow-templates-wg
+v2/googlecloud-to-googlecloud/src/main/java/com/google/cloud/teleport/v2/templates/spannerchangestreamstobigquery/ @GoogleCloudPlatform/cloud-spanner-change-stream-rotation  @GoogleCloudPlatform/dataflow-templates-wg
 
 # Datastream To spanner template
 v2/datastream-to-spanner/ @GoogleCloudPlatform/spanner-migrations-team
@@ -46,16 +46,16 @@ v2/gcs-spanner-dv/ @GoogleCloudPlatform/spanner-migrations-team
 v2/cdc-data-generator/ @GoogleCloudPlatform/spanner-migrations-team
 
 # Bigtable Import Export templates
-v1/src/main/java/com/google/cloud/teleport/bigtable @GoogleCloudPlatform/bigtable-migrations-team
-v1/src/test/java/com/google/cloud/teleport/bigtable @GoogleCloudPlatform/bigtable-migrations-team
-v1/src/test/java/com/google/cloud/teleport/templates/BigtableToAvroIT.java @GoogleCloudPlatform/bigtable-migrations-team
-v1/src/test/java/com/google/cloud/teleport/templates/BigtableToJsonIT.java @GoogleCloudPlatform/bigtable-migrations-team
-v1/src/test/java/com/google/cloud/teleport/templates/BigtableToParquetIT.java @GoogleCloudPlatform/bigtable-migrations-team
-v1/src/test/java/com/google/cloud/teleport/templates/BigtableToVectorEmbeddingsIT.java @GoogleCloudPlatform/bigtable-migrations-team
+v1/src/main/java/com/google/cloud/teleport/bigtable @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
+v1/src/test/java/com/google/cloud/teleport/bigtable @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
+v1/src/test/java/com/google/cloud/teleport/templates/BigtableToAvroIT.java @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
+v1/src/test/java/com/google/cloud/teleport/templates/BigtableToJsonIT.java @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
+v1/src/test/java/com/google/cloud/teleport/templates/BigtableToParquetIT.java @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
+v1/src/test/java/com/google/cloud/teleport/templates/BigtableToVectorEmbeddingsIT.java @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
 
 # Bigtable CDC shared logic
-v2/bigtable-changestreams-to-hbase/ @GoogleCloudPlatform/bigtable-migrations-team
-v2/bigtable-common/ @GoogleCloudPlatform/bigtable-migrations-team
+v2/bigtable-changestreams-to-hbase/ @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
+v2/bigtable-common/ @GoogleCloudPlatform/bigtable-migrations-team @GoogleCloudPlatform/dataflow-templates-wg
 
 # Generated template documentation
 **/README_*.md @GoogleCloudPlatform/dataflow-templates-wg
