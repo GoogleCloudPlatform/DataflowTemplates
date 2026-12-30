@@ -554,13 +554,10 @@ public class DataGeneratorEngine {
     // Perform binary search to maintain timestamps in strictly ascending order for quick pruning
     int idx = Collections.binarySearch(timestamps, snappedTimestamp);
     if (idx < 0) {
-      int insertIdx = -(idx + 1);
-      timestamps.add(insertIdx, snappedTimestamp);
+      timestamps.add(-(idx + 1), snappedTimestamp);
       activeTimestamps.write(timestamps);
-      if (insertIdx == 0) {
-        eventTimer.set(Instant.ofEpochMilli(timestamps.get(0)));
-      }
     }
+    eventTimer.set(Instant.ofEpochMilli(timestamps.get(0)));
   }
 
   /**

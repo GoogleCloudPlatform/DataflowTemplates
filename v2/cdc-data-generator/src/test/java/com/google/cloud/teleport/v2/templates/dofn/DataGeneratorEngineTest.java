@@ -943,4 +943,206 @@ public class DataGeneratorEngineTest {
         "DLQ payload should show dependency resolution issue",
         dlqPayload.contains("Required Primary Key column"));
   }
+
+  @Test
+  public void testEnqueueLifecycleEvent_usesMultimapPutWithoutGetAndAlwaysRearmsEarliestTimer() {
+    DataGeneratorEngine engine = new DataGeneratorEngine(5000, 5000, new Faker(), null);
+
+    DataGeneratorColumn pkCol =
+        DataGeneratorColumn.builder()
+            .name("id")
+            .logicalType(LogicalType.STRING)
+            .isNullable(false)
+            .isPrimaryKey(true)
+            .isGenerated(false)
+            .build();
+    DataGeneratorTable table =
+        DataGeneratorTable.builder()
+            .name("Users")
+            .columns(ImmutableList.of(pkCol))
+            .primaryKeys(ImmutableList.of("id"))
+            .foreignKeys(ImmutableList.of())
+            .uniqueKeys(ImmutableList.of())
+            .insertQps(10)
+            .updateQps(10)
+            .deleteQps(10)
+            .isRoot(true)
+            .build();
+    DataGeneratorSchema schema =
+        DataGeneratorSchema.builder().tables(ImmutableMap.of("Users", table)).build();
+
+    Schema rowSchema = Schema.builder().addStringField("id").build();
+    Row row = Row.withSchema(rowSchema).addValue("pk1").build();
+
+    MultimapState<Long, LifecycleEvent> eventQueueState = mock(MultimapState.class);
+    ValueState<List<Long>> activeTimestamps = mock(ValueState.class);
+    // Pre-populate an earlier past timestamp (simulating a stranded timer after swallowed onTimer)
+    long strandedPastTs = ((System.currentTimeMillis() - 60_000L) / 1000L) * 1000L;
+    List<Long> timestampsList = new ArrayList<>();
+    timestampsList.add(strandedPastTs);
+    when(activeTimestamps.read()).thenReturn(timestampsList);
+
+    Timer eventTimer = mock(Timer.class);
+    MutationBatcher batcher = mock(MutationBatcher.class);
+
+    engine.processRecord(
+        "Users",
+        row,
+        eventQueueState,
+        activeTimestamps,
+        eventTimer,
+        schema,
+        batcher,
+        ImmutableList.of("Users"));
+
+    verify(eventQueueState, atLeastOnce())
+        .put(ArgumentMatchers.anyLong(), ArgumentMatchers.any(LifecycleEvent.class));
+    verify(eventQueueState, org.mockito.Mockito.never()).get(ArgumentMatchers.anyLong());
+    verify(eventTimer, atLeastOnce()).set(org.joda.time.Instant.ofEpochMilli(strandedPastTs));
+  }
+
+  @Test
+  public void testProcessScheduledEvents_warmSchemaSkipsTableMapStateRead() {
+    DataGeneratorEngine engine = new DataGeneratorEngine(5000, 5000, new Faker(), null);
+
+    DataGeneratorColumn pkCol =
+        DataGeneratorColumn.builder()
+            .name("id")
+            .logicalType(LogicalType.STRING)
+            .isNullable(false)
+            .isPrimaryKey(true)
+            .isGenerated(false)
+            .build();
+    DataGeneratorTable table =
+        DataGeneratorTable.builder()
+            .name("Users")
+            .columns(ImmutableList.of(pkCol))
+            .primaryKeys(ImmutableList.of("id"))
+            .foreignKeys(ImmutableList.of())
+            .uniqueKeys(ImmutableList.of())
+            .insertQps(10)
+            .updateQps(0)
+            .deleteQps(0)
+            .isRoot(true)
+            .build();
+    DataGeneratorSchema schema =
+        DataGeneratorSchema.builder().tables(ImmutableMap.of("Users", table)).build();
+
+    Schema rowSchema = Schema.builder().addStringField("id").build();
+    Row row = Row.withSchema(rowSchema).addValue("pk1").build();
+
+    MutationBatcher batcher = mock(MutationBatcher.class);
+    // Warm up engine.schema via processRecord
+    engine.processRecord(
+        "Users",
+        row,
+        mock(MultimapState.class),
+        mock(ValueState.class),
+        mock(Timer.class),
+        schema,
+        batcher,
+        ImmutableList.of("Users"));
+
+    long pastTs = System.currentTimeMillis() - 5000L;
+    LinkedHashMap<String, Object> pkMap = new LinkedHashMap<>();
+    pkMap.put("id", "pk1");
+    LifecycleEvent deleteEvent = new LifecycleEvent(pkMap, Constants.MUTATION_DELETE, "Users", row);
+
+    MultimapState<Long, LifecycleEvent> eventQueueState = mock(MultimapState.class);
+    ReadableState<Iterable<LifecycleEvent>> readableEvents = mock(ReadableState.class);
+    when(readableEvents.read()).thenReturn(java.util.Collections.singletonList(deleteEvent));
+    when(eventQueueState.get(pastTs)).thenReturn(readableEvents);
+
+    ValueState<List<Long>> activeTimestamps = mock(ValueState.class);
+    when(activeTimestamps.read())
+        .thenReturn(new ArrayList<>(java.util.Collections.singletonList(pastTs)));
+
+    MapState<String, DataGeneratorTable> tableMapState = mock(MapState.class);
+
+    engine.processScheduledEvents(
+        eventQueueState,
+        activeTimestamps,
+        tableMapState,
+        mock(Timer.class),
+        batcher,
+        new ArrayList<>(),
+        ImmutableList.of("Users"));
+
+    verifyNoInteractions(tableMapState);
+    verify(batcher)
+        .bufferRow(
+            ArgumentMatchers.eq("Users"),
+            ArgumentMatchers.any(Row.class),
+            ArgumentMatchers.eq(Constants.MUTATION_DELETE),
+            ArgumentMatchers.eq(table),
+            ArgumentMatchers.anyString(),
+            ArgumentMatchers.any());
+  }
+
+  @Test
+  public void testProcessScheduledEvents_coldRestartFallsBackToTableMapState() {
+    DataGeneratorEngine engine = new DataGeneratorEngine(5000, 5000, new Faker(), null);
+
+    DataGeneratorColumn pkCol =
+        DataGeneratorColumn.builder()
+            .name("id")
+            .logicalType(LogicalType.STRING)
+            .isNullable(false)
+            .isPrimaryKey(true)
+            .isGenerated(false)
+            .build();
+    DataGeneratorTable table =
+        DataGeneratorTable.builder()
+            .name("Users")
+            .columns(ImmutableList.of(pkCol))
+            .primaryKeys(ImmutableList.of("id"))
+            .foreignKeys(ImmutableList.of())
+            .uniqueKeys(ImmutableList.of())
+            .insertQps(10)
+            .updateQps(0)
+            .deleteQps(0)
+            .isRoot(true)
+            .build();
+
+    long pastTs = System.currentTimeMillis() - 5000L;
+    LinkedHashMap<String, Object> pkMap = new LinkedHashMap<>();
+    pkMap.put("id", "pk1");
+    LifecycleEvent deleteEvent =
+        new LifecycleEvent(pkMap, Constants.MUTATION_DELETE, "Users", null);
+
+    MultimapState<Long, LifecycleEvent> eventQueueState = mock(MultimapState.class);
+    ReadableState<Iterable<LifecycleEvent>> readableEvents = mock(ReadableState.class);
+    when(readableEvents.read()).thenReturn(java.util.Collections.singletonList(deleteEvent));
+    when(eventQueueState.get(pastTs)).thenReturn(readableEvents);
+
+    ValueState<List<Long>> activeTimestamps = mock(ValueState.class);
+    when(activeTimestamps.read())
+        .thenReturn(new ArrayList<>(java.util.Collections.singletonList(pastTs)));
+
+    MapState<String, DataGeneratorTable> tableMapState = mock(MapState.class);
+    ReadableState<DataGeneratorTable> readableTable = mock(ReadableState.class);
+    when(readableTable.read()).thenReturn(table);
+    when(tableMapState.get("Users")).thenReturn(readableTable);
+
+    MutationBatcher batcher = mock(MutationBatcher.class);
+
+    engine.processScheduledEvents(
+        eventQueueState,
+        activeTimestamps,
+        tableMapState,
+        mock(Timer.class),
+        batcher,
+        new ArrayList<>(),
+        ImmutableList.of("Users"));
+
+    verify(tableMapState).get("Users");
+    verify(batcher)
+        .bufferRow(
+            ArgumentMatchers.eq("Users"),
+            ArgumentMatchers.any(Row.class),
+            ArgumentMatchers.eq(Constants.MUTATION_DELETE),
+            ArgumentMatchers.eq(table),
+            ArgumentMatchers.anyString(),
+            ArgumentMatchers.any());
+  }
 }

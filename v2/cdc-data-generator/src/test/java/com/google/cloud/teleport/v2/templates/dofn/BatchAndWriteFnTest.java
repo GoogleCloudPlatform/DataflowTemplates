@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,17 +33,22 @@ import com.google.cloud.teleport.v2.templates.model.DataGeneratorColumn;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorSchema;
 import com.google.cloud.teleport.v2.templates.model.DataGeneratorTable;
 import com.google.cloud.teleport.v2.templates.model.GeneratedRecord;
+import com.google.cloud.teleport.v2.templates.model.LifecycleEvent;
 import com.google.cloud.teleport.v2.templates.model.LogicalType;
 import com.google.cloud.teleport.v2.templates.sink.DataWriter;
+import com.google.cloud.teleport.v2.templates.utils.Constants;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import net.datafaker.Faker;
 import org.apache.beam.sdk.schemas.Schema;
 import org.apache.beam.sdk.state.MapState;
 import org.apache.beam.sdk.state.MultimapState;
+import org.apache.beam.sdk.state.ReadableState;
 import org.apache.beam.sdk.state.Timer;
 import org.apache.beam.sdk.state.ValueState;
 import org.apache.beam.sdk.transforms.DoFn.FinishBundleContext;
@@ -178,24 +184,144 @@ public class BatchAndWriteFnTest {
     fn.setup();
     fn.startBundle();
 
-    // Pre-populate schema and insertTopoOrder
+    // Pre-populate schema and insertTopoOrder in memory and Windmill state
     fn.setSchema(schema);
     fn.setInsertTopoOrder(ImmutableList.of("Users"));
 
+    MapState<String, DataGeneratorTable> mockTableMapState = mock(MapState.class);
     ValueState<List<String>> mockInsertTopoOrderState = mock(ValueState.class);
+    when(mockInsertTopoOrderState.read()).thenReturn(ImmutableList.of("Users"));
 
     fn.processElement(
         c,
         mock(MultimapState.class),
         mock(ValueState.class),
-        mock(MapState.class),
+        mockTableMapState,
         mockInsertTopoOrderState,
         mock(Timer.class));
 
-    // verify sideInput was never called since schema was already initialized
+    // verify sideInput and state writes were skipped since schema & key state were already present
     verify(c, never()).sideInput(any());
     verify(mockInsertTopoOrderState, never()).write(any());
+    verify(mockTableMapState, never()).put(any(), any());
     verify(mockWriter).insert(any(), eq(users), any(), anyInt());
+  }
+
+  @Test
+  public void testProcessElement_persistsSchemaOncePerKeyAndRetriesAfterRollback()
+      throws Exception {
+    DataGeneratorTable users = simpleUsersTable();
+    DataGeneratorSchema schema =
+        DataGeneratorSchema.builder().tables(ImmutableMap.of(users.name(), users)).build();
+
+    PCollectionView<DataGeneratorSchema> schemaView = mock(PCollectionView.class);
+    ProcessContext c = mock(ProcessContext.class);
+    when(c.sideInput(schemaView)).thenReturn(schema);
+
+    Schema rowSchema = Schema.builder().addInt64Field("id").build();
+    Row row = Row.withSchema(rowSchema).addValue(1L).build();
+    when(c.element()).thenReturn(KV.of(0, GeneratedRecord.create("Users", row)));
+
+    BatchAndWriteFn fn =
+        new BatchAndWriteFn(SinkType.SPANNER, null, 1, null, 10, 10, schemaView, null, null);
+    fn.setWriter(mock(DataWriter.class));
+    fn.setup();
+    fn.startBundle();
+
+    MapState<String, DataGeneratorTable> key0TableMapState = mock(MapState.class);
+    ValueState<List<String>> key0TopoState = mock(ValueState.class);
+    // Simulate first call + retry after bundle rollback (Windmill state still null), then committed
+    when(key0TopoState.read()).thenReturn(null, null, ImmutableList.of("Users"));
+
+    fn.processElement(
+        c,
+        mock(MultimapState.class),
+        mock(ValueState.class),
+        key0TableMapState,
+        key0TopoState,
+        mock(Timer.class));
+    fn.processElement(
+        c,
+        mock(MultimapState.class),
+        mock(ValueState.class),
+        key0TableMapState,
+        key0TopoState,
+        mock(Timer.class));
+    fn.processElement(
+        c,
+        mock(MultimapState.class),
+        mock(ValueState.class),
+        key0TableMapState,
+        key0TopoState,
+        mock(Timer.class));
+
+    verify(key0TopoState, times(2)).write(ImmutableList.of("Users"));
+    verify(key0TableMapState, times(2)).put("Users", users);
+
+    // Second shard key on the same warm DoFn instance still persists its own per-key state
+    when(c.element()).thenReturn(KV.of(1, GeneratedRecord.create("Users", row)));
+    MapState<String, DataGeneratorTable> key1TableMapState = mock(MapState.class);
+    ValueState<List<String>> key1TopoState = mock(ValueState.class);
+    when(key1TopoState.read()).thenReturn(null);
+
+    fn.processElement(
+        c,
+        mock(MultimapState.class),
+        mock(ValueState.class),
+        key1TableMapState,
+        key1TopoState,
+        mock(Timer.class));
+
+    verify(c, times(1)).sideInput(schemaView);
+    verify(key1TopoState, times(1)).write(ImmutableList.of("Users"));
+    verify(key1TableMapState, times(1)).put("Users", users);
+  }
+
+  @Test
+  public void testOnTimer_coldRestartRestoresTopoOrderAndFlushesDeletes() throws Exception {
+    DataGeneratorTable users = simpleUsersTable();
+    BatchAndWriteFn fn =
+        new BatchAndWriteFn(
+            SinkType.SPANNER, null, 10, null, 10, 10, mock(PCollectionView.class), null, null);
+    DataWriter mockWriter = mock(DataWriter.class);
+    fn.setWriter(mockWriter);
+    fn.setup();
+    fn.startBundle();
+
+    long pastTs = System.currentTimeMillis() - 5000L;
+    ValueState<List<Long>> activeTimestamps = mock(ValueState.class);
+    when(activeTimestamps.read()).thenReturn(new ArrayList<>(Collections.singletonList(pastTs)));
+
+    LinkedHashMap<String, Object> pkMap = new LinkedHashMap<>();
+    pkMap.put("id", 42L);
+    LifecycleEvent deleteEvent =
+        new LifecycleEvent(pkMap, Constants.MUTATION_DELETE, "Users", null);
+
+    MultimapState<Long, LifecycleEvent> eventQueueState = mock(MultimapState.class);
+    ReadableState<Iterable<LifecycleEvent>> readableEvents = mock(ReadableState.class);
+    when(readableEvents.read()).thenReturn(Collections.singletonList(deleteEvent));
+    when(eventQueueState.get(pastTs)).thenReturn(readableEvents);
+
+    MapState<String, DataGeneratorTable> tableMapState = mock(MapState.class);
+    ReadableState<DataGeneratorTable> readableTable = mock(ReadableState.class);
+    when(readableTable.read()).thenReturn(users);
+    when(tableMapState.get("Users")).thenReturn(readableTable);
+
+    ValueState<List<String>> insertTopoOrderState = mock(ValueState.class);
+    when(insertTopoOrderState.read()).thenReturn(ImmutableList.of("Users"));
+
+    fn.onTimer(
+        mock(OnTimerContext.class),
+        eventQueueState,
+        activeTimestamps,
+        tableMapState,
+        insertTopoOrderState,
+        mock(Timer.class));
+    fn.finishBundle(mock(FinishBundleContext.class));
+
+    verify(insertTopoOrderState).read();
+    verify(tableMapState).get("Users");
+    verify(mockWriter).delete(any(), eq(users), any(), anyInt());
   }
 
   @Test

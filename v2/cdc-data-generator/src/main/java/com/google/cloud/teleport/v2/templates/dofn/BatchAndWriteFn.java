@@ -28,10 +28,8 @@ import com.google.cloud.teleport.v2.templates.utils.CustomDataGeneratorFetcher;
 import com.google.cloud.teleport.v2.templates.utils.FailureRecord;
 import com.google.cloud.teleport.v2.templates.utils.SchemaUtils;
 import com.google.common.annotations.VisibleForTesting;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 import net.datafaker.Faker;
 import org.apache.beam.sdk.coders.ListCoder;
@@ -82,7 +80,6 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
 
   private transient DataGeneratorEngine dataGeneratorEngine;
   private transient MutationBatcher batcher;
-  private transient Set<Integer> persistedSchemaKeys;
   private final String customJarPath;
   private final String customClassName;
 
@@ -142,7 +139,6 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
     this.batcher = new MutationBatcher(batchSize, jdbcPoolSize, writer);
     this.dataGeneratorEngine =
         new DataGeneratorEngine(updateInterval, deleteInterval, faker, customGenerator);
-    this.persistedSchemaKeys = new HashSet<>();
   }
 
   @StartBundle
@@ -159,16 +155,14 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
       @StateId("insertTopoOrderState") ValueState<List<String>> insertTopoOrderState,
       @TimerId("eventTimer") Timer eventTimer) {
 
-    ensureSchemaInitialized(c, insertTopoOrderState);
+    ensureSchemaInitialized(c);
 
-    Integer shardKey = c.element().getKey();
-    if (persistedSchemaKeys != null
-        && shardKey != null
-        && schema != null
-        && schema.tables() != null
-        && persistedSchemaKeys.add(shardKey)) {
-      for (Map.Entry<String, DataGeneratorTable> entry : schema.tables().entrySet()) {
-        tableMapState.put(entry.getKey(), entry.getValue());
+    if (insertTopoOrder != null && insertTopoOrderState.read() == null) {
+      insertTopoOrderState.write(insertTopoOrder);
+      if (schema != null && schema.tables() != null) {
+        for (Map.Entry<String, DataGeneratorTable> entry : schema.tables().entrySet()) {
+          tableMapState.put(entry.getKey(), entry.getValue());
+        }
       }
     }
 
@@ -257,14 +251,12 @@ public class BatchAndWriteFn extends DoFn<KV<Integer, GeneratedRecord>, String> 
     }
   }
 
-  private void ensureSchemaInitialized(
-      ProcessContext c, ValueState<List<String>> insertTopoOrderState) {
+  private void ensureSchemaInitialized(ProcessContext c) {
     if (schema != null && insertTopoOrder != null) {
       return;
     }
     DataGeneratorSchema loaded = c.sideInput(schemaView);
     this.insertTopoOrder = SchemaUtils.buildInsertTopoOrder(loaded);
-    insertTopoOrderState.write(this.insertTopoOrder);
     this.schema = loaded;
   }
 
