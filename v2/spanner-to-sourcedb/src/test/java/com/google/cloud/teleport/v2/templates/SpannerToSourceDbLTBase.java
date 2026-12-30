@@ -26,7 +26,17 @@ import com.google.pubsub.v1.SubscriptionName;
 import com.google.pubsub.v1.TopicName;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.text.ParseException;
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -42,6 +52,7 @@ import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.TemplateLoadTestBase;
 import org.apache.beam.it.gcp.TestConstants;
 import org.apache.beam.it.gcp.artifacts.utils.ArtifactUtils;
+import org.apache.beam.it.gcp.cloudsql.CloudSqlServerResourceManager;
 import org.apache.beam.it.gcp.pubsub.PubsubResourceManager;
 import org.apache.beam.it.gcp.spanner.SpannerResourceManager;
 import org.apache.beam.it.gcp.storage.GcsResourceManager;
@@ -66,16 +77,16 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
   protected PubsubResourceManager pubsubResourceManager;
   protected SubscriptionName subscriptionName;
 
+  /** Databases this test created on the SQL Server instance; dropped in cleanup. */
+  private final List<CloudSqlServerResourceManager> sqlServerResourceManagers = new ArrayList<>();
+
   public void setupResourceManagers(String spannerDdlResource, String sessionFileResource)
       throws IOException {
     spannerResourceManager = createSpannerDatabase(spannerDdlResource);
     spannerMetadataResourceManager = createSpannerMetadataDatabase();
-
     gcsResourceManager = createSpannerLTGcsResourceManager();
-
     gcsResourceManager.uploadArtifact(
         SESSION_FILE_NAME, Resources.getResource(sessionFileResource).getPath());
-
     pubsubResourceManager = setUpPubSubResourceManager();
     subscriptionName =
         createPubsubResources(
@@ -93,6 +104,118 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
     createAndUploadShardConfigToGcs(gcsResourceManager, jdbcResourceManagers);
   }
 
+  /**
+   * Sets up SQL Server shards on an existing SQL Server instance and uploads the shard config.
+   *
+   * <p>Each shard is a new database named {@code databasePrefix + <UTC timestamp>_<shard>}, which
+   * is dropped in {@link #cleanupResourceManagers()}.
+   */
+  public void setupSqlServerResourceManager(
+      int numShards, String databasePrefix, String host, int port, String username, String password)
+      throws IOException {
+    String suffix =
+        ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+    for (int i = 0; i < numShards; ++i) {
+      String databaseName = databasePrefix + suffix + "_" + i;
+      runSqlServerUpdate(host, port, username, password, "CREATE DATABASE [" + databaseName + "]");
+      LOG.info("Created SQL Server database {}", databaseName);
+      try {
+        // A custom (pre-created) database: the resource manager neither creates it nor enables
+        // CDC.
+        CloudSqlServerResourceManager resourceManager =
+            (CloudSqlServerResourceManager)
+                CloudSqlServerResourceManager.builder(testName)
+                    .maybeUseStaticInstance(host, port, username, password)
+                    .setDatabaseName(databaseName)
+                    .build();
+        sqlServerResourceManagers.add(resourceManager);
+        jdbcResourceManagers.add(resourceManager);
+      } catch (RuntimeException e) {
+        dropSqlServerDatabase(host, port, username, password, databaseName);
+        throw e;
+      }
+    }
+
+    createAndUploadShardConfigToGcs(gcsResourceManager, jdbcResourceManagers);
+  }
+
+  /**
+   * Best effort: drops databases starting with {@code databasePrefix} that are older than {@code
+   * maxAge}, e.g. left behind by runs that crashed before cleanup.
+   */
+  public void dropStaleSqlServerDatabases(
+      String host,
+      int port,
+      String username,
+      String password,
+      String databasePrefix,
+      Duration maxAge) {
+    List<String> staleDatabases = new ArrayList<>();
+    try (Connection connection =
+            DriverManager.getConnection(sqlServerUrl(host, port), username, password);
+        PreparedStatement statement =
+            connection.prepareStatement(
+                "SELECT name FROM sys.databases WHERE database_id > 4"
+                    + " AND create_date < DATEADD(MINUTE, -?, GETDATE())")) {
+      statement.setInt(1, (int) maxAge.toMinutes());
+      try (ResultSet resultSet = statement.executeQuery()) {
+        while (resultSet.next()) {
+          String name = resultSet.getString(1);
+          if (name.startsWith(databasePrefix)) {
+            staleDatabases.add(name);
+          }
+        }
+      }
+    } catch (SQLException e) {
+      LOG.warn("Failed to list stale SQL Server databases with prefix {}", databasePrefix, e);
+      return;
+    }
+    for (String databaseName : staleDatabases) {
+      dropSqlServerDatabase(host, port, username, password, databaseName);
+    }
+  }
+
+  private static String sqlServerUrl(String host, int port) {
+    return String.format(
+        "jdbc:sqlserver://%s:%d;encrypt=true;trustServerCertificate=true;", host, port);
+  }
+
+  private static void runSqlServerUpdate(
+      String host, int port, String username, String password, String sql) {
+    try (Connection connection =
+            DriverManager.getConnection(sqlServerUrl(host, port), username, password);
+        Statement statement = connection.createStatement()) {
+      statement.executeUpdate(sql);
+    } catch (SQLException e) {
+      throw new RuntimeException("Error running SQL Server statement: " + sql, e);
+    }
+  }
+
+  private static void dropSqlServerDatabase(
+      String host, int port, String username, String password, String databaseName) {
+    // The template job may still hold connections, so close them first. A reconnecting worker can
+    // still take the single-user slot before the DROP, so try twice.
+    String sql =
+        String.format(
+            "ALTER DATABASE [%1$s] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [%1$s]",
+            databaseName);
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        runSqlServerUpdate(host, port, username, password, sql);
+        LOG.info("Dropped SQL Server database {}", databaseName);
+        return;
+      } catch (RuntimeException e) {
+        LOG.warn("Failed to drop SQL Server database {} (attempt {})", databaseName, attempt, e);
+      }
+      try {
+        Thread.sleep(Duration.ofSeconds(30).toMillis());
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+    }
+  }
+
   public void cleanupResourceManagers() {
     ResourceManagerUtils.cleanResources(
         spannerResourceManager,
@@ -103,6 +226,14 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
       for (JDBCResourceManager jdbcResourceManager : jdbcResourceManagers) {
         ResourceManagerUtils.cleanResources(jdbcResourceManager);
       }
+    }
+    for (CloudSqlServerResourceManager resourceManager : sqlServerResourceManagers) {
+      dropSqlServerDatabase(
+          resourceManager.getHost(),
+          resourceManager.getPort(),
+          resourceManager.getUsername(),
+          resourceManager.getPassword(),
+          resourceManager.getDatabaseName());
     }
   }
 
@@ -221,6 +352,17 @@ public class SpannerToSourceDbLTBase extends TemplateLoadTestBase {
         shard.setPassword(jdbcResourceManagers.get(i).getPassword());
         shard.setPort(String.valueOf(resourceManager.getPort()));
         shard.setDbName(jdbcResourceManagers.get(i).getDatabaseName());
+        shards.add(shard);
+      } else if (jdbcResourceManagers.get(i) instanceof CloudSqlServerResourceManager) {
+        CloudSqlServerResourceManager resourceManager =
+            (CloudSqlServerResourceManager) jdbcResourceManagers.get(i);
+        Shard shard = new Shard();
+        shard.setLogicalShardId("Shard" + (i + 1));
+        shard.setUser(resourceManager.getUsername());
+        shard.setHost(resourceManager.getHost());
+        shard.setPassword(resourceManager.getPassword());
+        shard.setPort(String.valueOf(resourceManager.getPort()));
+        shard.setDbName(resourceManager.getDatabaseName());
         shards.add(shard);
       } else {
         throw new UnsupportedOperationException(

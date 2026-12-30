@@ -47,6 +47,7 @@ import org.apache.beam.it.gcp.storage.GcsResourceManager;
 import org.apache.beam.it.jdbc.StaticJDBCResource;
 import org.apache.beam.it.jdbc.StaticMySQLResource;
 import org.apache.beam.it.jdbc.StaticPostgresqlResource;
+import org.apache.beam.it.jdbc.StaticSqlServerResource;
 import org.apache.beam.vendor.guava.v32_1_2_jre.com.google.common.io.Resources;
 import org.junit.After;
 
@@ -58,7 +59,7 @@ import org.junit.After;
  * <ul>
  *   <li><b>Spanner Configuration</b>: Automatic setup of large Spanner instances (e.g., 10 nodes).
  *   <li><b>JDBC Resource Management</b>: Handling static connections to source databases (MySQL,
- *       PostgreSQL).
+ *       PostgreSQL, SQL Server).
  *   <li><b>VPC Networking</b>: Support for shared VPCs required for template-to-DB connectivity.
  *   <li><b>Metrics Collection</b>: Integration with BigQuery for long-term performance tracking.
  * </ul>
@@ -122,6 +123,9 @@ public class SourceDbToSpannerLTBase extends TemplateLoadTestBase {
     } else if (dialect == SQLDialect.MYSQL) {
       sourceDatabaseResource =
           new StaticMySQLResource.Builder(host, username, password, port, database).build();
+    } else if (dialect == SQLDialect.SQLSERVER) {
+      sourceDatabaseResource =
+          new StaticSqlServerResource.Builder(host, username, password, port, database).build();
     } else {
       throw new IllegalArgumentException("Dialect " + dialect + " not supported");
     }
@@ -321,6 +325,8 @@ public class SourceDbToSpannerLTBase extends TemplateLoadTestBase {
           return Class.forName("com.mysql.jdbc.Driver").getCanonicalName();
         case POSTGRESQL:
           return Class.forName("org.postgresql.Driver").getCanonicalName();
+        case SQLSERVER:
+          return Class.forName("com.microsoft.sqlserver.jdbc.SQLServerDriver").getCanonicalName();
         default:
           throw new IllegalStateException("Unknown driver for " + dialect);
       }
