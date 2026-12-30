@@ -99,6 +99,14 @@ public class DataStreamToSpannerLTBase extends TemplateLoadTestBase {
   }
 
   /**
+   * Source database type passed to the template as {@code datastreamSourceType} and used as the
+   * Datastream source connection profile id suffix. Defaults to MySQL.
+   */
+  protected String getDatastreamSourceType() {
+    return "mysql";
+  }
+
+  /**
    * Setup resource managers.
    *
    * @throws IOException
@@ -199,7 +207,7 @@ public class DataStreamToSpannerLTBase extends TemplateLoadTestBase {
                 getGcsPath(gcsResourceManager.getBucket(), dlqGcsPrefix));
             put("gcsPubSubSubscription", subscription.toString());
             put("dlqGcsPubSubSubscription", dlqSubscription.toString());
-            put("datastreamSourceType", "mysql");
+            put("datastreamSourceType", getDatastreamSourceType());
             put("inputFileFormat", "avro");
           }
         };
@@ -338,9 +346,8 @@ public class DataStreamToSpannerLTBase extends TemplateLoadTestBase {
       String gcsPrefix,
       JDBCSource jdbcSource,
       DatastreamResourceManager datastreamResourceManager) {
-    // To-do, for future postgres load testing, add a parameter to accept other sources
     SourceConfig sourceConfig =
-        datastreamResourceManager.buildJDBCSourceConfig("mysql", jdbcSource);
+        datastreamResourceManager.buildJDBCSourceConfig(getDatastreamSourceType(), jdbcSource);
 
     // Create Datastream GCS Destination Connection profile and config
     DestinationConfig destinationConfig =

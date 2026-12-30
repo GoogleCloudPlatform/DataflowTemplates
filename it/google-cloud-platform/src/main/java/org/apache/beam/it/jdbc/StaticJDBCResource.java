@@ -30,6 +30,7 @@ public abstract class StaticJDBCResource {
     ORACLE,
     MYSQL,
     POSTGRESQL,
+    SQLSERVER,
   }
 
   StaticJDBCResource(org.apache.beam.it.jdbc.StaticJDBCResource.Builder<?> builder) {
