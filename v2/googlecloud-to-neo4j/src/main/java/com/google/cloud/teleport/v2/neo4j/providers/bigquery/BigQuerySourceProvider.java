@@ -22,18 +22,24 @@ import com.google.cloud.teleport.v2.neo4j.model.helpers.TargetQuerySpec;
 import com.google.cloud.teleport.v2.neo4j.model.job.OverlayTokens;
 import com.google.cloud.teleport.v2.neo4j.model.sources.BigQuerySource;
 import com.google.cloud.teleport.v2.neo4j.providers.SourceProvider;
+import com.google.cloud.teleport.v2.neo4j.transforms.Aggregation;
+import com.google.cloud.teleport.v2.neo4j.transforms.SourceTransformations;
 import com.google.cloud.teleport.v2.neo4j.utils.ModelUtils;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.beam.sdk.schemas.Schema;
+import org.apache.beam.sdk.transforms.Create;
 import org.apache.beam.sdk.transforms.PTransform;
 import org.apache.beam.sdk.values.PBegin;
 import org.apache.beam.sdk.values.PCollection;
 import org.apache.beam.sdk.values.Row;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.commons.lang3.StringUtils;
+import org.neo4j.importer.v1.pipeline.EntityTargetStep;
+import org.neo4j.importer.v1.pipeline.TargetStep;
+import org.neo4j.importer.v1.targets.PropertyMapping;
 
 /** Provider implementation for reading and writing BigQuery. */
 public class BigQuerySourceProvider implements SourceProvider {
-  private static final Logger LOG = LoggerFactory.getLogger(BigQuerySourceProvider.class);
   private final BigQuerySource source;
   private final StepSequence targetSequence;
 
@@ -63,30 +69,9 @@ public class BigQuerySourceProvider implements SourceProvider {
 
   @Override
   public PTransform<PBegin, PCollection<Row>> queryMetadata() {
-    return new BqQueryToRow(getMetadataQueryBeamSpec());
-  }
-
-  /**
-   * Returns zero rows metadata query based on original query.
-   *
-   * @return helper object includes metadata and SQL
-   */
-  public BigQuerySpec getMetadataQueryBeamSpec() {
-    String baseQuery = source.getQuery();
-
-    ////////////////////////////
-    // Dry run won't return schema so use regular query
-    // We need fieldSet for SQL generation later
-    String zeroRowSql = "SELECT * FROM (" + baseQuery + ") LIMIT 0";
-    LOG.info("Reading BQ metadata with query: {}", zeroRowSql);
-
-    return new BigQuerySpecBuilder()
-        .readDescription("Read from BQ " + source.getName())
-        .castDescription("Cast to BeamRow " + source.getName())
-        .sql(zeroRowSql)
-        .queryTempProject(source.getQueryTempProject())
-        .queryTempDataset(source.getQueryTempDataset())
-        .build();
+    // The BigQuery schema is resolved by the read transform on a worker, so no metadata query is
+    // needed. This zero-row collection only acts as the source step dependency.
+    return Create.empty(Schema.of());
   }
 
   /**
@@ -110,9 +95,8 @@ public class BigQuerySourceProvider implements SourceProvider {
    * @return helper object includes metadata and SQL
    */
   private BigQuerySpec getTargetQueryBeamSpec(TargetQuerySpec spec) {
-    var sourceFields = ModelUtils.getBeamFieldSet(spec.getSourceBeamSchema());
     var step = spec.getTargetStep();
-    String sql = ModelUtils.getTargetSql(step, sourceFields, true, source.getQuery());
+    var sql = ModelUtils.getTargetSql(step, targetSourceFields(step), true, source.getQuery());
     return new BigQuerySpecBuilder()
         .readDescription(targetSequence.getSequenceNumber(step) + ": Read from BQ " + step.name())
         .castDescription(
@@ -121,5 +105,35 @@ public class BigQuerySourceProvider implements SourceProvider {
         .queryTempProject(source.getQueryTempProject())
         .queryTempDataset(source.getQueryTempDataset())
         .build();
+  }
+
+  /**
+   * Returns the fields that are available from the base source query.
+   *
+   * <p>Without launcher-side metadata, the best known approximation is the target's property source
+   * fields. Aggregation outputs are not columns of the base query though: they only exist as
+   * aliases in the generated SQL, so they must be excluded from the grouping columns.
+   */
+  private static Set<String> targetSourceFields(TargetStep step) {
+    var aggregatedFields = aggregatedFieldNames(step);
+    return ModelUtils.getAllPropertyMappings(step).stream()
+        .map(PropertyMapping::getSourceField)
+        .filter(StringUtils::isNotEmpty)
+        .filter(field -> !aggregatedFields.contains(field))
+        .collect(Collectors.toSet());
+  }
+
+  private static Set<String> aggregatedFieldNames(TargetStep step) {
+    if (!(step instanceof EntityTargetStep entityStep)) {
+      return Set.of();
+    }
+    return entityStep
+        .extension(SourceTransformations.class)
+        .map(
+            transformations ->
+                transformations.aggregations().stream()
+                    .map(Aggregation::fieldName)
+                    .collect(Collectors.toSet()))
+        .orElseGet(Set::of);
   }
 }
