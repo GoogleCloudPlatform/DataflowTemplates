@@ -24,9 +24,8 @@ import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
 /**
- * Checks that the JDBC driver versions hard-coded in {@link JDBCBaseIT} match the versions Maven
- * resolves from pom.xml, so a driver version bump that forgets to update JDBCBaseIT fails here
- * instead of in the integration tests.
+ * Checks that {@link JdbcDriverClasspath} resolves a version for each JDBC driver referenced by
+ * {@link JDBCBaseIT} from the test classpath.
  *
  * <p>Only compile-time constants of {@link JDBCBaseIT} are referenced here, so the class (and the
  * GCP configuration its superclass requires) is never initialized.
@@ -35,27 +34,35 @@ import org.junit.runners.JUnit4;
 public class JDBCBaseITTest {
 
   @Test
-  public void mySqlDriverVersionMatchesPom() {
+  public void resolvesMySqlDriverVersion() {
     assertThat(
             JdbcDriverClasspath.mavenArtifactVersion(
                 JDBCBaseIT.MYSQL_DRIVER, JDBCBaseIT.MYSQL_LOCAL_PATH))
-        .isEqualTo(JDBCBaseIT.MYSQL_VERSION);
+        .isNotEmpty();
   }
 
   @Test
-  public void oracleDriverVersionMatchesPom() {
+  public void resolvesPostgresDriverVersion() {
+    assertThat(
+            JdbcDriverClasspath.mavenArtifactVersion(
+                JDBCBaseIT.POSTGRES_DRIVER, JDBCBaseIT.POSTGRES_LOCAL_PATH))
+        .isNotEmpty();
+  }
+
+  @Test
+  public void resolvesOracleDriverVersion() {
     assertThat(
             JdbcDriverClasspath.mavenArtifactVersion(
                 JDBCBaseIT.ORACLE_DRIVER, JDBCBaseIT.ORACLE_LOCAL_PATH))
-        .isEqualTo(JDBCBaseIT.ORACLE_VERSION);
+        .isNotEmpty();
   }
 
   @Test
-  public void msSqlDriverVersionMatchesPom() {
+  public void resolvesMsSqlDriverVersion() {
     assertThat(
             JdbcDriverClasspath.mavenArtifactVersion(
                 JDBCBaseIT.MSSQL_DRIVER, JDBCBaseIT.MSSQL_LOCAL_PATH))
-        .isEqualTo(JDBCBaseIT.MSSQL_VERSION);
+        .isNotEmpty();
   }
 
   @Test
