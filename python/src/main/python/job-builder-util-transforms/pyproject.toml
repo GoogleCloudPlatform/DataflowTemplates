@@ -10,7 +10,8 @@ packages = [
 
 [tool.poetry.dependencies]
 python = ">=3.11,<4.0"
-apache-beam = {extras = ["gcp", "yaml", "aws", "azure"], version = "^2.72.0"}
+apache-beam = {extras = ["gcp", "yaml", "aws", "azure"], version = "^2.79.0"}
+pyarrow = ">=26.0.1,<27.0.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.0.3"
