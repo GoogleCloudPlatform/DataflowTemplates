@@ -101,13 +101,18 @@ public class PostgreSQLJdbcValueMappings implements JdbcValueMappingsProvider {
   private static final ResultSetValueMapper<LocalDateTime> timestampToAvro =
       (value, schema) -> toMicros(value.toInstant(ZoneOffset.UTC));
 
+  // Datastream unified types encode timestampTz as local wall-clock microseconds plus timezone
+  // offset in milliseconds so consumers (e.g. GenericRecordTypeConvertor) can apply the offset to
+  // recover the UTC instant.
   private static final ResultSetValueMapper<OffsetDateTime> timestamptzToAvro =
       (value, schema) ->
           new GenericRecordBuilder(TimeStampTz.SCHEMA)
-              .set(TimeStampTz.TIMESTAMP_FIELD_NAME, toMicros(value.toInstant()))
+              .set(
+                  TimeStampTz.TIMESTAMP_FIELD_NAME,
+                  toMicros(value.toLocalDateTime().toInstant(ZoneOffset.UTC)))
               .set(
                   TimeStampTz.OFFSET_FIELD_NAME,
-                  TimeUnit.SECONDS.toMillis(value.getOffset().getTotalSeconds()))
+                  (int) TimeUnit.SECONDS.toMillis(value.getOffset().getTotalSeconds()))
               .build();
 
   private static final ResultSetValueMapper<ByteBuffer> timeToAvro =

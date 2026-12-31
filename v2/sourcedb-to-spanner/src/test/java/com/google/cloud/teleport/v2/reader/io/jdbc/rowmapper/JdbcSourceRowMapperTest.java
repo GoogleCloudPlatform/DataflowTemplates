@@ -935,8 +935,8 @@ public class JdbcSourceRowMapperTest {
                 .inputValue("1970-01-02 01:02:03.123456-05")
                 .mappedValue(
                     new GenericRecordBuilder(TimeStampTz.SCHEMA)
-                        .set(TimeStampTz.TIMESTAMP_FIELD_NAME, 108123123456L)
-                        .set(TimeStampTz.OFFSET_FIELD_NAME, -18000000L)
+                        .set(TimeStampTz.TIMESTAMP_FIELD_NAME, 90123123456L)
+                        .set(TimeStampTz.OFFSET_FIELD_NAME, -18000000)
                         .build())
                 .build())
         .add(
@@ -947,8 +947,8 @@ public class JdbcSourceRowMapperTest {
                 .inputValue("1970-01-02 01:02:03.123456-05:00")
                 .mappedValue(
                     new GenericRecordBuilder(TimeStampTz.SCHEMA)
-                        .set(TimeStampTz.TIMESTAMP_FIELD_NAME, 108123123456L)
-                        .set(TimeStampTz.OFFSET_FIELD_NAME, -18000000L)
+                        .set(TimeStampTz.TIMESTAMP_FIELD_NAME, 90123123456L)
+                        .set(TimeStampTz.OFFSET_FIELD_NAME, -18000000)
                         .build())
                 .build())
         .add(
@@ -958,8 +958,8 @@ public class JdbcSourceRowMapperTest {
                 .inputValue("1970-01-02 01:02:03.12345+01:00")
                 .mappedValue(
                     new GenericRecordBuilder(TimeStampTz.SCHEMA)
-                        .set(TimeStampTz.TIMESTAMP_FIELD_NAME, 86523123450L)
-                        .set(TimeStampTz.OFFSET_FIELD_NAME, 3600000L)
+                        .set(TimeStampTz.TIMESTAMP_FIELD_NAME, 90123123450L)
+                        .set(TimeStampTz.OFFSET_FIELD_NAME, 3600000)
                         .build())
                 .build())
         .add(

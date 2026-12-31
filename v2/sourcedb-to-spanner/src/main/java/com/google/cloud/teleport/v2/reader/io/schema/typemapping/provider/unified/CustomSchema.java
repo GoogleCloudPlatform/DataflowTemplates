@@ -126,6 +126,12 @@ public final class CustomSchema {
     private IntervalNano() {}
   }
 
+  /**
+   * Schema matching Datastream's unified {@code timestampTz} record: {@code timestamp} holds local
+   * wall-clock microseconds (relative to 1970-01-01T00:00:00) and {@code offset} holds the timezone
+   * offset in milliseconds, so the UTC instant is {@code localDateTime.atOffset(offset)} normalized
+   * to UTC.
+   */
   public static final class TimeStampTz {
     public static final String RECORD_NAME = "timestampTz";
     public static final String TIMESTAMP_FIELD_NAME = "timestamp";

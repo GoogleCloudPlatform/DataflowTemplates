@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.google.cloud.Timestamp;
 import com.google.cloud.spanner.Dialect;
 import com.google.cloud.spanner.Struct;
 import com.google.cloud.teleport.v2.constants.GCSSpannerDVConstants;
@@ -34,10 +35,13 @@ import com.google.cloud.teleport.v2.spanner.type.Type;
 import com.google.cloud.teleport.v2.spanner.utils.ISpannerMigrationTransformer;
 import com.google.cloud.teleport.v2.spanner.utils.MigrationTransformationResponse;
 import com.google.common.collect.ImmutableList;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.apache.avro.LogicalTypes;
 import org.apache.avro.Schema;
+import org.apache.avro.SchemaBuilder;
 import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericRecord;
 import org.junit.Before;
@@ -200,6 +204,80 @@ public class ComparisonRecordMapperIdentityTest {
     assertEquals(tableName, spannerRec.getTableName());
     assertEquals(
         "Hashes should match for equivalent data", avroRec.getHash(), spannerRec.getHash());
+  }
+
+  @Test
+  public void testMapFromSpannerStruct_MatchesAvro_TimestampTzWithNonUtcOffset() throws Exception {
+    String tableName = "Events";
+    setupDdl(
+        tableName,
+        Arrays.asList("id", "created_at"),
+        Arrays.asList(Type.int64(), Type.timestamp()));
+
+    Schema timestampTzSchema =
+        SchemaBuilder.record("timestampTz")
+            .fields()
+            .name("timestamp")
+            .type(LogicalTypes.timestampMicros().addToSchema(Schema.create(Schema.Type.LONG)))
+            .noDefault()
+            .name("offset")
+            .type(LogicalTypes.timeMillis().addToSchema(Schema.create(Schema.Type.INT)))
+            .noDefault()
+            .endRecord();
+
+    Schema payloadSchema = Schema.createRecord("Payload", null, "ns", false);
+    payloadSchema.setFields(
+        Arrays.asList(
+            new Schema.Field("id", Schema.create(Schema.Type.LONG), null, null),
+            new Schema.Field("created_at", timestampTzSchema, null, null)));
+
+    Schema avroSchema = Schema.createRecord("SourceRow", null, "ns", false);
+    avroSchema.setFields(
+        Arrays.asList(
+            new Schema.Field("tableName", Schema.create(Schema.Type.STRING), null, null),
+            new Schema.Field("shardId", Schema.create(Schema.Type.STRING), null, null),
+            new Schema.Field("payload", payloadSchema, null, null)));
+
+    // 2024-01-15T10:30:45.123456+05:30 == 2024-01-15T05:00:45.123456Z
+    GenericRecord tzValue = new GenericData.Record(timestampTzSchema);
+    tzValue.put(
+        "timestamp",
+        Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L + 123_456L);
+    tzValue.put("offset", 19_800_000);
+
+    GenericRecord payload = new GenericData.Record(payloadSchema);
+    payload.put("id", 1L);
+    payload.put("created_at", tzValue);
+
+    GenericRecord avroGenericRecord = new GenericData.Record(avroSchema);
+    avroGenericRecord.put("tableName", tableName);
+    avroGenericRecord.put("shardId", "shard1");
+    avroGenericRecord.put("payload", payload);
+
+    Struct spannerStruct =
+        Struct.newBuilder()
+            .set("id")
+            .to(1L)
+            .set("created_at")
+            .to(Timestamp.parseTimestamp("2024-01-15T05:00:45.123456Z"))
+            .set(GCSSpannerDVConstants.TABLE_NAME_COLUMN)
+            .to(tableName)
+            .build();
+
+    MigrationTransformationResponse mockResponse = mock(MigrationTransformationResponse.class);
+    when(mockResponse.isEventFiltered()).thenReturn(false);
+    when(mockResponse.getResponseRow()).thenReturn(Collections.emptyMap());
+    when(mockTransformer.toSpannerRow(any())).thenReturn(mockResponse);
+
+    ComparisonRecord avroRec = mapper.mapFrom(avroGenericRecord);
+    ComparisonRecord spannerRec = mapper.mapFrom(spannerStruct);
+
+    assertNotNull(avroRec);
+    assertNotNull(spannerRec);
+    assertEquals(
+        "Hashes should match for non-UTC timestampTz normalized to UTC",
+        avroRec.getHash(),
+        spannerRec.getHash());
   }
 
   private void setupDdl(String tableName, List<String> columns, List<Type> types) {
