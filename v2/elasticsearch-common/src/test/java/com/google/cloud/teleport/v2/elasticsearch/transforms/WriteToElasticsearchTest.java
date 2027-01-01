@@ -15,6 +15,8 @@
  */
 package com.google.cloud.teleport.v2.elasticsearch.transforms;
 
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -248,5 +250,62 @@ public class WriteToElasticsearchTest {
     // Verify interactions
     verify(writeToElasticsearchMock, times(1))
         .expand(any()); // Verify that the expand method was called
+  }
+
+  private static ElasticsearchWriteOptions optionsWithoutAuthentication() {
+    ElasticsearchWriteOptions options =
+        PipelineOptionsFactory.create().as(ElasticsearchWriteOptions.class);
+    options.setConnectionUrl("https://localhost:9200");
+    options.setIndex("test-index");
+    return options;
+  }
+
+  private static WriteToElasticsearch build(ElasticsearchWriteOptions options) {
+    return WriteToElasticsearch.newBuilder()
+        .setOptions(options)
+        .setUserAgent("testUserAgent")
+        .build();
+  }
+
+  @Test
+  public void testSecretManagerDoesNotRequireApiKey() {
+    ElasticsearchWriteOptions options = optionsWithoutAuthentication();
+    options.setApiKeySource("SECRET_MANAGER");
+    options.setApiKeySecretId("projects/p/secrets/s/versions/1");
+
+    assertNotNull(build(options));
+  }
+
+  @Test
+  public void testSecretManagerRequiresSecretId() {
+    ElasticsearchWriteOptions options = optionsWithoutAuthentication();
+    options.setApiKeySource("SECRET_MANAGER");
+
+    assertThrows(IllegalArgumentException.class, () -> build(options));
+  }
+
+  @Test
+  public void testUsernameAndPasswordDoNotRequireApiKey() {
+    ElasticsearchWriteOptions options = optionsWithoutAuthentication();
+    options.setElasticsearchUsername("user");
+    options.setElasticsearchPassword("password");
+
+    assertNotNull(build(options));
+  }
+
+  @Test
+  public void testPlaintextRequiresApiKey() {
+    ElasticsearchWriteOptions options = optionsWithoutAuthentication();
+
+    assertThrows(IllegalArgumentException.class, () -> build(options));
+  }
+
+  @Test
+  public void testKmsRequiresApiKey() {
+    ElasticsearchWriteOptions options = optionsWithoutAuthentication();
+    options.setApiKeySource("KMS");
+    options.setApiKeyKMSEncryptionKey("projects/p/locations/l/keyRings/r/cryptoKeys/k");
+
+    assertThrows(IllegalArgumentException.class, () -> build(options));
   }
 }
