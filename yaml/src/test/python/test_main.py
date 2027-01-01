@@ -293,5 +293,89 @@ class TestMain(unittest.TestCase):
         finally:
             importlib.reload(main)
 
+    def test_bigquery_to_lakehouse_row_restriction_with_yaml_special_chars(self):
+        yaml_path = os.path.abspath(
+            os.path.join(
+                os.path.dirname(__file__),
+                '../../main/yaml/BigQueryToLakehouse.yaml',
+            )
+        )
+        with open(yaml_path, 'r', encoding='utf-8') as f:
+            raw_yaml = f.read()
+
+        sql_filter = "created_at > '2026-01-01 12:00:00' AND status = 'a: b' AND note != 'foo #bar'"
+        rendered = main._get_cleaned_pipeline(
+            raw_yaml,
+            {
+                'table': 'my-proj:ds.tbl',
+                'rowRestriction': sql_filter,
+                'lakehouseTable': 'ns.tbl',
+                'lakehouseCatalogName': 'cat',
+                'lakehouseCatalogProperties': '{}',
+            },
+        )
+        parsed = yaml.safe_load(rendered)
+        read_cfg = parsed['pipeline']['transforms'][0]['config']
+        self.assertEqual(read_cfg['row_restriction'], sql_filter)
+
+        # Omitting rowRestriction should omit the field cleanly.
+        rendered_omitted = main._get_cleaned_pipeline(
+            raw_yaml,
+            {
+                'table': 'my-proj:ds.tbl',
+                'lakehouseTable': 'ns.tbl',
+                'lakehouseCatalogName': 'cat',
+                'lakehouseCatalogProperties': '{}',
+            },
+        )
+        parsed_omitted = yaml.safe_load(rendered_omitted)
+        self.assertNotIn(
+            'row_restriction',
+            parsed_omitted['pipeline']['transforms'][0]['config'],
+        )
+
+    def test_pubsub_to_alloydb_query_with_quoted_identifiers(self):
+        yaml_path = os.path.abspath(
+            os.path.join(
+                os.path.dirname(__file__),
+                '../../main/yaml/PubSubToAlloyDBEmbeddings.yaml',
+            )
+        )
+        with open(yaml_path, 'r', encoding='utf-8') as f:
+            raw_yaml = f.read()
+
+        sql_query = (
+            'INSERT INTO "MySchema"."MyTable" ("message_id", "text_content", "embedding") '
+            'VALUES (?, ?, ?::vector)'
+        )
+        base_vars = {
+            'subscription': 'projects/p/subscriptions/s',
+            'artifactLocation': 'gs://bucket/artifacts',
+            'jdbcUrl': 'jdbc:postgresql://host:5432/db',
+            'alloydbErrorTable': 'errors',
+        }
+        rendered = main._get_cleaned_pipeline(
+            raw_yaml, {**base_vars, 'query': sql_query}
+        )
+        parsed = yaml.safe_load(rendered)
+        write_transform = next(
+            t for t in parsed['pipeline']['transforms']
+            if t['name'] == 'WriteToAlloyDB'
+        )
+        self.assertEqual(write_transform['config']['query'], sql_query)
+
+        # Omitting query preserves the default INSERT statement.
+        rendered_default = main._get_cleaned_pipeline(raw_yaml, base_vars)
+        parsed_default = yaml.safe_load(rendered_default)
+        write_default = next(
+            t for t in parsed_default['pipeline']['transforms']
+            if t['name'] == 'WriteToAlloyDB'
+        )
+        self.assertEqual(
+            write_default['config']['query'],
+            'INSERT INTO streaming_embeddings (message_id, text_content, embedding) '
+            'VALUES (?, ?, ?::vector)',
+        )
+
 if __name__ == '__main__':
     unittest.main()
