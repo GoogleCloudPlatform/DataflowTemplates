@@ -64,6 +64,9 @@ pipeline:
             {{ schema }}
         {% endif %}
         auto_offset_reset_config: {{ autoOffsetResetConfig | default('earliest') }}
+        {% if withGcpAdc is defined and withGcpAdc != '' %}
+        with_gcp_adc: {{ withGcpAdc }}
+        {% endif %}
 
     - type: WriteToIceberg
       name: WriteToIceberg

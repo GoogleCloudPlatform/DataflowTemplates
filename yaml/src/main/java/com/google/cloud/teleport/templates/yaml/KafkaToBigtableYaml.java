@@ -159,8 +159,19 @@ public interface KafkaToBigtableYaml {
           "{\"type\": \"record\", \"name\": \"User\", \"fields\": [{\"name\": \"name\", \"type\": \"string\"}]}")
   String getSchema();
 
-  @TemplateParameter.Text(
+  @TemplateParameter.Boolean(
       order = 12,
+      name = "withGcpAdc",
+      optional = true,
+      description =
+          "Use Google Application Default Credentials (ADC) for Google Managed Kafka authentication.",
+      helpText =
+          "Whether to use Google Application Default Credentials (ADC) for authenticating with a Google Managed Kafka cluster.",
+      example = "False")
+  Boolean getWithGcpAdc();
+
+  @TemplateParameter.Text(
+      order = 13,
       name = "language",
       optional = true,
       description = "Language used to define the expressions.",
@@ -171,7 +182,7 @@ public interface KafkaToBigtableYaml {
   String getLanguage();
 
   @TemplateParameter.Text(
-      order = 13,
+      order = 14,
       name = "fields",
       optional = false,
       description = "Field mapping configuration",
@@ -183,7 +194,7 @@ public interface KafkaToBigtableYaml {
   String getFields();
 
   @TemplateParameter.Text(
-      order = 14,
+      order = 15,
       name = "projectId",
       optional = false,
       description = "Bigtable project ID",
@@ -193,7 +204,7 @@ public interface KafkaToBigtableYaml {
   String getProjectId();
 
   @TemplateParameter.Text(
-      order = 15,
+      order = 16,
       name = "instanceId",
       optional = false,
       description = "Bigtable instance ID",
@@ -203,7 +214,7 @@ public interface KafkaToBigtableYaml {
   String getInstanceId();
 
   @TemplateParameter.Text(
-      order = 16,
+      order = 17,
       name = "tableId",
       optional = false,
       description = "Bigtable table ID",
@@ -213,7 +224,7 @@ public interface KafkaToBigtableYaml {
   String getTableId();
 
   @TemplateParameter.Text(
-      order = 17,
+      order = 18,
       name = "windowing",
       optional = false,
       description = "Windowing options",

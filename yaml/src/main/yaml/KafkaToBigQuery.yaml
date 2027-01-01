@@ -78,6 +78,9 @@ pipeline:
         {% if messageName %}
         message_name: {{ messageName }}
         {% endif %}
+        {% if withGcpAdc is defined and withGcpAdc != '' %}
+        with_gcp_adc: {{ withGcpAdc }}
+        {% endif %}
         auto_offset_reset_config: {{ autoOffsetResetConfig | default('earliest') }}
         error_handling:
           output: errors

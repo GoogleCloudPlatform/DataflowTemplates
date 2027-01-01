@@ -162,8 +162,19 @@ public interface KafkaToIcebergYaml {
           "{\"type\": \"record\", \"name\": \"User\", \"fields\": [{\"name\": \"name\", \"type\": \"string\"}]}")
   String getSchema();
 
-  @TemplateParameter.Text(
+  @TemplateParameter.Boolean(
       order = 12,
+      name = "withGcpAdc",
+      optional = true,
+      description =
+          "Use Google Application Default Credentials (ADC) for Google Managed Kafka authentication.",
+      helpText =
+          "Whether to use Google Application Default Credentials (ADC) for authenticating with a Google Managed Kafka cluster.",
+      example = "False")
+  Boolean getWithGcpAdc();
+
+  @TemplateParameter.Text(
+      order = 13,
       name = "table",
       optional = false,
       description = "A fully-qualified table identifier.",
@@ -173,7 +184,7 @@ public interface KafkaToIcebergYaml {
   String getTable();
 
   @TemplateParameter.Text(
-      order = 13,
+      order = 14,
       name = "catalogName",
       optional = false,
       description = "Name of the catalog containing the table.",
@@ -183,7 +194,7 @@ public interface KafkaToIcebergYaml {
   String getCatalogName();
 
   @TemplateParameter.Text(
-      order = 14,
+      order = 15,
       name = "catalogProperties",
       optional = false,
       description = "Properties used to set up the Iceberg catalog.",
@@ -193,7 +204,7 @@ public interface KafkaToIcebergYaml {
   String getCatalogProperties();
 
   @TemplateParameter.Text(
-      order = 15,
+      order = 16,
       name = "configProperties",
       optional = true,
       description = "Properties passed to the Hadoop Configuration.",
@@ -202,7 +213,7 @@ public interface KafkaToIcebergYaml {
   String getConfigProperties();
 
   @TemplateParameter.Text(
-      order = 16,
+      order = 17,
       name = "drop",
       optional = true,
       description = "A list of field names to drop from the input record before writing.",
@@ -211,7 +222,7 @@ public interface KafkaToIcebergYaml {
   String getDrop();
 
   @TemplateParameter.Text(
-      order = 17,
+      order = 18,
       name = "keep",
       optional = true,
       description = "A list of field names to keep in the input record.",
@@ -220,7 +231,7 @@ public interface KafkaToIcebergYaml {
   String getKeep();
 
   @TemplateParameter.Text(
-      order = 18,
+      order = 19,
       name = "only",
       optional = true,
       description = "The name of a single record field that should be written.",
@@ -229,7 +240,7 @@ public interface KafkaToIcebergYaml {
   String getOnly();
 
   @TemplateParameter.Text(
-      order = 19,
+      order = 20,
       name = "partitionFields",
       optional = true,
       description = "Fields used to create a partition spec for new tables.",
@@ -238,7 +249,7 @@ public interface KafkaToIcebergYaml {
   String getPartitionFields();
 
   @TemplateParameter.Text(
-      order = 20,
+      order = 21,
       name = "tableProperties",
       optional = true,
       description = "Iceberg table properties to be set on table creation.",
@@ -247,7 +258,7 @@ public interface KafkaToIcebergYaml {
   String getTableProperties();
 
   @TemplateParameter.Text(
-      order = 21,
+      order = 22,
       name = "equalityColumns",
       optional = true,
       description = "Primary-key fields used for merge-on-read writes.",
@@ -257,7 +268,7 @@ public interface KafkaToIcebergYaml {
   String getEqualityColumns();
 
   @TemplateParameter.Integer(
-      order = 22,
+      order = 23,
       name = "triggeringFrequencySeconds",
       optional = false,
       description = "For a streaming pipeline, the frequency at which snapshots are produced.",
@@ -267,7 +278,7 @@ public interface KafkaToIcebergYaml {
   Integer getTriggeringFrequencySeconds();
 
   @TemplateParameter.Text(
-      order = 23,
+      order = 24,
       name = "sdfCheckpointAfterDuration",
       optional = true,
       description = "Dataflow Pipeline Option: Duration after which to checkpoint stateful DoFns.",
@@ -278,7 +289,7 @@ public interface KafkaToIcebergYaml {
   String getSdfCheckpointAfterDuration();
 
   @TemplateParameter.Integer(
-      order = 24,
+      order = 25,
       name = "sdfCheckpointAfterOutputBytes",
       optional = true,
       description =
