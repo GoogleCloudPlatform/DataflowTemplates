@@ -15,6 +15,10 @@
  */
 package com.google.cloud.teleport.v2.datastream.sources;
 
+import static java.net.HttpURLConnection.HTTP_NOT_FOUND;
+
+import com.google.cloud.storage.StorageException;
+import com.google.common.base.Throwables;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.Serializable;
@@ -120,8 +124,20 @@ public class ReadFileRangesFn<T> extends DoFn<ReadableFile, T> implements Serial
      */
     public boolean apply(ReadableFile file, OffsetRange range, Exception e) {
       LOG.error("Avro File Read Failure {} {}", file.getMetadata().resourceId(), e);
-      return false;
-      // return true;
+      return isStorageFailure(e);
+    }
+
+    /*
+     * Returns if the read failed in the GCS client rather than on the content of the file. Beam's
+     * GCS client may surface such a failure as an unchecked StorageException. It has to fail the
+     * bundle like an IOException does, so that the runner retries the file instead of dropping its
+     * records. An object that no longer exists is ignored, as for a FileNotFoundException.
+     */
+    private static boolean isStorageFailure(Exception e) {
+      return Throwables.getCausalChain(e).stream()
+          .filter(StorageException.class::isInstance)
+          .map(StorageException.class::cast)
+          .anyMatch(storageException -> storageException.getCode() != HTTP_NOT_FOUND);
     }
   }
 }
