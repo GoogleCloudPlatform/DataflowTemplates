@@ -46,10 +46,6 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li><b>TIMESTAMP WITH TIME ZONE</b> (scenario C): Oracle ORA-02329: TIMESTAMP WITH TIME ZONE
  *       cannot be a primary key.
- *   <li><b>TIMESTAMP WITH (LOCAL) TIME ZONE: non-UTC offsets / region names</b> (scenario A/B/C):
- *       Open bug: for Oracle, Datastream sends the local wall-clock time plus the offset, and the
- *       template treats the wall clock as the instant (offset ignored). Only UTC values are
- *       validated.
  *   <li><b>JSON</b> (scenario A/B): Native JSON column type requires Oracle 21c (ORA-00902 on
  *       Oracle 19c); removed so the test runs on Oracle 19c and later.
  *   <li><b>BOOLEAN</b> (scenario A/B/C): Native BOOLEAN column type requires Oracle 23ai; test
@@ -487,8 +483,9 @@ final class OracleDataTypesTestData {
           "0001-01-01T00:00:00Z",
           "9999-12-31T23:59:59.999999Z",
           null,
-          "2024-01-15T10:30:45.123456Z",
-          "2024-02-29T23:00:00Z",
+          "2024-01-15T05:00:45.123456Z",
+          "2024-03-01T04:00:00Z",
+          "2024-07-01T16:00:00Z",
           "2024-07-01T12:00:00Z");
 
   /** Expected value assumes epoch microseconds (UTC). */
@@ -497,16 +494,18 @@ final class OracleDataTypesTestData {
           "-62135596800000000",
           "253402300799999999",
           null,
-          "1705314645123456",
-          "1709247600000000",
+          "1705294845123456",
+          "1709265600000000",
+          "1719849600000000",
           "1719835200000000");
 
   private static final List<String> TIMESTAMP_LTZ_PK_VALUES =
       values(
           "0001-01-01T00:00:00Z",
           "9999-12-31T23:59:59.999999Z",
-          "2024-01-15T10:30:45.123456Z",
-          "2024-02-29T23:00:00Z",
+          "2024-01-15T05:00:45.123456Z",
+          "2024-03-01T04:00:00Z",
+          "2024-07-01T16:00:00Z",
           "2024-07-01T12:00:00Z");
 
   private static final List<String> RAW_VALUES =

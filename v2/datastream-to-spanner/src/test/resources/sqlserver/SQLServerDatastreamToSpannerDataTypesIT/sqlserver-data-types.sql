@@ -612,13 +612,12 @@ INSERT INTO datetime2_table VALUES (1, '2022-08-05 08:23:11.1234567'), (2, '0001
 INSERT INTO datetime2_to_string_table VALUES (1, '2022-08-05 08:23:11.1234567'), (2, '0001-01-01 00:00:00.0000000'), (3, '9999-12-31 23:59:59.9999999'), (4, NULL);
 INSERT INTO datetime2_pk_table VALUES ('2022-08-05 08:23:11.1234567', '2022-08-05 08:23:11.1234567'), ('0001-01-01 00:00:00.0000000', '0001-01-01 00:00:00.0000000'), ('9999-12-31 23:59:59.9999999', '9999-12-31 23:59:59.9999999');
 
--- TODO: FormatDatastreamRecordToJson ignores the offset of the timestampTz record (Datastream
--- encodes the local wall-clock plus the offset), so a non-UTC DATETIMEOFFSET lands in Spanner
--- shifted by its offset. Until that is fixed, UTC-offset (+00:00) values are used here (including
--- full range boundaries 0001-01-01 and 9999-12-31);
-INSERT INTO datetimeoffset_table VALUES (1, '2022-08-05 08:23:11.1234567 +00:00'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +00:00'), (4, NULL);
-INSERT INTO datetimeoffset_to_string_table VALUES (1, '2022-08-05 08:23:11.1234567 +00:00'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +00:00'), (4, NULL);
-INSERT INTO datetimeoffset_pk_table VALUES ('2022-08-05 08:23:11.1234567 +00:00', '2022-08-05 08:23:11.1234567 +00:00'), ('0001-01-01 00:00:00.0000000 +00:00', '0001-01-01 00:00:00.0000000 +00:00'), ('9999-12-31 23:59:59.9999999 +00:00', '9999-12-31 23:59:59.9999999 +00:00');
+-- Datastream truncates datetimeoffset fractional seconds to microsecond precision and encodes
+-- local wall-clock time plus offset. FormatDatastreamRecordToJson converts each value to its UTC
+-- instant (e.g. +05:30, +14:00, and -05:00 offsets alongside full 0001-01-01..9999-12-31 bounds);
+INSERT INTO datetimeoffset_table VALUES (1, '2022-08-05 08:23:11.1234567 +05:30'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +14:00'), (4, NULL), (5, '2024-02-29 23:00:00.0000000 -05:00');
+INSERT INTO datetimeoffset_to_string_table VALUES (1, '2022-08-05 08:23:11.1234567 +05:30'), (2, '0001-01-01 00:00:00.0000000 +00:00'), (3, '9999-12-31 23:59:59.9999999 +14:00'), (4, NULL), (5, '2024-02-29 23:00:00.0000000 -05:00');
+INSERT INTO datetimeoffset_pk_table VALUES ('2022-08-05 08:23:11.1234567 +05:30', '2022-08-05 08:23:11.1234567 +05:30'), ('0001-01-01 00:00:00.0000000 +00:00', '0001-01-01 00:00:00.0000000 +00:00'), ('9999-12-31 23:59:59.9999999 +14:00', '9999-12-31 23:59:59.9999999 +14:00'), ('2024-02-29 23:00:00.0000000 -05:00', '2024-02-29 23:00:00.0000000 -05:00');
 
 -- datetime has 1/300s precision (values are rounded to .000/.003/.007), so the upper bound is
 -- '9999-12-31 23:59:59.997'. See the datetime2 note above for the Datastream RECORD encoding;

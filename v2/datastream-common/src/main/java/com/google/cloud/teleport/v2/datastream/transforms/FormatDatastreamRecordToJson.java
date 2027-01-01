@@ -28,12 +28,12 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.OffsetTime;
 import java.time.Period;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
@@ -693,24 +693,26 @@ public class FormatDatastreamRecordToJson
           jsonObject.put(fieldName, (Integer) element.get("year"));
           break;
         case "timestampTz":
-          // Timestamp comes in microseconds; split before scaling to nanos to avoid signed long
-          // overflow outside 1677-2262.
+          // Datastream encodes timestampTz as local wall-clock microseconds plus timezone offset
+          // in milliseconds. Split before scaling to nanos to avoid signed long overflow outside
+          // 1677-2262, then convert local+offset to the true UTC instant.
           long timestampMicros = ((Number) element.get("timestamp")).longValue();
-          Instant timestamp =
-              Instant.ofEpochSecond(
+          LocalDateTime localDateTime =
+              LocalDateTime.ofEpochSecond(
                   Math.floorDiv(timestampMicros, TimeUnit.SECONDS.toMicros(1)),
-                  TimeUnit.MICROSECONDS.toNanos(
-                      Math.floorMod(timestampMicros, TimeUnit.SECONDS.toMicros(1))));
-          // Offset comes in milliseconds
+                  (int)
+                      TimeUnit.MICROSECONDS.toNanos(
+                          Math.floorMod(timestampMicros, TimeUnit.SECONDS.toMicros(1))),
+                  ZoneOffset.UTC);
           ZoneOffset offset =
-              ZoneOffset.ofTotalSeconds(((Number) element.get("offset")).intValue() / 1000);
-          ZonedDateTime fullDate = timestamp.atOffset(offset).toZonedDateTime();
+              ZoneOffset.ofTotalSeconds(
+                  (int)
+                      TimeUnit.MILLISECONDS.toSeconds(
+                          getOrDefault(element, "offset", (Number) 0).longValue()));
+          OffsetDateTime utcDateTime =
+              localDateTime.atOffset(offset).withOffsetSameInstant(ZoneOffset.UTC);
           // BigQuery only has UTC timestamps so we convert to UTC and adjust
-          jsonObject.put(
-              fieldName,
-              fullDate
-                  .withZoneSameInstant(ZoneId.of("UTC"))
-                  .format(DEFAULT_TIMESTAMP_WITH_TZ_FORMATTER));
+          jsonObject.put(fieldName, utcDateTime.format(DEFAULT_TIMESTAMP_WITH_TZ_FORMATTER));
           break;
         case "datetime":
           // Datastream's zone-less datetime (SQL Server datetime, datetime2, smalldatetime):
