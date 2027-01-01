@@ -1307,6 +1307,11 @@ class WebhookCredentialsTest(unittest.TestCase):
       ('google_host_over_http', 'http://foo.googleapis.com/x', True),
       ('lookalike_host', 'https://googleapis.com.example.org/x', True),
       ('opt_out_over_http', 'http://hooks.example.com/x', False),
+      ('backslash_dot_bypass', r'https://attacker.com\.googleapis.com/x', True),
+      ('backslash_userinfo_bypass', r'https://attacker.com\@foo.googleapis.com/x', True),
+      ('leading_dot_host', 'https://.googleapis.com/x', True),
+      ('malformed_port', 'https://foo.googleapis.com:badport/x', True),
+      ('empty_host', 'https:///v1/x', False),
   ])
   def test_setup_without_credentials(self, _, endpoint, restrict):
     dofn = self._setup_dofn(endpoint, restrict)
@@ -1316,6 +1321,8 @@ class WebhookCredentialsTest(unittest.TestCase):
 
   @parameterized.expand([
       ('google_api', 'https://geminidataanalytics.googleapis.com/v1/x', True),
+      ('apex_google_api', 'https://googleapis.com/v1/x', True),
+      ('uppercase_google_api', 'HTTPS://FOO.GOOGLEAPIS.COM/v1/x', True),
       ('opt_out_external_https', 'https://hooks.example.com/x', False),
   ])
   def test_setup_with_credentials(self, _, endpoint, restrict):

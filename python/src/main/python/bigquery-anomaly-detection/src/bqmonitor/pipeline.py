@@ -39,11 +39,13 @@ from typing import Any
 from typing import Optional
 from typing import Tuple
 from typing import Union
-from urllib.parse import urlparse
 
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
+import idna
 import requests
+from urllib3.exceptions import LocationParseError
+from urllib3.util import parse_url
 
 import apache_beam as beam
 from apache_beam.coders import coders
@@ -522,14 +524,22 @@ def _attaches_google_credentials(endpoint, restrict_to_google_apis=True):
   Credentials are only sent over https. By default they are further limited
   to ``googleapis.com`` hosts; ``restrict_to_google_apis=False`` lifts that.
   """
-  parsed = urlparse(endpoint)
-  if parsed.scheme != 'https':
+  try:
+    parsed = parse_url(endpoint)
+  except LocationParseError:
+    return False
+  if (parsed.scheme or '').lower() != 'https':
     return False  # Never over plain http, even when unrestricted.
+  host = (parsed.host or '').lower()
+  if not host:
+    return False
   if not restrict_to_google_apis:
     return True
-  # hostname is lowercased and excludes any userinfo and port.
-  host = parsed.hostname or ''
-  return host == 'googleapis.com' or host.endswith('.googleapis.com')
+  try:
+    ascii_host = idna.encode(host, std3_rules=True).decode('ascii')
+  except idna.IDNAError:
+    return False
+  return ascii_host == 'googleapis.com' or ascii_host.endswith('.googleapis.com')
 
 
 class _PostAnomalyToWebhook(beam.DoFn):
