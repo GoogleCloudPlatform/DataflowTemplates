@@ -67,8 +67,17 @@ public class AvroToValueMapperTest {
     result = AvroToValueMapper.avroFieldToBoolean("true", SchemaBuilder.builder().stringType());
     assertEquals("Test string input", true, result);
 
-    result = AvroToValueMapper.avroFieldToBoolean(4, SchemaBuilder.builder().intType());
-    assertEquals("Test int input", false, result);
+    result = AvroToValueMapper.avroFieldToBoolean(1, SchemaBuilder.builder().intType());
+    assertEquals("Test int input", true, result);
+
+    result = AvroToValueMapper.avroFieldToBoolean("Off", SchemaBuilder.builder().stringType());
+    assertEquals("Test string \"Off\" input", false, result);
+
+    result = AvroToValueMapper.avroFieldToBoolean("YES", SchemaBuilder.builder().stringType());
+    assertEquals("Test string \"YES\" input", true, result);
+
+    result = AvroToValueMapper.avroFieldToBoolean("1.0", SchemaBuilder.builder().stringType());
+    assertEquals("Test decimal string \"1.0\" input", true, result);
 
     result = AvroToValueMapper.avroFieldToBoolean(1L, SchemaBuilder.builder().longType());
     assertEquals("Test long 1 input", true, result);
@@ -81,6 +90,17 @@ public class AvroToValueMapperTest {
 
     result = AvroToValueMapper.avroFieldToBoolean("0", SchemaBuilder.builder().longType());
     assertEquals("Test string \"0\" input", false, result);
+  }
+
+  @Test
+  public void testAvroFieldToBoolean_InvalidInput() {
+    // Values that are neither 0/1 nor a boolean word must not be silently mapped to false.
+    for (Object value : Arrays.asList("maybe", "2", "", "Trueee", 4, -1L)) {
+      assertThrows(
+          String.valueOf(value),
+          AvroTypeConvertorException.class,
+          () -> AvroToValueMapper.avroFieldToBoolean(value, SchemaBuilder.builder().stringType()));
+    }
   }
 
   @Test
