@@ -33,11 +33,13 @@ import org.apache.beam.it.common.PipelineLauncher.LaunchInfo;
 import org.apache.beam.it.common.PipelineOperator;
 import org.apache.beam.it.common.utils.ResourceManagerUtils;
 import org.apache.beam.it.gcp.TemplateTestBase;
+import org.apache.beam.it.gcp.secretmanager.SecretManagerResourceManager;
 import org.apache.beam.it.gcp.storage.GcsResourceManager;
 import org.apache.beam.it.jdbc.JDBCResourceManager;
 import org.apache.beam.it.jdbc.PostgresResourceManager;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.types.Types;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -55,6 +57,7 @@ public class IcebergToAlloyDBYamlIT extends TemplateTestBase {
   private PostgresResourceManager postgresResourceManager;
   private IcebergResourceManager icebergResourceManager;
   private GcsResourceManager warehouseGcsResourceManager;
+  private SecretManagerResourceManager secretManagerResourceManager;
   private static final Logger LOG = LoggerFactory.getLogger(IcebergToAlloyDBYamlIT.class);
 
   private static final String CATALOG_NAME = "hadoop_catalog";
@@ -83,16 +86,36 @@ public class IcebergToAlloyDBYamlIT extends TemplateTestBase {
             .setCatalogProperties(getCatalogProperties())
             .build();
     icebergResourceManager.createNamespace(namespace);
+
+    secretManagerResourceManager =
+        SecretManagerResourceManager.builder(PROJECT, credentialsProvider).build();
   }
 
   @After
   public void tearDown() {
     ResourceManagerUtils.cleanResources(
-        postgresResourceManager, icebergResourceManager, warehouseGcsResourceManager);
+        postgresResourceManager,
+        icebergResourceManager,
+        warehouseGcsResourceManager,
+        secretManagerResourceManager);
   }
 
   @Test
   public void testIcebergToAlloyDB() throws IOException {
+    runIcebergToAlloyDB(postgresResourceManager.getPassword(), null);
+  }
+
+  @Test
+  public void testIcebergToAlloyDBWithSecretManager() throws IOException {
+    String secretId =
+        "iceberg-alloydb-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    secretManagerResourceManager.createSecret(secretId, postgresResourceManager.getPassword());
+    String passwordSecretSpec =
+        new JSONObject(Map.of("name", secretId, "project", PROJECT)).toString();
+    runIcebergToAlloyDB(passwordSecretSpec, "GoogleCloudSecretManager");
+  }
+
+  private void runIcebergToAlloyDB(String passwordParam, String secretManager) throws IOException {
     // Iceberg setup
 
     // Re-invoke createNamespace to act as a propagation barrier and cache-warming step for BigLake
@@ -126,12 +149,14 @@ public class IcebergToAlloyDBYamlIT extends TemplateTestBase {
         LaunchConfig.builder(testName, specPath)
             .addParameter("table", icebergTableIdentifier)
             .addParameter("catalogName", CATALOG_NAME)
-            .addParameter(
-                "catalogProperties", new org.json.JSONObject(getCatalogProperties()).toString())
+            .addParameter("catalogProperties", new JSONObject(getCatalogProperties()).toString())
             .addParameter("jdbcUrl", postgresResourceManager.getUri())
             .addParameter("username", postgresResourceManager.getUsername())
-            .addParameter("password", postgresResourceManager.getPassword())
+            .addParameter("password", passwordParam)
             .addParameter("alloydbTable", ALLOYDB_TABLE_NAME);
+    if (secretManager != null) {
+      options.addParameter("secretManager", secretManager);
+    }
 
     // Act
     LaunchInfo info = launchTemplate(options);
