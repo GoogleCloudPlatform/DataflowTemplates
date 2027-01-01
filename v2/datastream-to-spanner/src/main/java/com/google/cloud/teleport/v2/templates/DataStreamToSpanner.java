@@ -303,6 +303,7 @@ public class DataStreamToSpanner {
                   "Read retry from PubSub",
                   new PubSubNotifiedDlqIO(
                       options.getDlqGcsPubSubSubscription(),
+                      dlqManager.getRetryDlqDirectory(),
                       // file paths to ignore when re-consuming for retry
                       new ArrayList<String>(
                           Arrays.asList(
