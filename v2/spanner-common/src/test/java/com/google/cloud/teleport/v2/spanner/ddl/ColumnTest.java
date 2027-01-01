@@ -154,6 +154,13 @@ public class ColumnTest {
             .autoBuild()
             .typeString());
     assertEquals(
+        "spanner.tokenlist",
+        Column.builder(Dialect.POSTGRESQL)
+            .name("col")
+            .type(Type.pgSpannerTokenlist())
+            .autoBuild()
+            .typeString());
+    assertEquals(
         "uuid",
         Column.builder(Dialect.POSTGRESQL)
             .name("col")
@@ -247,6 +254,13 @@ public class ColumnTest {
         Column.builder(Dialect.POSTGRESQL)
             .name("col")
             .parseType("spanner.commit_timestamp")
+            .autoBuild()
+            .type());
+    assertEquals(
+        Type.pgSpannerTokenlist(),
+        Column.builder(Dialect.POSTGRESQL)
+            .name("col")
+            .parseType("spanner.tokenlist")
             .autoBuild()
             .type());
     assertEquals(

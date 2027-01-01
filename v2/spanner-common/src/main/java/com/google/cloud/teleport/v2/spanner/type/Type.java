@@ -89,6 +89,8 @@ public final class Type implements Serializable {
   private static final long serialVersionUID = -3076152125004114582L;
   private static final Type TYPE_PG_COMMIT_TIMESTAMP =
       new Type(Type.Code.PG_COMMIT_TIMESTAMP, null, null);
+  private static final Type TYPE_PG_SPANNER_TOKENLIST =
+      new Type(Type.Code.PG_SPANNER_TOKENLIST, null, null);
 
   /** Returns the descriptor for the {@code BOOL type}. */
   public static Type bool() {
@@ -219,6 +221,11 @@ public final class Type implements Serializable {
     return TYPE_PG_COMMIT_TIMESTAMP;
   }
 
+  /** Returns the descriptor for the PostgreSQL dialect {@code spanner.tokenlist} type. */
+  public static Type pgSpannerTokenlist() {
+    return TYPE_PG_SPANNER_TOKENLIST;
+  }
+
   /** Returns a descriptor for an array of {@code elementType}. */
   public static Type array(Type elementType) {
     Preconditions.checkNotNull(elementType);
@@ -344,7 +351,8 @@ public final class Type implements Serializable {
     PG_DATE("date", Dialect.POSTGRESQL),
     PG_UUID("uuid", Dialect.POSTGRESQL),
     PG_ARRAY("array", Dialect.POSTGRESQL),
-    PG_COMMIT_TIMESTAMP("spanner.commit_timestamp", Dialect.POSTGRESQL);
+    PG_COMMIT_TIMESTAMP("spanner.commit_timestamp", Dialect.POSTGRESQL),
+    PG_SPANNER_TOKENLIST("spanner.tokenlist", Dialect.POSTGRESQL);
 
     private final String name;
     private final Dialect dialect;

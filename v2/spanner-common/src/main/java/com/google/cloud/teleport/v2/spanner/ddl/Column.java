@@ -183,6 +183,8 @@ public abstract class Column implements Serializable {
         }
       case PG_COMMIT_TIMESTAMP:
         return Type.Code.PG_COMMIT_TIMESTAMP.getName();
+      case PG_SPANNER_TOKENLIST:
+        return Type.Code.PG_SPANNER_TOKENLIST.getName();
     }
 
     throw new IllegalArgumentException("Unknown type " + type);
@@ -461,6 +463,9 @@ public abstract class Column implements Serializable {
           }
           if (spannerType.equals(Type.Code.PG_COMMIT_TIMESTAMP.getName())) {
             return t(Type.pgCommitTimestamp(), null);
+          }
+          if (spannerType.equals(Type.Code.PG_SPANNER_TOKENLIST.getName())) {
+            return t(Type.pgSpannerTokenlist(), null);
           }
           break;
         }
