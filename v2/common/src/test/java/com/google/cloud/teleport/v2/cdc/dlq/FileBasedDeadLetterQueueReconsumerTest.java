@@ -17,6 +17,7 @@ package com.google.cloud.teleport.v2.cdc.dlq;
 
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -24,6 +25,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -162,5 +165,29 @@ public class FileBasedDeadLetterQueueReconsumerTest {
 
     // Validates the file deletion step cleanly executed!
     assertFalse(pastFile.exists());
+  }
+
+  @Test
+  public void testUnparseableLineErrorOmitsContent() throws IOException {
+    // Each case: {file name, unparseable line, content that must not appear in the error}.
+    String[][] cases = {
+      {"dlqFileNotObject.json", "{\"message\":\"sample text value\"}", "sample text value"},
+      {"dlqFileBadToken.json", "{\"message\":{\"sample_key\":sampletextvalue}}", "sampletextvalue"}
+    };
+    for (String[] c : cases) {
+      String line = c[1];
+      String path = createJsonFile(c[0], new String[] {line});
+
+      TestPipeline pipeline = TestPipeline.create().enableAbandonedNodeEnforcement(false);
+      pipeline
+          .apply(FileIO.match().filepattern(path))
+          .apply(FileBasedDeadLetterQueueReconsumer.moveAndConsumeMatches());
+      Exception e = assertThrows(Exception.class, () -> pipeline.run().waitUntilFinish());
+
+      StringWriter trace = new StringWriter();
+      e.printStackTrace(new PrintWriter(trace));
+      assertThat(trace.toString()).doesNotContain(c[2]);
+      assertThat(trace.toString()).contains(c[0] + " (length=" + line.length() + ")");
+    }
   }
 }

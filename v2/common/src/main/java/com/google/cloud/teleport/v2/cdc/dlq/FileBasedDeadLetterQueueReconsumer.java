@@ -15,6 +15,8 @@
  */
 package com.google.cloud.teleport.v2.cdc.dlq;
 
+import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -203,7 +205,7 @@ public class FileBasedDeadLetterQueueReconsumer extends PTransform<PBegin, PColl
                 try {
                   JsonNode jsonDLQElement = mapper.readTree(line);
                   if (!jsonDLQElement.get("message").isObject()) {
-                    throw new IOException("Unable to parse JSON record " + line);
+                    throw new IOException("Field \"message\" is not a JSON object");
                   }
                   resultNode = (ObjectNode) jsonDLQElement.get("message");
                   resultNode.put("_metadata_error", jsonDLQElement.get("error_message"));
@@ -213,11 +215,26 @@ public class FileBasedDeadLetterQueueReconsumer extends PTransform<PBegin, PColl
                   outputs.get(contentTag).output(resultNode.toString());
                   reconsumedElements.inc();
                 } catch (IOException e) {
-                  LOG.error("Issue parsing JSON record {}. Unable to continue.", line, e);
-                  throw new RuntimeException(e);
+                  // The record content and the parser's message (which may quote it) are omitted.
+                  String error = describeParseError(dlqFile.resourceId().toString(), line, e);
+                  LOG.error("{}. Unable to continue.", error);
+                  throw new RuntimeException(error);
                 }
               });
       outputs.get(filesTag).output(dlqFile);
+    }
+
+    static String describeParseError(String fileName, String line, IOException e) {
+      String location = "";
+      if (e instanceof JsonProcessingException) {
+        JsonLocation jsonLocation = ((JsonProcessingException) e).getLocation();
+        if (jsonLocation != null) {
+          location = " at column " + jsonLocation.getColumnNr();
+        }
+      }
+      return String.format(
+          "Unable to parse JSON record in %s (length=%d): %s%s",
+          fileName, line.length(), e.getClass().getSimpleName(), location);
     }
   }
 
