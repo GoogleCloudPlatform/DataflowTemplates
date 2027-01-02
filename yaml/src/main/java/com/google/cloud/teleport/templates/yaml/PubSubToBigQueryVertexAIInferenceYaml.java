@@ -206,6 +206,16 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
 
   @TemplateParameter.Text(
       order = 16,
+      name = "inferenceArgs",
+      optional = true,
+      description = "Additional arguments to pass to the Vertex AI prediction request.",
+      helpText =
+          "A JSON object of additional key-value arguments to pass as parameters to the Vertex AI prediction endpoint (for example, {\"temperature\": 0.2, \"maxOutputTokens\": 256}).",
+      example = "{\"temperature\": 0.2}")
+  String getInferenceArgs();
+
+  @TemplateParameter.Text(
+      order = 17,
       name = "table",
       optional = false,
       description = "BigQuery table",
@@ -216,7 +226,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getTable();
 
   @TemplateParameter.Text(
-      order = 17,
+      order = 18,
       name = "createDisposition",
       optional = true,
       description = "How to create",
@@ -227,7 +237,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getCreateDisposition();
 
   @TemplateParameter.Text(
-      order = 18,
+      order = 19,
       name = "writeDisposition",
       optional = true,
       description = "How to write",
@@ -238,7 +248,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getWriteDisposition();
 
   @TemplateParameter.Integer(
-      order = 19,
+      order = 20,
       name = "numStreams",
       optional = true,
       description = "Number of streams for BigQuery Storage Write API",
@@ -249,7 +259,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   Integer getNumStreams();
 
   @TemplateParameter.Text(
-      order = 20,
+      order = 21,
       name = "pubsubReadErrorTable",
       optional = false,
       description = "BigQuery dead-letter table for Pub/Sub read errors.",
@@ -260,7 +270,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getPubsubReadErrorTable();
 
   @TemplateParameter.Text(
-      order = 21,
+      order = 22,
       name = "inferenceErrorTable",
       optional = false,
       description = "BigQuery dead-letter table for inference output errors.",
@@ -271,7 +281,7 @@ public interface PubSubToBigQueryVertexAIInferenceYaml {
   String getInferenceErrorTable();
 
   @TemplateParameter.Text(
-      order = 22,
+      order = 23,
       name = "bigqueryWriteErrorTable",
       optional = false,
       description = "BigQuery dead-letter table for BigQuery write errors.",

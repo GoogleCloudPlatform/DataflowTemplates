@@ -237,3 +237,13 @@ options:
         example: "projects/123456789/global/networks/my-vpc"
         required: false
         type: text
+      - order: 8
+        name: "inferenceArgs"
+        description: "Additional arguments to pass to the Vertex AI prediction request."
+        help: >
+          A JSON object of additional key-value arguments to pass as parameters
+          to the Vertex AI prediction endpoint (for example,
+          {\"temperature\": 0.2, \"maxOutputTokens\": 256}).
+        example: '{"temperature": 0.2}'
+        required: false
+        type: map

@@ -119,6 +119,9 @@ pipeline:
       input: FilterEmptyPrompt
       config:
         inference_tag: "inference"
+        {% if inferenceArgs %}
+        inference_args: {{ inferenceArgs }}
+        {% endif %}
         model_handler:
           type: VertexAIModelHandlerJSON
           config:
