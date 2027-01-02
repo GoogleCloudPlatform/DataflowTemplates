@@ -402,7 +402,7 @@ public class GenericRecordTypeConvertorTest {
                 SchemaBuilder.array().items(AvroTestingHelper.TIMESTAMPTZ_SCHEMA),
                 "testFiled",
                 getTestCassandraAnnotationNone()))
-        .isEqualTo(new String[] {"2020-10-13T14:30:00.056483Z", null});
+        .isEqualTo(new String[] {"2020-10-13T13:30:00.056483Z", null});
   }
 
   @Test
@@ -450,13 +450,13 @@ public class GenericRecordTypeConvertorTest {
 
   @Test
   public void testHandleRecordFieldType() {
-    // Tests for timestampTz type.
+    // Tests for timestampTz type (2020-10-13T14:30:00.056483+01:00 -> 13:30:00.056483Z).
     String result =
         GenericRecordTypeConvertor.handleRecordFieldType(
             "timestamp_with_time_zone_column",
             AvroTestingHelper.createTimestampTzRecord(1602599400056483L, 3600000),
             AvroTestingHelper.TIMESTAMPTZ_SCHEMA);
-    assertEquals("Test timestampTz conversion: ", "2020-10-13T14:30:00.056483Z", result);
+    assertEquals("Test timestampTz conversion: ", "2020-10-13T13:30:00.056483Z", result);
 
     // Post-2262 and pre-1677 timestampTz values must not overflow signed 64-bit nanos.
     long maxMicros = Instant.parse("9999-12-31T23:59:59Z").getEpochSecond() * 1_000_000L + 999_999L;
@@ -2137,5 +2137,214 @@ public class GenericRecordTypeConvertorTest {
     assertThat(capturedRequestRow.get("ts_mid")).isEqualTo("2020-06-15T12:30:45.123456789Z");
     assertThat(capturedRequestRow.get("ts_pre_epoch")).isEqualTo("1969-12-31T23:59:59.123456789Z");
     assertThat(capturedRequestRow.get("ts_null")).isNull();
+  }
+
+  @Test
+  public void testHandleRecordFieldType_timestampTzOffsetsAndBoundaries() {
+    // Positive half-hour offset (+05:30).
+    long posMicros = Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L + 123_456L;
+    assertEquals(
+        "2024-01-15T05:00:45.123456Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "pos_offset",
+            AvroTestingHelper.createTimestampTzRecord(posMicros, 19_800_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Negative offset (-12:00) crossing midnight into the next day.
+    long negMicros = Instant.parse("2011-08-15T23:03:20Z").getEpochSecond() * 1_000_000L + 501_234L;
+    assertEquals(
+        "2011-08-16T11:03:20.501234Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "neg_offset",
+            AvroTestingHelper.createTimestampTzRecord(negMicros, -43_200_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Negative offset (-05:00) crossing leap day boundary (2024-02-29 -> 2024-03-01).
+    long leapMicros = Instant.parse("2024-02-29T23:00:00Z").getEpochSecond() * 1_000_000L;
+    assertEquals(
+        "2024-03-01T04:00:00Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "leap_offset",
+            AvroTestingHelper.createTimestampTzRecord(leapMicros, -18_000_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Upper boundary with +14:00 offset without 64-bit nanosecond overflow.
+    long maxMicros = Instant.parse("9999-12-31T23:59:59Z").getEpochSecond() * 1_000_000L + 999_999L;
+    assertEquals(
+        "9999-12-31T09:59:59.999999Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "max_pos_offset",
+            AvroTestingHelper.createTimestampTzRecord(maxMicros, 50_400_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Lower boundary with -05:00 offset without 64-bit nanosecond overflow.
+    long minMicros = Instant.parse("0001-01-01T00:00:00Z").getEpochSecond() * 1_000_000L;
+    assertEquals(
+        "0001-01-01T05:00:00Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "min_neg_offset",
+            AvroTestingHelper.createTimestampTzRecord(minMicros, -18_000_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Pre-1970 negative fractional microseconds with a non-zero offset.
+    long preEpochMicros = -1_000_000L + 123_456L; // 1969-12-31T23:59:59.123456
+    assertEquals(
+        "1969-12-31T18:29:59.123456Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "pre_epoch_offset",
+            AvroTestingHelper.createTimestampTzRecord(preEpochMicros, 19_800_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Positive offset crossing 1970-01-01 epoch boundary backwards into 1969.
+    assertEquals(
+        "1969-12-31T18:30:00.123456Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "epoch_cross_offset",
+            AvroTestingHelper.createTimestampTzRecord(123_456L, 19_800_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Pre-1582 proleptic Gregorian timestamp with non-zero offset.
+    long pre1582Micros = Instant.parse("1582-10-04T02:00:00Z").getEpochSecond() * 1_000_000L;
+    assertEquals(
+        "1582-10-03T20:30:00Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "pre_1582_offset",
+            AvroTestingHelper.createTimestampTzRecord(pre1582Micros, 19_800_000),
+            AvroTestingHelper.TIMESTAMPTZ_SCHEMA));
+
+    // Nullable offset set to null falls back to 0 (UTC).
+    Schema nullableOffsetSchema =
+        SchemaBuilder.builder()
+            .record("timestampTz")
+            .fields()
+            .requiredLong("timestamp")
+            .optionalInt("offset")
+            .endRecord();
+    GenericData.Record nullOffsetRecord = new GenericData.Record(nullableOffsetSchema);
+    nullOffsetRecord.put(
+        "timestamp", Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L);
+    nullOffsetRecord.put("offset", null);
+    assertEquals(
+        "2024-01-15T10:30:45Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "null_offset", nullOffsetRecord, nullableOffsetSchema));
+
+    // Long-typed offset is accepted via Number without ClassCastException.
+    Schema longOffsetSchema =
+        SchemaBuilder.builder()
+            .record("timestampTz")
+            .fields()
+            .requiredLong("timestamp")
+            .requiredLong("offset")
+            .endRecord();
+    GenericData.Record longOffsetRecord = new GenericData.Record(longOffsetSchema);
+    longOffsetRecord.put(
+        "timestamp", Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L);
+    longOffsetRecord.put("offset", 19_800_000L);
+    assertEquals(
+        "2024-01-15T05:00:45Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "long_offset", longOffsetRecord, longOffsetSchema));
+
+    // String-typed timestamp and offset values remain supported.
+    Schema stringFieldSchema =
+        SchemaBuilder.builder()
+            .record("timestampTz")
+            .fields()
+            .requiredString("timestamp")
+            .requiredString("offset")
+            .endRecord();
+    GenericData.Record stringFieldRecord = new GenericData.Record(stringFieldSchema);
+    stringFieldRecord.put(
+        "timestamp",
+        Long.toString(Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L));
+    stringFieldRecord.put("offset", "19800000");
+    assertEquals(
+        "2024-01-15T05:00:45Z",
+        GenericRecordTypeConvertor.handleRecordFieldType(
+            "string_fields", stringFieldRecord, stringFieldSchema));
+  }
+
+  @Test
+  public void testTimestampTzEndToEndGoogleSqlAndPostgresConversion() throws Exception {
+    Schema nullableTzSchema =
+        Schema.createUnion(Schema.create(Schema.Type.NULL), AvroTestingHelper.TIMESTAMPTZ_SCHEMA);
+    Schema payloadSchema =
+        SchemaBuilder.record("events")
+            .fields()
+            .name("ts_pos")
+            .type(nullableTzSchema)
+            .withDefault(null)
+            .name("ts_neg")
+            .type(nullableTzSchema)
+            .withDefault(null)
+            .name("ts_str")
+            .type(nullableTzSchema)
+            .withDefault(null)
+            .endRecord();
+
+    long posMicros = Instant.parse("2024-01-15T10:30:45Z").getEpochSecond() * 1_000_000L + 123_456L;
+    long negMicros = Instant.parse("2024-02-29T23:00:00Z").getEpochSecond() * 1_000_000L;
+    GenericRecord payload =
+        new GenericRecordBuilder(payloadSchema)
+            .set("ts_pos", AvroTestingHelper.createTimestampTzRecord(posMicros, 19_800_000))
+            .set("ts_neg", AvroTestingHelper.createTimestampTzRecord(negMicros, -18_000_000))
+            .set("ts_str", AvroTestingHelper.createTimestampTzRecord(posMicros, 19_800_000))
+            .build();
+
+    Ddl gsqlDdl =
+        Ddl.builder(Dialect.GOOGLE_STANDARD_SQL)
+            .createTable("events")
+            .column("ts_pos")
+            .timestamp()
+            .endColumn()
+            .column("ts_neg")
+            .timestamp()
+            .endColumn()
+            .column("ts_str")
+            .string()
+            .max()
+            .endColumn()
+            .endTable()
+            .build();
+    ISchemaMapper gsqlMapper = new IdentityMapper(gsqlDdl);
+    Map<String, Value> gsqlValues =
+        new GenericRecordTypeConvertor(gsqlMapper, "", null, null)
+            .transformChangeEvent(payload, "events");
+    assertThat(gsqlValues.get("ts_pos"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("2024-01-15T05:00:45.123456Z")));
+    assertThat(gsqlValues.get("ts_neg"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("2024-03-01T04:00:00Z")));
+    assertThat(gsqlValues.get("ts_str")).isEqualTo(Value.string("2024-01-15T05:00:45.123456Z"));
+
+    // DLQ JSON path emits the same UTC instant string.
+    assertThat(
+            GenericRecordTypeConvertor.getJsonNodeObjectFromGenericRecord(
+                payload, payloadSchema.getField("ts_pos"), "events", gsqlMapper))
+        .isEqualTo("2024-01-15T05:00:45.123456Z");
+
+    Ddl pgDdl =
+        Ddl.builder(Dialect.POSTGRESQL)
+            .createTable("events")
+            .column("ts_pos")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_neg")
+            .type(Type.pgTimestamptz())
+            .endColumn()
+            .column("ts_str")
+            .type(Type.pgVarchar())
+            .max()
+            .endColumn()
+            .endTable()
+            .build();
+    Map<String, Value> pgValues =
+        new GenericRecordTypeConvertor(new IdentityMapper(pgDdl), "", null, null)
+            .transformChangeEvent(payload, "events");
+    assertThat(pgValues.get("ts_pos"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("2024-01-15T05:00:45.123456Z")));
+    assertThat(pgValues.get("ts_neg"))
+        .isEqualTo(Value.timestamp(Timestamp.parseTimestamp("2024-03-01T04:00:00Z")));
+    assertThat(pgValues.get("ts_str")).isEqualTo(Value.string("2024-01-15T05:00:45.123456Z"));
   }
 }

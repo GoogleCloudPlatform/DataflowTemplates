@@ -30,12 +30,12 @@ import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.OffsetTime;
 import java.time.Period;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -699,17 +699,23 @@ public class GenericRecordTypeConvertor {
       return null;
     }
     if (fieldSchema.getName().equals("timestampTz")) {
-      // Avoid converting epoch micros directly to nanos (overflows signed long outside 1677-2262).
-      long micros = Long.parseLong(element.get("timestamp").toString());
-      Instant timestamp = instantFromEpochMicros(micros);
-      // Offset comes in milliseconds
+      // Datastream unified types encode timestampTz as local wall-clock microseconds plus timezone
+      // offset in milliseconds. Split before scaling to nanos to avoid signed long overflow outside
+      // 1677-2262, then convert local+offset to the true UTC instant.
+      long micros = parseLongField(element.get("timestamp"));
+      LocalDateTime localDateTime =
+          LocalDateTime.ofEpochSecond(
+              Math.floorDiv(micros, TimeUnit.SECONDS.toMicros(1)),
+              (int)
+                  TimeUnit.MICROSECONDS.toNanos(
+                      Math.floorMod(micros, TimeUnit.SECONDS.toMicros(1))),
+              ZoneOffset.UTC);
+      long offsetMillis = parseLongField(getOrDefault(element, "offset", 0));
       ZoneOffset offset =
-          ZoneOffset.ofTotalSeconds(Integer.valueOf(element.get("offset").toString()) / 1000);
-      ZonedDateTime fullDate = timestamp.atOffset(offset).toZonedDateTime();
-      // Convert to UTC.
-      return fullDate
-          .withZoneSameInstant(ZoneId.of("UTC"))
-          .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+          ZoneOffset.ofTotalSeconds(Math.toIntExact(TimeUnit.MILLISECONDS.toSeconds(offsetMillis)));
+      OffsetDateTime utcDateTime =
+          localDateTime.atOffset(offset).withOffsetSameInstant(ZoneOffset.UTC);
+      return utcDateTime.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     } else if (fieldSchema.getName().equals("timestampNano")) {
       // seconds and nanos are already UTC epoch coordinates.
       long seconds = ((Number) element.get("seconds")).longValue();
@@ -802,6 +808,12 @@ public class GenericRecordTypeConvertor {
               "Unknown field schema %s for 'Record' type in %s for field %s",
               fieldSchema.getName(), element, fieldName));
     }
+  }
+
+  private static long parseLongField(Object value) {
+    return value instanceof Number
+        ? ((Number) value).longValue()
+        : Long.parseLong(value.toString());
   }
 
   private static Instant instantFromEpochMicros(long micros) {
